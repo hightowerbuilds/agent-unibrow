@@ -111,6 +111,10 @@ const INNER_FIELD_FN: &str = r#"function(){
 }"#;
 
 /// What a field shows now (sensitive fields aren't filled, so never read).
+/// A line break in the focused rich editor without a key press: chat boxes
+/// send on an Enter key, and some even on Shift+Enter.
+const LINE_BREAK_FN: &str = r#"function(){ return document.execCommand('insertLineBreak'); }"#;
+
 const READ_BACK_FN: &str = r#"function(){
   if (this.isContentEditable) return (this.innerText || '').replace(/\s+/g, ' ').trim();
   if (this.tagName === 'SELECT') return (this.selectedOptions[0] || {}).text || '';
@@ -183,13 +187,26 @@ impl Browser {
                 self.key(&parse_keys("Backspace")?.0, 0).await?;
             }
         } else if rich {
-            // Line by line, with Shift+Enter between lines: a soft line
-            // break in editors, and never "send" in chat boxes where a plain
-            // Enter sends.
+            // Line by line, with a line break between lines added without
+            // a key press (Shift+Enter only if the editor won't take one):
+            // a chat box that sends on Enter never sees one. If a break
+            // still empties the box (it sent), typing stops there.
             let (enter, _) = parse_keys("Shift+Enter")?;
             for (i, line) in text.split('\n').enumerate() {
                 if i > 0 {
-                    self.key(&enter, super::MOD_SHIFT).await?;
+                    let before = self.call_on(el, READ_BACK_FN).await.ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+                    if self.call_on(el, LINE_BREAK_FN).await.ok().and_then(|v| v.as_bool()) != Some(true) {
+                        self.key(&enter, super::MOD_SHIFT).await?;
+                    }
+                    let after = self.call_on(el, READ_BACK_FN).await.ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
+                    if !before.trim().is_empty() && after.trim().is_empty() {
+                        return Err(format!(
+                            "Stopped typing: adding a new line in {} emptied it, so the page may have sent what was \
+                             typed so far (“{}”). The rest wasn't typed. Check the page before going on.",
+                            el.label(),
+                            shorten(before.trim(), 80)
+                        ));
+                    }
                 }
                 if !line.is_empty() {
                     self.bridge.cdp("Input.insertText", json!({"text": line})).await?;

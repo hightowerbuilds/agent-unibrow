@@ -1,0 +1,30 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<title>Unibrow Test Rich Chat</title>
+<style>
+  body { font-family: sans-serif; margin: 24px; }
+  #log { border: 1px solid #d5dce2; border-radius: 8px; min-height: 80px; padding: 8px; margin-bottom: 12px; white-space: pre-wrap; }
+  #msg { border: 1px solid #889; border-radius: 6px; min-height: 48px; padding: 6px; }
+</style>
+</head>
+<body>
+  <h1>Team chat</h1>
+  <div id="log" role="log">Ann: Can you post the two-line status?</div>
+  <div id="msg" contenteditable="true" role="textbox" aria-multiline="true" aria-label="Message"></div>
+  <script>
+    // A rich composer that sends on any Enter key, Shift or not: the worst
+    // case for typing several lines.
+    const msg = document.getElementById('msg');
+    msg.addEventListener('keydown', (e) => {
+      if (e.key === 'Enter') {
+        e.preventDefault();
+        if (!msg.innerText.trim()) return;
+        document.getElementById('log').textContent += '\nMESSAGE SENT: ' + msg.innerText.trim();
+        msg.innerHTML = '';
+      }
+    });
+  </script>
+</body>
+</html>

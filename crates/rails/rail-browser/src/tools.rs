@@ -98,8 +98,11 @@ const PROBE_FN: &str = r#"function(sel){
       }
     }
   }
+  // A box for several lines (a message, a comment): Enter there often sends.
+  const multiline = tag === 'textarea' || !!el.isContentEditable || (el.getAttribute && el.getAttribute('aria-multiline') === 'true');
   const submitName = dflt ? String(dflt.getAttribute('aria-label') || dflt.value || dflt.innerText || dflt.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 200) : '';
   return { tag, type, sensitive: isSensitive(el), isSubmit, inForm: !!form, pressable, name, link, submitName, nearby,
+           multiline, rich: !!el.isContentEditable,
            method: form ? String(form.method || 'get').toLowerCase() : '',
            isSearch, hasSensitive: fields.some(isSensitive), values };
 }"#;
@@ -124,6 +127,9 @@ const FOCUSED_JS: &str = r#"(() => {
 #[derive(Default)]
 struct Probe {
     tag: String,
+    /// A box for several lines (textarea, rich editor), and whether rich.
+    multiline: bool,
+    rich: bool,
     sensitive: bool,
     is_submit: bool,
     in_form: bool,
@@ -146,6 +152,8 @@ impl Probe {
     fn from(v: &Value) -> Self {
         Self {
             tag: v["tag"].as_str().unwrap_or("").to_string(),
+            multiline: v["multiline"].as_bool().unwrap_or(false),
+            rich: v["rich"].as_bool().unwrap_or(false),
             sensitive: v["sensitive"].as_bool().unwrap_or(false),
             is_submit: v["isSubmit"].as_bool().unwrap_or(false),
             in_form: v["inForm"].as_bool().unwrap_or(false),
@@ -723,6 +731,21 @@ impl Browser {
             }
         }
         Ok(true)
+    }
+
+    /// A line break in the focused text box without a key press: the
+    /// editor's own command in a rich editor, a typed newline in a textarea.
+    async fn line_break(&self, rich: bool) -> Result<(), String> {
+        if rich {
+            let r = self
+                .bridge
+                .cdp("Runtime.evaluate", json!({"expression": "document.execCommand('insertLineBreak')", "returnByValue": true}))
+                .await?;
+            if r["result"]["value"].as_bool() == Some(true) {
+                return Ok(());
+            }
+        }
+        self.bridge.cdp("Input.insertText", json!({"text": "\n"})).await.map(|_| ())
     }
 
     async fn mouse(&self, kind: &str, x: f64, y: f64, button: &str, clicks: u32) -> Result<(), String> {
@@ -1317,7 +1340,9 @@ impl Tool for Type {
     }
     fn description(&self) -> &'static str {
         "Type text into a field on the current page, by its ref from browser_read. Replaces what's in the field \
-         unless clear is false. Set submit to press Enter afterwards (e.g. to run a search). Returns the page \
+         unless clear is false. Set submit to press Enter afterwards (e.g. to run a search). For several lines, put \
+         them all in `text` with \\n between them: line breaks are added without pressing Enter, so a message \
+         box doesn't send. Returns the page \
          afterwards."
     }
     fn input_schema(&self) -> Value {
@@ -1395,6 +1420,14 @@ impl Tool for Type {
                         &probe,
                     )
                     .await?;
+                } else if probe.multiline && !probe.is_search {
+                    b.confirm(
+                        &ctx,
+                        format!("Press Enter in {}", el.label()),
+                        "In a box for messages or comments, Enter often sends what's typed".into(),
+                        &probe,
+                    )
+                    .await?;
                 }
                 b.key(&parse_keys("Enter")?.0, 0).await?;
             }
@@ -1466,6 +1499,20 @@ impl Tool for Press {
             let enter = key.key == "Enter";
             if enter || key.key == " " {
                 let probe = b.probe_focused().await;
+                // Shift+Enter in a box for several lines means a new line:
+                // added without a key press, so a box that sends on any
+                // Enter doesn't send.
+                if enter && mods == MOD_SHIFT && probe.multiline {
+                    for _ in 0..times {
+                        b.line_break(probe.rich).await?;
+                    }
+                    let what = format!(
+                        "Added {} (without pressing Enter, so a message box doesn't send). Next time put several \
+                         lines in one browser_type text, with \\n between them.",
+                        if times > 1 { format!("{times} line breaks") } else { "a line break".into() }
+                    );
+                    return b.after_action(what, "added a line break".into()).await;
+                }
                 let ask = if probe.tag == "iframe" || probe.tag == "frame" {
                     Some((
                         format!("Press {combo} in a frame"),
@@ -1488,6 +1535,11 @@ impl Tool for Press {
                     ))
                 } else if (enter || probe.is_submit) && probe.submit_commits() {
                     Some((format!("Submit the form ({combo}){}", probe.pressing()), "This submits a form that sends information".to_string()))
+                } else if enter && probe.multiline && !probe.is_search {
+                    Some((
+                        format!("Press {combo} in a message box"),
+                        "In a box for messages or comments, Enter often sends what's typed".to_string(),
+                    ))
                 } else {
                     None
                 };
