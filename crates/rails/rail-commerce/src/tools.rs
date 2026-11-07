@@ -97,7 +97,13 @@ fn describe_product(p: &Value, verbose: bool) -> String {
     } else if let (Some(min), Some(max)) = (p["price_range"].get("min"), p["price_range"].get("max")) {
         out.push_str(&format!(" {} to {}", money(min, cur), money(max, cur)));
     }
-    if let Some(avail) = p["available"].as_bool().or_else(|| p["availability"]["available"].as_bool()) {
+    let variants = p["variants"].as_array().cloned().unwrap_or_default();
+    let variant_avail = |v: &Value| v["available"].as_bool().or_else(|| v["availability"]["available"].as_bool());
+    let avail = p["available"]
+        .as_bool()
+        .or_else(|| p["availability"]["available"].as_bool())
+        .or_else(|| (!variants.is_empty()).then(|| variants.iter().any(|v| variant_avail(v) == Some(true))));
+    if let Some(avail) = avail {
         out.push_str(if avail { " · in stock" } else { " · out of stock" });
     }
     if let Some(url) = p["url"].as_str().or_else(|| p["permalink"].as_str()) {
@@ -109,18 +115,21 @@ fn describe_product(p: &Value, verbose: bool) -> String {
             out.push_str(&format!("\n  {d}"));
         }
     }
-    let variants = p["variants"].as_array().cloned().unwrap_or_default();
     let shown = if verbose { variants.len() } else { variants.len().min(6) };
     for v in variants.iter().take(shown) {
         let vid = v["id"].as_str().unwrap_or("");
         let vt = v["title"].as_str().unwrap_or("");
         let options: Vec<String> = v["options"]
             .as_array()
-            .map(|a| a.iter().filter_map(|o| Some(format!("{} {}", o["name"].as_str()?, o["value"].as_str()?))).collect())
+            .map(|a| {
+                a.iter()
+                    .filter_map(|o| Some(format!("{} {}", o["name"].as_str()?, o["value"].as_str().or(o["label"].as_str())?)))
+                    .collect()
+            })
             .unwrap_or_default();
         let name = if !options.is_empty() { options.join(", ") } else { vt.to_string() };
         let price = v.get("price").map(|pr| money(pr, cur.or_else(|| currency_of(v)))).unwrap_or_default();
-        let avail = match v["available"].as_bool().or_else(|| v["availability"]["available"].as_bool()) {
+        let avail = match variant_avail(v) {
             Some(true) => "in stock",
             Some(false) => "out of stock",
             None => "",
@@ -300,7 +309,9 @@ impl Tool for Search {
                 }
                 t
             };
-            if let Some(next) = reply.result["pagination"]["cursor"].as_str().or(reply.result["pagination"]["next_cursor"].as_str()) {
+            let page = &reply.result["pagination"];
+            let more = page["has_next_page"].as_bool().unwrap_or(page["next_cursor"].is_string());
+            if let Some(next) = page["cursor"].as_str().or(page["next_cursor"].as_str()).filter(|_| more) {
                 text.push_str(&format!("More: pass cursor {next}\n"));
             }
             Ok(ToolOutput::text(with_messages(text, &reply), format!("searched {site} for {query}")))
@@ -578,10 +589,16 @@ mod tests {
             ]
         });
         let d = describe_product(&p, false);
-        assert!(d.starts_with("• Wool Runner [gid://shopify/Product/1] $98.00 to $110.00"), "{d}");
+        assert!(d.starts_with("• Wool Runner [gid://shopify/Product/1] $98.00 to $110.00 · in stock"), "{d}");
         assert!(d.contains("- variant Color Natural Grey, Size 10 $98.00 in stock variant_id: gid://shopify/ProductVariant/10"), "{d}");
         assert!(d.contains("- variant Natural Grey / 11 $98.00 out of stock variant_id: gid://shopify/ProductVariant/11"), "{d}");
         assert!(d.contains("https://www.allbirds.com/products/wool-runner"));
+        // Shopify's live shape: availability as an object, options with labels.
+        let live = json!({"id": "gid://shopify/Product/2", "title": "Runner NZ", "price_range": {"min": {"amount": 11000, "currency": "USD"}, "max": {"amount": 11000, "currency": "USD"}},
+            "variants": [{"id": "gid://shopify/ProductVariant/41", "title": "8", "price": {"amount": 11000, "currency": "USD"}, "availability": {"available": false}, "options": [{"name": "Size", "label": "8"}]}]});
+        let d = describe_product(&live, false);
+        assert!(d.contains("· out of stock"), "{d}");
+        assert!(d.contains("- variant Size 8 $110.00 out of stock variant_id: gid://shopify/ProductVariant/41"), "{d}");
     }
 
     #[test]

@@ -80,7 +80,7 @@ opens a checkout session and returns the page where you pay. The app never pays 
 protocol: the agent opens that page in the browser and you finish on the store's own
 checkout, with the purchase approval card and spending limit. Stores fetch the app's agent
 profile (`crates/rails/rail-commerce/profile/ucp.json`) before answering, so it has to be
-hosted at a public HTTPS URL: `UNIBROW_UCP_PROFILE` points at it.
+hosted at a public HTTPS URL. It lives at https://www.hightowerbuilds.com/.well-known/ucp; `UNIBROW_UCP_PROFILE` overrides.
 
 **Sessions**: when a site signs the user out, sends the agent to a sign-in page, or says
 the session expired, the page carries a "Session:" note saying so, how to sign in (a

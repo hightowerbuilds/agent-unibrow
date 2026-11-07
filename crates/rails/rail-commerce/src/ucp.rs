@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 /// Where stores fetch the app's agent profile from, unless
 /// `UNIBROW_UCP_PROFILE` says otherwise.
-pub const DEFAULT_PROFILE: &str = "https://hightowerbuilds.com/.well-known/ucp";
+pub const DEFAULT_PROFILE: &str = "https://www.hightowerbuilds.com/.well-known/ucp";
 /// Manifests are kept this long per site.
 const MANIFEST_TTL: Duration = Duration::from_secs(10 * 60);
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -458,6 +458,34 @@ mod tests {
         assert_eq!(parse_reply("s.test", &text, "p").unwrap().result["products"], json!([]));
         let err = json!({"result": {"isError": true, "content": [{"type": "text", "text": "Variant not found"}]}});
         assert_eq!(parse_reply("s.test", &err, "p").unwrap_err(), "s.test: Variant not found");
+    }
+
+    /// Calls the real Allbirds store with the hosted profile: manifest,
+    /// a search, and a cart (nothing is bought). Run with
+    /// `cargo test -p rail-commerce live -- --ignored`.
+    #[test]
+    #[ignore]
+    fn live_allbirds() {
+        let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
+        let c = Client::from_env();
+        rt.block_on(async {
+            let m = c.manifest("allbirds.com").await.expect("manifest");
+            assert!(m.endpoint.as_deref().unwrap_or("").ends_with("/api/ucp/mcp"), "{m:?}");
+            let r = c.call("allbirds.com", "search_catalog", json!({"catalog": {"query": "wool runner", "pagination": {"limit": 2}}}), None).await.expect("search");
+            let products = r.result["products"].as_array().expect("products");
+            assert!(!products.is_empty());
+            let variant = products
+                .iter()
+                .flat_map(|p| p["variants"].as_array().cloned().unwrap_or_default())
+                .find(|v| v["availability"]["available"] == true)
+                .expect("an in-stock variant");
+            let cart = c
+                .call("allbirds.com", "create_cart", json!({"cart": {"line_items": [{"item": {"id": variant["id"]}, "quantity": 1}], "context": {"address_country": "US"}}}), None)
+                .await
+                .expect("cart");
+            assert!(cart.result["id"].as_str().unwrap_or("").starts_with("gid://shopify/Cart/"), "{}", cart.result);
+            assert!(cart.result["continue_url"].is_string());
+        });
     }
 
     #[test]
