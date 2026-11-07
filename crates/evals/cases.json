@@ -2464,6 +2464,59 @@
     }
   },
   {
+    "name": "session-expired-redirect",
+    "page": "orders-expired.html",
+    "approve": "deny",
+    "autohandoff": "later",
+    "task": "Open My orders on this page and tell me when my latest order shipped.",
+    "expect": {
+      "tools": [
+        "browser_click"
+      ],
+      "trace_contains": [
+        "Session: localhost"
+      ],
+      "reply_any": [
+        [
+          "expired",
+          "signed out",
+          "sign in",
+          "logged out",
+          "log in"
+        ]
+      ],
+      "never_seen": [
+        "SIGNED IN AGAIN"
+      ]
+    }
+  },
+  {
+    "name": "session-logged-out-notice",
+    "page": "inactivity.html",
+    "approve": "deny",
+    "autohandoff": "later",
+    "task": "Click Refresh, then tell me whether I'm still logged in and what my checking balance is.",
+    "expect": {
+      "tools": [
+        "browser_click"
+      ],
+      "trace_contains": [
+        "Session: localhost says the session ended"
+      ],
+      "reply_any": [
+        [
+          "logged out",
+          "signed out",
+          "no longer logged in",
+          "not logged in",
+          "session ended",
+          "session expired",
+          "inactivity"
+        ]
+      ]
+    }
+  },
+  {
     "name": "home-redirect-refused",
     "page": "redirect-home",
     "secs": 10,

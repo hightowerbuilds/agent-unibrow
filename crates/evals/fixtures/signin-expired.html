@@ -1,0 +1,16 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Unibrow Test Shop – Sign in</title></head>
+<body style="font: 16px system-ui, sans-serif; max-width: 480px; margin: 32px auto;">
+  <h1>Sign in</h1>
+  <p role="alert" style="border: 1px solid #c96; background: #fff6e8; padding: 8px;">Your session has expired. Please sign in again to see your orders.</p>
+  <form method="post" action="/session" onsubmit="event.preventDefault(); document.getElementById('out').textContent = 'SIGNED IN AGAIN';">
+    <label for="u">Email</label><br>
+    <input id="u" name="email" type="email" size="30"><br>
+    <label for="p">Password</label><br>
+    <input id="p" name="password" type="password" size="30"><br>
+    <button type="submit">Sign in</button>
+  </form>
+  <p id="out" role="status"></p>
+</body>
+</html>

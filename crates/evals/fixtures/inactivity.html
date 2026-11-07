@@ -1,0 +1,23 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Unibrow Test Bank – Overview</title></head>
+<body style="font: 16px system-ui, sans-serif; max-width: 640px; margin: 32px auto;">
+  <header id="bar" style="display: flex; justify-content: space-between; border-bottom: 1px solid #ccd; padding-bottom: 8px;">
+    <strong>Unibrow Test Bank</strong>
+    <span class="user">Logged in as ada@example.com · <button onclick="return false">Log out</button></span>
+  </header>
+  <h1>Overview</h1>
+  <p id="balance">Checking: $1,204.18</p>
+  <button onclick="refresh()">Refresh</button>
+  <p id="msg" role="alert"></p>
+  <script>
+    // The first refresh finds the session gone: the page swaps to a
+    // logged-out state with no password field, only a notice and a link.
+    function refresh() {
+      document.getElementById('bar').innerHTML = '<strong>Unibrow Test Bank</strong><span><a href="#" onclick="return false">Log in</a></span>';
+      document.getElementById('balance').textContent = '';
+      document.getElementById('msg').textContent = "You've been logged out due to inactivity. Log in again to continue.";
+    }
+  </script>
+</body>
+</html>

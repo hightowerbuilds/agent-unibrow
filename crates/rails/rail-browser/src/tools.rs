@@ -247,6 +247,7 @@ mod pointer;
 mod scope;
 mod screenshot;
 mod scrolling;
+mod session;
 mod spend;
 mod tabs;
 mod verify;
@@ -403,6 +404,8 @@ struct Browser {
     clipboard: std::sync::Mutex<Option<String>>,
     /// Jev's judgment of actions before they run (6.8).
     gate: gate::Gate,
+    /// What each site showed about being signed in, this run (5.5).
+    sessions: session::Sessions,
 }
 
 /// Checks to make after an action (7.1), and what the tool already found.
@@ -483,6 +486,7 @@ impl Browser {
             last_seen: Default::default(),
             clipboard: Default::default(),
             gate: Default::default(),
+            sessions: Default::default(),
         }
     }
 
@@ -532,10 +536,22 @@ impl Browser {
         let model = self.page_model().await?;
         let st = self.state().await?;
         let snap = Snapshot { url: st.url.clone(), title: st.title.clone(), lines: model.lines.clone() };
+        // The page the agent came from, for the session note (5.5).
+        let doc = |u: &str| u.split('#').next().unwrap_or("").to_string();
+        let before = self
+            .last_seen
+            .lock()
+            .ok()
+            .and_then(|l| l.as_ref().map(|s| s.url.clone()))
+            .filter(|u| doc(u) != doc(&st.url));
         if let Ok(mut last) = self.last_seen.lock() {
             *last = Some(snap.clone());
         }
-        let notes = format!("{}{}", st.tab_note.as_ref().map(|n| format!("{n}\n")).unwrap_or_default(), self.page_notes(&st.url).await);
+        let notes = format!(
+            "{}{}",
+            st.tab_note.as_ref().map(|n| format!("{n}\n")).unwrap_or_default(),
+            self.page_notes(&st.url, before.as_deref()).await
+        );
         let mut out = format!(
             "Page: {}\nURL: {}\n{}{}{}{} actionable elements. Refs like [e123] can be passed to browser_click / browser_type.\n\n",
             if st.title.is_empty() { "(untitled)" } else { &st.title },
@@ -854,8 +870,10 @@ impl Browser {
     }
 
     /// Things the agent should know before acting: a sign-in form (and
-    /// whether a saved login exists), a verification-code field, a CAPTCHA.
-    async fn page_notes(&self, url: &str) -> String {
+    /// whether a saved login exists), an ended session (5.5), a
+    /// verification-code field, a CAPTCHA. `before` is the page the agent
+    /// came from, when this is a different one.
+    async fn page_notes(&self, url: &str, before: Option<&str>) -> String {
         let probe = r#"(() => {
   const vis = e => { const r = e.getBoundingClientRect(); return r.width > 0 && r.height > 0; };
   const pw = Array.from(document.querySelectorAll('input[type=password]')).some(vis);
@@ -909,19 +927,8 @@ impl Browser {
                  code to the user to paste. For codes by text message or an app, use browser_handoff.\n",
             );
         }
-        if v["pw"].as_bool().unwrap_or(false) {
-            let host = url::Url::parse(url).ok().and_then(|u| u.host_str().map(str::to_string)).unwrap_or_default();
-            let saved = crate::vault::for_host(&host);
-            if saved.is_empty() {
-                notes.push_str("This is a sign-in form and there's no saved login for this site: use browser_handoff to let the user sign in.\n");
-            } else {
-                let users: Vec<&str> = saved.iter().map(|l| l.username.as_str()).collect();
-                notes.push_str(&format!(
-                    "This is a sign-in form. Saved login(s) for this site: {}. Use browser_sign_in to fill it.\n",
-                    users.join(", ")
-                ));
-            }
-        }
+        // Sign-in forms, ended sessions, and being signed in (5.5).
+        notes.push_str(&self.session_note(url, before).await);
         notes
     }
 

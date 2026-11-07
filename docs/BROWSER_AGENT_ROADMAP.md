@@ -28,7 +28,7 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial (started; what is le
 | 2. Full interaction | 2.1, 2.2, 2.4, 2.5, 2.6 | 2.3 | 2.7 |
 | 3. Tabs, windows, navigation | ✅ all | | |
 | 4. Dialogs, permissions, files | 4.1, 4.2, 4.3, 4.4, 4.5 | 4.6 | |
-| 5. Accounts and handoff | 5.1, 5.2, 5.3, 5.4 | 5.5 | |
+| 5. Accounts and handoff | ✅ all | | |
 | 6. Safety and policy | ✅ all | | |
 | 7. Reliability | ✅ all | | |
 | 8. Focus sites | 8.1, 8.2, 8.3, 8.4 (decisions), 8.5, 8.6 | | 8.4 SubQ chat |
@@ -248,9 +248,25 @@ The minimum for the agent to work in the browser at all.
 - One button: "I'll do this part". The agent pauses, the user acts, then
   hits "Continue" and the agent re-reads the page.
 
-### 5.5 Session awareness — ◐ partial (sign-in pages flagged with whether a saved login exists)
+### 5.5 Session awareness — ✅ **COMPLETED** ("Session:" page notes: the session ended, sent to a sign-in page, signed in earlier and now a sign-in form, signed in as …)
 - Notice when the user is logged out or a session expired, and say so
   instead of failing confusingly.
+- Built: every page read checks for a visible password field (a sign-in
+  form, with whether a saved login exists), wording that the session ended
+  ("Your session has expired", "You've been logged out due to inactivity",
+  "sign in again to continue"; alerts and headings first), a "Sign out"
+  control or "Signed in as …" text, and whether the agent was sent here
+  from another page on the site. The note says what happened, how to sign
+  in (`browser_sign_in` or `browser_handoff`) and which page to go back
+  to; the prompt tells the agent to say so plainly and not repeat the
+  action that led there. What each site showed is remembered for the run,
+  so a sign-in form on a site that was signed in earlier reads as an
+  expired session, and "signed in as" is said once per site.
+- Evals: `session-expired-redirect` (My orders sends the agent to a
+  sign-in page with an expiry alert), `session-logged-out-notice` (a
+  Refresh swaps the page to a logged-out state with no password field).
+- Not done: memory across runs (the browsing store), HTTP 401/403 pages,
+  and sites that show a sign-in page without any of these signals.
 
 ---
 

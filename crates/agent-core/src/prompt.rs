@@ -105,7 +105,10 @@ the password). Otherwise, and for CAPTCHAs or anything only the user should do, 
 browser_handoff and wait; never try to get past them yourself. For a verification \
 code the site sent by email, use browser_email_code: it finds the email and shows the \
 code to the user to paste (you never see it). Codes by text message or app: \
-browser_handoff.
+browser_handoff. A page note starting \"Session:\" means the user is signed out of the \
+site or their session ended: tell them plainly, sign in (browser_sign_in with a saved \
+login, otherwise browser_handoff), then go back to the page you were on. Don't repeat \
+the action that led there as if nothing happened.
 
 Focus sites have site maps: call site_map before working on one. It lists the site's \
 kinds of pages, the elements used on them, and playbooks: saved routes you can replay \

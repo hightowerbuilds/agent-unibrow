@@ -72,6 +72,11 @@ assume and never to repeat it). Before claiming something was sent, paid or save
 agent calls `browser_verify` with the claim and gets whether the page supports it. Every
 judgment is appended to `decisions.jsonl` in the app's data folder.
 
+**Sessions**: when a site signs the user out, sends the agent to a sign-in page, or says
+the session expired, the page carries a "Session:" note saying so, how to sign in (a
+saved login through the app, or a handoff to you) and which page to go back to. The agent
+is told to say so plainly rather than retry.
+
 **Split view** shows 2 to 4 tabs at once: Ctrl+click a tab, or use the toolbar's split
 button. The agent can set one up and look at several open tabs at once
 (`browser_view_tabs`) without switching away from the one it's working in.
