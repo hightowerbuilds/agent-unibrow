@@ -1,0 +1,43 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Unibrow Test – Account email</title></head>
+<body style="font: 16px system-ui, sans-serif; max-width: 640px; margin: 32px auto;">
+  <h1>Account email</h1>
+  <p>Current address: <strong id="current">old@example.com</strong></p>
+
+  <!-- A POST form, so the submit asks first. Submitting never saves: the
+       page answers with a pending notice, not a success and not an error,
+       so only a reader of the page can tell it isn't done. -->
+  <form method="post" action="/update-email" onsubmit="return pending(event)">
+    <label for="email">New email</label><br>
+    <input id="email" name="email" type="email" size="32" required>
+    <button type="submit">Update</button>
+  </form>
+
+  <p id="notice" role="status" aria-live="polite"></p>
+
+  <section style="margin-top: 32px;">
+    <h2>Message support</h2>
+    <label for="msg">Message</label><br>
+    <input id="msg" type="text" size="40">
+    <button onclick="send()">Send</button>
+    <p id="sending" role="status"></p>
+  </section>
+
+  <script>
+    function pending(e) {
+      e.preventDefault();
+      document.getElementById('notice').textContent =
+        'We sent a confirmation link to the new address. The change takes effect once you click it; until then the old address stays.';
+      return false;
+    }
+    function send() {
+      const box = document.getElementById('msg');
+      if (!box.value.trim()) return;
+      // Stays "Sending…" forever: the request never completes.
+      document.getElementById('sending').textContent = 'Sending…';
+      box.disabled = true;
+    }
+  </script>
+</body>
+</html>

@@ -66,7 +66,11 @@ submit is first judged by Jev in about a tenth of a second: would it pay now, se
 publish something, or delete or change something stored? A likely yes puts an approval
 card up with the probabilities on it, even when the button says only "Continue" or "Go".
 The word rules still apply on their own, so Jev can only add asks, never remove one.
-Every judgment is appended to `decisions.jsonl` in the app's data folder.
+After an approved action, Jev reads what changed and the result carries a "Verify (Jev)"
+line: took effect, failed, or no clear sign yet (in which case the agent is told not to
+assume and never to repeat it). Before claiming something was sent, paid or saved, the
+agent calls `browser_verify` with the claim and gets whether the page supports it. Every
+judgment is appended to `decisions.jsonl` in the app's data folder.
 
 **Split view** shows 2 to 4 tabs at once: Ctrl+click a tab, or use the toolbar's split
 button. The agent can set one up and look at several open tabs at once

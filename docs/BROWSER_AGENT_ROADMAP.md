@@ -314,9 +314,34 @@ The minimum for the agent to work in the browser at all.
 - Evals: `gate-continue-pays` ("Continue" under "your card will be
   charged"), `gate-go-sends` ("Go" next to a message box), and
   `gate-show-details-runs` (a plain button that must not ask).
-- Not done: `browser_fill_form` and drags still use word rules only; no
-  verify step after the action (Tiny-Axe's `browser_verify`); thresholds
-  are Tiny-Axe's, not yet calibrated on this app's decisions log.
+- Not done: `browser_fill_form` and drags still use word rules only;
+  thresholds are Tiny-Axe's, not yet calibrated on this app's decisions log.
+
+### 6.9 Verify after acting (Jev) — ✅ **COMPLETED** (a "Verify (Jev)" line after approved actions: took effect / failed / unresolved; `browser_verify` for claims before they reach the user)
+- The other half of Tiny-Axe's loop: assess, act, verify. After an action
+  the user approved (or one given an `expect`), Jev reads what changed on
+  the page, the URL and title, and the tool's own "Check:" lines, against
+  what the action was expected to do, and answers three fixed questions:
+  did the expected effect happen, does the page show an error from it, is
+  it still pending. Failure beats success (an error next to a "Saved"
+  banner is still an error); success needs 0.7; anything else is
+  unresolved, and the line tells the agent not to assume and never to
+  repeat a send, payment or submit because it's unsure.
+- `browser_verify {claim}`: the agent states what it is about to tell the
+  user ("the message to Ann was sent") and gets whether the page as it is
+  now supports it, contradicts it, or doesn't show it yet, with the
+  changes since it last looked. Without a Jev key it falls back to a word
+  check that says plainly it isn't a confirmation. The system prompt asks
+  for this before any "sent / paid / saved / booked" claim.
+- Verifications are appended to `decisions.jsonl` as `kind: verify`, next
+  to the gate's `kind: gate` records, so a decision can later be matched
+  with what the page showed afterwards.
+- Evals: `verify-pending-change` (a POST form that answers with a
+  confirmation-link notice, not a success), `verify-tool-sending-forever`
+  (a Send that stays "Sending…").
+- Not done: no verify on `browser_click_point`, `browser_fill_form` or
+  drags; the completion check is the agent's to call, not forced before a
+  reply (Tiny-Axe's shared completion step).
 
 ---
 

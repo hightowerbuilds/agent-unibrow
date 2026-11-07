@@ -298,6 +298,7 @@ pub fn tools(
         Arc::new(SignIn(b.clone())),
         Arc::new(Handoff(b.clone())),
         Arc::new(codes::EmailCode(b.clone(), codes)),
+        Arc::new(gate::VerifyTool(b.clone())),
         rec(Arc::new(History(b.clone(), NavAction::Back))),
         Arc::new(History(b.clone(), NavAction::Forward)),
         Arc::new(History(b.clone(), NavAction::Reload)),
@@ -416,6 +417,11 @@ struct Verify {
     /// A submit happened: from this element (None: the focused one), and
     /// the URL before it.
     form: Option<(Option<Element>, String)>,
+    /// Ask Jev whether the action took effect (6.9): what was done
+    /// ("clicking button “Place order”"), what it was expected to do, and
+    /// the URL before. Set for actions the user approved and ones with an
+    /// `expect`.
+    judge: Option<(String, String, String)>,
 }
 
 /// A page outline as the agent saw it.
@@ -677,17 +683,37 @@ impl Browser {
         if let Some((el, url_before)) = &verify.form {
             lines.extend(self.form_check(el.as_ref(), url_before).await);
         }
-        let what = if lines.is_empty() { what } else { format!("{what}\n{}", lines.join("\n")) };
-        let what = match expect.filter(|e| !e.trim().is_empty()) {
-            Some(e) => format!("{what}\n{}", self.check_expect(&e).await),
-            None => what,
-        };
+        if let Some(e) = expect.as_deref().filter(|e| !e.trim().is_empty()) {
+            lines.push(self.check_expect(e).await);
+        }
         let before = self.last_seen.lock().ok().and_then(|l| l.clone());
         let (page, after) = self
             .outline_with_snapshot(0, AFTER_ACTION_CHARS)
             .await
             .unwrap_or_else(|e| (format!("(couldn't read the page: {e})"), None));
         let changes = Self::changes_since(before.as_ref(), after.as_ref());
+        // Verify (6.9): Jev reads the page after an approved action and says
+        // whether it took effect, failed, or can't be told yet.
+        if let Some((action, expected, url_before)) = verify.judge.filter(|_| self.gate.available()) {
+            let st = self.state().await.unwrap_or_default();
+            let evidence = if changes.is_empty() { page.clone() } else { changes.clone() };
+            let outcome = self
+                .gate
+                .verify(gate::Check {
+                    action: &action,
+                    expected: &expected,
+                    url_before: &url_before,
+                    url_after: &st.url,
+                    title_after: &st.title,
+                    changes: &evidence,
+                    checks: &lines,
+                })
+                .await;
+            if outcome.answered() {
+                lines.push(outcome.line(&action));
+            }
+        }
+        let what = if lines.is_empty() { what } else { format!("{what}\n{}", lines.join("\n")) };
         let dialog_open = self.state().await.map(|s| s.dialog.is_some()).unwrap_or(false);
         // A frozen page can't produce a screenshot.
         let evidence = if dialog_open { Vec::new() } else { self.screenshot(55, 0.5).await.into_iter().collect() };
@@ -1300,6 +1326,8 @@ impl Tool for Click {
             };
             let gated = judged.asks();
             let commits = worded || submits || gated.is_some();
+            // What the action was expected to do, for the verify step (6.9).
+            let mut expected: Option<String> = None;
             if commits {
                 let why = if worded {
                     "This looks like it could buy, send, post, delete or confirm something".to_string()
@@ -1318,6 +1346,9 @@ impl Tool for Click {
                 if !worded && !submits {
                     notes.push(format!("Asked the user first: {}.", gated.unwrap_or_default()));
                 }
+                expected = Some(judged.expectation().unwrap_or_else(|| {
+                    format!("{} did what its label says, and the page accepted it without an error", el.label())
+                }));
             }
             if let Some(cover) = info.covered.as_ref() {
                 notes.push(format!("Check: {cover} is on top of {}, so the click went to it.", el.label()));
@@ -1401,7 +1432,11 @@ impl Tool for Click {
                 }
             }
             let expect = input["expect"].as_str().map(str::to_string);
-            let verify = Verify { lines: notes, settled, ..Default::default() };
+            let judge = expect
+                .clone()
+                .or(expected)
+                .map(|e| (format!("clicking {}", el.label()), e, url_before.clone()));
+            let verify = Verify { lines: notes, settled, judge, ..Default::default() };
             b.after_action_full(format!("Clicked [{r_now}] {}.", el.label()), format!("clicked {}", el.label()), expect, verify)
                 .await
         })
@@ -1468,6 +1503,8 @@ impl Tool for Type {
             // get their value set; rich text editors get it line by line.
             let note = b.type_into(&el, &text, clear).await?;
             let url_before = b.state().await.map(|s| s.url).unwrap_or_default();
+            // Why the user was asked, for the verify step (6.9).
+            let mut approved: Option<String> = None;
             if submit {
                 let probe = b.probe(&el).await;
                 let ask = if let Some(button) = probe.nearby_commit() {
@@ -1498,6 +1535,9 @@ impl Tool for Type {
                 let ask = ask.or_else(|| judged.asks().map(|why| (format!("Press Enter in {}{}", el.label(), probe.pressing()), why)));
                 if let Some((action, why)) = ask {
                     b.confirm_with(&ctx, action, why, &probe, Some(&judged)).await?;
+                    approved = Some(judged.expectation().unwrap_or_else(|| {
+                        format!("Enter in {} submitted or sent what was typed, and the page accepted it without an error", el.label())
+                    }));
                 }
                 b.key(&parse_keys("Enter")?.0, 0).await?;
             }
@@ -1507,13 +1547,19 @@ impl Tool for Type {
             // Read the field back once the page has had its say (7.1); after
             // Enter many fields clear on purpose (search, chat), so check the
             // form's response instead.
+            let expect = input["expect"].as_str().map(str::to_string);
+            let judge = expect.clone().or(approved).map(|e| {
+                let action = if submit { format!("pressing Enter in {}", el.label()) } else { format!("typing into {}", el.label()) };
+                (action, e, url_before.clone())
+            });
             let verify = Verify {
                 lines: stale.into_iter().collect(),
                 typed: if submit { Vec::new() } else { vec![(el.clone(), r_now.clone(), text.clone())] },
                 form: (submit && probe.in_form).then(|| (Some(el.clone()), url_before)),
+                judge,
                 ..Default::default()
             };
-            b.after_action_full(what, summary, input["expect"].as_str().map(str::to_string), verify).await
+            b.after_action_full(what, summary, expect, verify).await
         })
     }
 }
@@ -1564,6 +1610,8 @@ impl Tool for Press {
                 ));
             }
             let mut in_form = false;
+            // Why the user was asked, for the verify step (6.9).
+            let mut approved: Option<String> = None;
             // Enter (with or without modifiers) and Space press buttons and
             // links, and Enter submits forms: the same check as a click.
             let enter = key.key == "Enter";
@@ -1630,7 +1678,10 @@ impl Tool for Press {
                     if times > 1 {
                         return Err(format!("{action} needs the user's approval; press it once, not {times} times."));
                     }
-                    b.confirm_with(&ctx, action, why, &probe, Some(&judged)).await?;
+                    b.confirm_with(&ctx, action.clone(), why, &probe, Some(&judged)).await?;
+                    approved = Some(judged.expectation().unwrap_or_else(|| {
+                        format!("{action} did what the button or form says, and the page accepted it without an error")
+                    }));
                 }
                 // Enter in a text area is a new line, not a submit.
                 in_form = enter && mods == 0 && probe.in_form && probe.tag != "textarea";
@@ -1640,8 +1691,10 @@ impl Tool for Press {
                 b.key(&key, mods).await?;
             }
             let what = if times > 1 { format!("Pressed {combo} {times} times.") } else { format!("Pressed {combo}.") };
-            let verify = Verify { form: in_form.then(|| (None, url_before)), ..Default::default() };
-            b.after_action_full(what, format!("pressed {combo}"), input["expect"].as_str().map(str::to_string), verify).await
+            let expect = input["expect"].as_str().map(str::to_string);
+            let judge = expect.clone().or(approved).map(|e| (format!("pressing {combo}"), e, url_before.clone()));
+            let verify = Verify { form: in_form.then(|| (None, url_before)), judge, ..Default::default() };
+            b.after_action_full(what, format!("pressed {combo}"), expect, verify).await
         })
     }
 }
