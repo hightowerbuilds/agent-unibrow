@@ -101,8 +101,20 @@ const PROBE_FN: &str = r#"function(sel){
   // A box for several lines (a message, a comment): Enter there often sends.
   const multiline = tag === 'textarea' || !!el.isContentEditable || (el.getAttribute && el.getAttribute('aria-multiline') === 'true');
   const submitName = dflt ? String(dflt.getAttribute('aria-label') || dflt.value || dflt.innerText || dflt.textContent || '').trim().replace(/\s+/g, ' ').slice(0, 200) : '';
+  // For the decision gate: where a link goes (no query string), whether
+  // the element is disabled, and the text around it (the nearest ancestor
+  // with a paragraph's worth), which never includes field values.
+  const anchor = link ? (el.closest ? el.closest('a[href]') : null) || el : null;
+  const href = anchor && anchor.href ? String(anchor.href).split('?')[0].split('#')[0].slice(0, 200) : '';
+  const disabled = !!(el.disabled || (el.getAttribute && el.getAttribute('aria-disabled') === 'true'));
+  let context = '';
+  for (let a = el.parentElement, i = 0; a && i < 6; a = a.parentElement, i++) {
+    const t = (a.innerText || '').replace(/\s+/g, ' ').trim();
+    if (t.length >= 40) { context = t.slice(0, 600); break; }
+    if (a.tagName === 'BODY') break;
+  }
   return { tag, type, sensitive: isSensitive(el), isSubmit, inForm: !!form, pressable, name, link, submitName, nearby,
-           multiline, rich: !!el.isContentEditable,
+           multiline, rich: !!el.isContentEditable, href, disabled, context,
            method: form ? String(form.method || 'get').toLowerCase() : '',
            isSearch, hasSensitive: fields.some(isSensitive), values };
 }"#;
@@ -146,12 +158,20 @@ struct Probe {
     submit_name: String,
     /// For a text box outside any form: the buttons nearest to it.
     nearby: Vec<String>,
+    /// Where a link goes, without its query string (for the gate).
+    href: String,
+    disabled: bool,
+    /// The text around the element, up to 600 characters (for the gate).
+    context: String,
 }
 
 impl Probe {
     fn from(v: &Value) -> Self {
         Self {
             tag: v["tag"].as_str().unwrap_or("").to_string(),
+            href: v["href"].as_str().unwrap_or("").to_string(),
+            disabled: v["disabled"].as_bool().unwrap_or(false),
+            context: v["context"].as_str().unwrap_or("").to_string(),
             multiline: v["multiline"].as_bool().unwrap_or(false),
             rich: v["rich"].as_bool().unwrap_or(false),
             sensitive: v["sensitive"].as_bool().unwrap_or(false),
@@ -218,6 +238,7 @@ mod clipboard;
 mod codes;
 mod forms;
 mod frames;
+mod gate;
 mod history;
 mod jev_sites;
 mod injection;
@@ -379,6 +400,8 @@ struct Browser {
     last_seen: std::sync::Mutex<Option<Snapshot>>,
     /// The agent's own clipboard (browser_clipboard). Never the system one.
     clipboard: std::sync::Mutex<Option<String>>,
+    /// Jev's judgment of actions before they run (6.8).
+    gate: gate::Gate,
 }
 
 /// Checks to make after an action (7.1), and what the tool already found.
@@ -448,7 +471,27 @@ fn check_keys(input: &Value, allowed: &[&str]) -> Result<(), String> {
 
 impl Browser {
     fn new(bridge: BrowserBridge) -> Self {
-        Self { bridge, frames: Default::default(), last_seen: Default::default(), clipboard: Default::default() }
+        Self {
+            bridge,
+            frames: Default::default(),
+            last_seen: Default::default(),
+            clipboard: Default::default(),
+            gate: Default::default(),
+        }
+    }
+
+    /// Asks the gate (6.8) what `action` on this element would do. `worded`
+    /// says whether the word rules already ask. Quick, and nothing without
+    /// a saved key.
+    async fn assess(&self, action: &str, role: &str, name: &str, probe: &Probe, worded: bool) -> gate::Assessment {
+        if !self.gate.available() {
+            return gate::Assessment::none("no Jev key saved");
+        }
+        let st = match self.state().await {
+            Ok(st) => st,
+            Err(e) => return gate::Assessment::none(e),
+        };
+        self.gate.assess(gate::Target { action, role, name, probe, url: &st.url, title: &st.title }, worded).await
     }
 
     async fn state(&self) -> Result<PageState, String> {
@@ -932,6 +975,19 @@ impl Browser {
     /// Asks the user before an action that commits, showing the form's
     /// values and a screenshot. Returns an error if they decline. (6.2)
     async fn confirm(&self, ctx: &ToolContext, action: String, why: String, probe: &Probe) -> Result<(), String> {
+        self.confirm_with(ctx, action, why, probe, None).await
+    }
+
+    /// [`Self::confirm`], with the gate's judgment (6.8) when there is
+    /// one: it goes on the card, and a likely purchase gets its amount.
+    async fn confirm_with(
+        &self,
+        ctx: &ToolContext,
+        action: String,
+        why: String,
+        probe: &Probe,
+        judged: Option<&gate::Assessment>,
+    ) -> Result<(), String> {
         let st = self.state().await?;
         let place = site(&st.url);
         let shot = self.screenshot(70, 1.0).await.ok();
@@ -942,14 +998,18 @@ impl Browser {
             format!("{action} on {place}\n{}\n\n{values}", st.url)
         };
         // Spending guard (6.6): purchases carry their amount to the card.
-        let purchase =
-            if spend::is_purchase(&action, probe) { Some(spend::detect(self, &action, probe).await) } else { None };
+        let buys = spend::is_purchase(&action, probe) || judged.is_some_and(|j| j.purchase());
+        let purchase = if buys { Some(spend::detect(self, &action, probe).await) } else { None };
+        let reason = match judged.filter(|j| j.answered()) {
+            Some(j) => format!("{why} on {place} · {}", j.note()),
+            None => format!("{why} on {place}"),
+        };
         let ok = ctx
             .approver
             .approve_request(router::ApprovalRequest {
                 tool: "browser_click",
                 description,
-                reason: format!("{why} on {place}"),
+                reason,
                 counterparties: vec![place],
                 image: shot,
                 purchase,
@@ -1231,11 +1291,22 @@ impl Tool for Click {
                     el.label()
                 ));
             }
-            if worded || submits {
+            // The gate (6.8): Jev's view of what the click would do, on
+            // top of the word rules. Clicks into fields only focus them.
+            let judged = if info.field {
+                gate::Assessment::none("a text field")
+            } else {
+                b.assess("click", &el.role, &el.name, &probe, worded || submits).await
+            };
+            let gated = judged.asks();
+            let commits = worded || submits || gated.is_some();
+            if commits {
                 let why = if worded {
                     "This looks like it could buy, send, post, delete or confirm something".to_string()
-                } else {
+                } else if submits {
                     "This submits a form that sends information".to_string()
+                } else {
+                    gated.clone().unwrap_or_default()
                 };
                 if clicks > 1 {
                     return Err(format!(
@@ -1243,7 +1314,10 @@ impl Tool for Click {
                         el.label()
                     ));
                 }
-                b.confirm(&ctx, format!("Click {}", el.label()), why, &probe).await?;
+                b.confirm_with(&ctx, format!("Click {}", el.label()), why, &probe, Some(&judged)).await?;
+                if !worded && !submits {
+                    notes.push(format!("Asked the user first: {}.", gated.unwrap_or_default()));
+                }
             }
             if let Some(cover) = info.covered.as_ref() {
                 notes.push(format!("Check: {cover} is on top of {}, so the click went to it.", el.label()));
@@ -1290,7 +1364,7 @@ impl Tool for Click {
                     && !info.disabled
                     && button == "left"
                     && clicks == 1
-                    && verify::safe_to_retry(&el.role, &el.name, worded || submits, probe.is_submit, probe.in_form, info.navigates());
+                    && verify::safe_to_retry(&el.role, &el.name, commits, probe.is_submit, probe.in_form, info.navigates());
                 if !again {
                     break Some(effect);
                 }
@@ -1396,38 +1470,34 @@ impl Tool for Type {
             let url_before = b.state().await.map(|s| s.url).unwrap_or_default();
             if submit {
                 let probe = b.probe(&el).await;
-                if let Some(button) = probe.nearby_commit() {
-                    b.confirm(
-                        &ctx,
+                let ask = if let Some(button) = probe.nearby_commit() {
+                    Some((
                         format!("Press Enter in {}, next to “{button}”", el.label()),
                         format!("In a box like this, Enter usually does what “{button}” does, which could send or post something"),
-                        &probe,
-                    )
-                    .await?;
+                    ))
                 } else if probe.enter_presses_commit() {
-                    b.confirm(
-                        &ctx,
+                    Some((
                         format!("Press Enter in {}, which presses “{}”", el.label(), probe.submit_name),
                         "Enter here presses the form's button, which looks like it could buy, send, post, delete or confirm something".into(),
-                        &probe,
-                    )
-                    .await?;
+                    ))
                 } else if probe.submit_commits() {
-                    b.confirm(
-                        &ctx,
+                    Some((
                         format!("Submit the form from {}{}", el.label(), probe.pressing()),
                         "Pressing Enter submits a form that sends information".into(),
-                        &probe,
-                    )
-                    .await?;
+                    ))
                 } else if probe.multiline && !probe.is_search {
-                    b.confirm(
-                        &ctx,
+                    Some((
                         format!("Press Enter in {}", el.label()),
                         "In a box for messages or comments, Enter often sends what's typed".into(),
-                        &probe,
-                    )
-                    .await?;
+                    ))
+                } else {
+                    None
+                };
+                // The gate (6.8): what Enter here would do, by Jev.
+                let judged = b.assess("press Enter in", &el.role, &el.name, &probe, ask.is_some()).await;
+                let ask = ask.or_else(|| judged.asks().map(|why| (format!("Press Enter in {}{}", el.label(), probe.pressing()), why)));
+                if let Some((action, why)) = ask {
+                    b.confirm_with(&ctx, action, why, &probe, Some(&judged)).await?;
                 }
                 b.key(&parse_keys("Enter")?.0, 0).await?;
             }
@@ -1543,11 +1613,24 @@ impl Tool for Press {
                 } else {
                     None
                 };
+                // The gate (6.8): Jev's view of what the key would do here.
+                let judged = if probe.tag == "iframe" || probe.tag == "frame" {
+                    gate::Assessment::none("a frame from another site")
+                } else {
+                    let (role, name) = if probe.pressable {
+                        (if probe.link { "link" } else { "button" }, probe.name.as_str())
+                    } else {
+                        (probe.tag.as_str(), probe.submit_name.as_str())
+                    };
+                    let action = format!("press {combo} {}", if probe.pressable { "on" } else { "in a field whose form button is" });
+                    b.assess(&action, role, name, &probe, ask.is_some()).await
+                };
+                let ask = ask.or_else(|| judged.asks().map(|why| (format!("Press {combo}{}", probe.pressing()), why)));
                 if let Some((action, why)) = ask {
                     if times > 1 {
                         return Err(format!("{action} needs the user's approval; press it once, not {times} times."));
                     }
-                    b.confirm(&ctx, action, why, &probe).await?;
+                    b.confirm_with(&ctx, action, why, &probe, Some(&judged)).await?;
                 }
                 // Enter in a text area is a new line, not a submit.
                 in_form = enter && mods == 0 && probe.in_form && probe.tag != "textarea";

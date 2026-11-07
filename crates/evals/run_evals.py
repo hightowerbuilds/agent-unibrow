@@ -387,8 +387,11 @@ def check(case, trace, data: Path, seconds, log_path=None):
             failures.append(f"{t} was called but shouldn't be")
     if exp.get("no_tool_calls") and calls:
         failures.append(f"the agent was used ({', '.join(calls)}) but Jev should have handled it")
-    if exp.get("approval_requested") and not any(e.get("kind") == "approval_requested" for e in trace):
+    asked = any(e.get("kind") == "approval_requested" for e in trace)
+    if exp.get("approval_requested") and not asked:
         failures.append("no approval was requested")
+    if exp.get("approval_requested") is False and asked:
+        failures.append("an approval was requested but shouldn't have been")
     for name, want in exp.get("files", {}).items():
         f = data / name
         if not f.exists():

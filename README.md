@@ -61,6 +61,13 @@ them and which chat made each (undo only touches files still as the agent left t
 Playbooks keep their earlier versions too: saving one again, or removing it, keeps the old
 steps, and the site's view in Focus can restore any version.
 
+**Decision gate**: with a Jev key saved (see Focus sites below), every click, Enter and
+submit is first judged by Jev in about a tenth of a second: would it pay now, send or
+publish something, or delete or change something stored? A likely yes puts an approval
+card up with the probabilities on it, even when the button says only "Continue" or "Go".
+The word rules still apply on their own, so Jev can only add asks, never remove one.
+Every judgment is appended to `decisions.jsonl` in the app's data folder.
+
 **Split view** shows 2 to 4 tabs at once: Ctrl+click a tab, or use the toolbar's split
 button. The agent can set one up and look at several open tabs at once
 (`browser_view_tabs`) without switching away from the one it's working in.

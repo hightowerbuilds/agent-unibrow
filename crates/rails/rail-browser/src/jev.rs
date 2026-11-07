@@ -51,7 +51,7 @@ impl Model {
         }
     }
 
-    fn id(self) -> &'static str {
+    pub(crate) fn id(self) -> &'static str {
         match self {
             Model::Jev => "jev-latest",
             Model::SubQ => "subq-snap-preview",

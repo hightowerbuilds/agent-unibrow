@@ -116,20 +116,30 @@ impl Tool for ClickPoint {
             let tag = at.as_ref().map(|t| t.tag.as_str()).unwrap_or("");
             let framed = tag == "iframe" || tag == "frame";
             let drawn = matches!(tag, "canvas" | "svg" | "img" | "") && looks_like_checkout(&st.url, &st.title);
-            if worded || submits || framed || drawn {
+            // The gate (6.8): Jev's view, when there's an element to judge.
+            let judged = if framed || at.is_none() {
+                super::gate::Assessment::none("nothing to judge")
+            } else {
+                let name = if named.is_empty() { at.as_ref().map(|t| t.text.as_str()).unwrap_or("") } else { named.as_str() };
+                b.assess("click", tag, name, &probe, worded || submits || drawn).await
+            };
+            let gated = judged.asks();
+            if worded || submits || framed || drawn || gated.is_some() {
                 let why = if framed {
                     "This clicks inside something embedded from another site, which can't be checked first".to_string()
                 } else if drawn {
                     "This clicks a drawing on a page that takes orders or payment, which can't be read first".to_string()
                 } else if worded {
                     "This looks like it could buy, send, post, delete or confirm something".to_string()
-                } else {
+                } else if submits {
                     "This submits a form that sends information".to_string()
+                } else {
+                    gated.unwrap_or_default()
                 };
                 if clicks > 1 {
                     return Err(format!("Not clicked: {label} needs the user's approval, and a double click would press it twice. Click it once."));
                 }
-                b.confirm(&ctx, format!("Click {label} at ({x:.0}, {y:.0})"), why, &probe).await?;
+                b.confirm_with(&ctx, format!("Click {label} at ({x:.0}, {y:.0})"), why, &probe, Some(&judged)).await?;
             }
             if let Some(id) = at.and_then(|t| t.object) {
                 let _ = b.bridge.cdp("Runtime.releaseObject", json!({"objectId": id})).await;

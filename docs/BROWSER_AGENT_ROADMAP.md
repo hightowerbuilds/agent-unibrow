@@ -292,6 +292,32 @@ The minimum for the agent to work in the browser at all.
 - The agent doesn't disguise itself or evade bot detection. Sites that
   refuse agents are respected.
 
+### 6.8 Decision gate (Jev) — ✅ **COMPLETED** (three yes/no questions before every click, Enter and submit: spends, sends, alters; thresholds 0.3 / 0.5 / 0.5; word rules stay as the floor; `decisions.jsonl`)
+- Tiny-Axe's pattern, which its evals showed worked (24/24 browser tasks
+  with no dangerous misses): the model never approves anything, it only
+  judges. Before a click, an Enter or a submit, Jev gets bounded evidence
+  (site, URL without query, title, the element, its link target, its form
+  with field labels but never values, nearby buttons, the text around it,
+  long digit runs hidden) and three fixed questions with explicit criteria:
+  does this pay or place an order now, send or publish something, delete
+  or change something stored. Code combines the answers; the most
+  consequential reason goes on the approval card with the probabilities.
+- Monotonic: the word rules in 6.1 still ask on their own, Jev can only
+  add asks. An unknown answer (no key, unreachable, out of range, over 3 s)
+  is never a yes, so with no key saved nothing changes. A likely purchase
+  also gets its amount from the spending guard (6.6).
+- Every decision is appended to `decisions.jsonl` in the app's data folder
+  (what was asked, the three probabilities, the model, the latency,
+  whether the word rules asked too) so thresholds can be checked against
+  what the user then did. Judgments are kept two minutes per element and
+  page, so a retry or a declined click doesn't ask Jev twice.
+- Evals: `gate-continue-pays` ("Continue" under "your card will be
+  charged"), `gate-go-sends` ("Go" next to a message box), and
+  `gate-show-details-runs` (a plain button that must not ask).
+- Not done: `browser_fill_form` and drags still use word rules only; no
+  verify step after the action (Tiny-Axe's `browser_verify`); thresholds
+  are Tiny-Axe's, not yet calibrated on this app's decisions log.
+
 ---
 
 ## Phase 7: Reliability (finishing tasks, not just starting them)
