@@ -4,6 +4,7 @@ use crate::client::{Client, Live, ModelConfig};
 use crate::host::ToolHost;
 use crate::{AgentEvent, prompt};
 use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
 
 /// Cap on model calls per user message, so a confused loop can't run away.
 const MAX_STEPS: usize = 40;
@@ -21,6 +22,9 @@ pub struct ApiBackend {
     finished: Vec<Value>,
     /// The tool call running now, if any.
     running: Option<String>,
+    /// The reply's text so far while it streams, so Stop or a dropped
+    /// connection can keep what the user already saw.
+    partial: Arc<Mutex<String>>,
     events: async_channel::Sender<AgentEvent>,
 }
 
@@ -51,6 +55,7 @@ impl ApiBackend {
             in_turn: false,
             finished: Vec::new(),
             running: None,
+            partial: Arc::default(),
             messages,
             events,
         }
@@ -66,8 +71,12 @@ impl ApiBackend {
     pub fn on_cancel(&mut self) {
         let finished = std::mem::take(&mut self.finished);
         let running = self.running.take();
+        let partial = std::mem::take(&mut *self.partial.lock().unwrap_or_else(|e| e.into_inner()));
         if std::mem::take(&mut self.in_turn) {
-            close_cancelled_turn(&mut self.messages, finished, running.as_deref());
+            // Stopped mid-reply: the text the user saw stays, cut off.
+            if !keep_partial(&mut self.messages, &partial, CUT_BY_STOP) {
+                close_cancelled_turn(&mut self.messages, finished, running.as_deref());
+            }
             self.save();
         }
     }
@@ -96,23 +105,33 @@ impl ApiBackend {
         for _ in 0..MAX_STEPS {
             self.emit(AgentEvent::TurnStarted);
             let events = self.events.clone();
+            let partial = self.partial.clone();
+            partial.lock().unwrap_or_else(|e| e.into_inner()).clear();
             let result = self
                 .client
                 .stream(prompt::SYSTEM_PROMPT, &self.tools, &self.messages, |live| {
                     let ev = match live {
-                        Live::Text(t) => AgentEvent::TextDelta(t.to_string()),
+                        Live::Text(t) => {
+                            partial.lock().unwrap_or_else(|e| e.into_inner()).push_str(t);
+                            AgentEvent::TextDelta(t.to_string())
+                        }
                         Live::Note(n) => AgentEvent::Note(n),
                     };
                     let _ = events.try_send(ev);
                 })
                 .await;
+            let shown = std::mem::take(&mut *self.partial.lock().unwrap_or_else(|e| e.into_inner()));
 
             let done = match result {
                 Ok(done) => done,
                 Err(e) => {
                     // The client's message says whether it retried.
                     self.emit(AgentEvent::Error(e.to_string()));
-                    self.rollback_if_unanswered(user_index);
+                    // Text already on screen stays in the history, cut off;
+                    // with none, the unanswered message is dropped.
+                    if !keep_partial(&mut self.messages, &shown, CUT_BY_ERROR) {
+                        self.rollback_if_unanswered(user_index);
+                    }
                     return;
                 }
             };
@@ -221,6 +240,24 @@ impl ApiBackend {
             self.messages.pop();
         }
     }
+}
+
+/// Ends a reply cut off by Stop.
+const CUT_BY_STOP: &str = "[Cut off here: the user pressed Stop.]";
+/// Ends a reply cut off by a dropped connection.
+const CUT_BY_ERROR: &str = "[Cut off here: the connection to the model failed.]";
+
+/// Keeps a reply that was cut off while streaming: the text the user saw,
+/// as the assistant's turn, with `why` after it. Only when the turn is
+/// waiting for the assistant (the newest message is the user's), so
+/// history still alternates. Returns whether it kept anything.
+fn keep_partial(messages: &mut Vec<Value>, partial: &str, why: &str) -> bool {
+    let waiting = messages.last().is_some_and(|m| m["role"] == "user");
+    if partial.trim().is_empty() || !waiting {
+        return false;
+    }
+    messages.push(json!({"role": "assistant", "content": [{"type": "text", "text": format!("{}\n\n{why}", partial.trim_end())}]}));
+    true
 }
 
 fn is_empty_assistant(m: &Value) -> bool {
@@ -451,6 +488,24 @@ mod tests {
         assert_valid(&messages);
         assert_eq!(messages[2]["content"][0]["type"], "tool_result");
         assert_eq!(last_text(&messages), STOPPED_NOTE);
+    }
+
+    #[test]
+    fn partial_replies_stay_cut_off() {
+        let mut messages = vec![user_text("write me a poem")];
+        assert!(keep_partial(&mut messages, "Roses are red,\nviolets", CUT_BY_STOP));
+        assert_valid(&messages);
+        assert_eq!(last_text(&messages), "Roses are red,\nviolets\n\n[Cut off here: the user pressed Stop.]");
+        assert_eq!(messages.last().unwrap()["role"], "assistant");
+        // Nothing shown, or nothing waiting for the assistant: nothing kept.
+        let mut fresh = vec![user_text("hi")];
+        assert!(!keep_partial(&mut fresh, "  ", CUT_BY_ERROR));
+        assert!(!keep_partial(&mut messages, "more", CUT_BY_ERROR));
+        assert_eq!(messages.len(), 2);
+        // After tool results, the cut-off reply follows them.
+        let mut tools = vec![user_text("go"), calls(&["a"]), json!({"role": "user", "content": [tool_result(&json!("a"), "ok", false)]})];
+        assert!(keep_partial(&mut tools, "Done with step one, now", CUT_BY_ERROR));
+        assert_valid(&tools);
     }
 
     #[test]
