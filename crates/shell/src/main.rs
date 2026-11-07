@@ -749,6 +749,13 @@ impl Shell {
         for tool in rail_browser::tools::tools(self.bridge.clone(), self.store.clone(), codes) {
             registry.add_tool(tool);
         }
+        // Shopping over UCP (M3). Test instances get their stores from a
+        // local fixture server, never the real web.
+        match test_hooks::var("UNIBROW_TEST_UCP") {
+            Some(base) => registry.add_rail(&rail_commerce::CommerceRail::for_tests(base)),
+            None if !test_instance => registry.add_rail(&rail_commerce::CommerceRail::new()),
+            None => {}
+        }
         // Files on the user's computer (a sandbox folder in test instances).
         registry.add_rail(&rail_files::FilesRail::new((*self.files_cfg).clone()));
         registry.add_tool(chats::TaskProgress::new(self.chats.clone(), self.chat_id));

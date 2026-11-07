@@ -4678,6 +4678,16 @@ dependencies = [
 [[package]]
 name = "rail-commerce"
 version = "0.1.0"
+dependencies = [
+ "futures",
+ "rand 0.9.5",
+ "reqwest",
+ "router",
+ "serde",
+ "serde_json",
+ "tokio",
+ "url",
+]
 
 [[package]]
 name = "rail-files"
@@ -5604,6 +5614,7 @@ dependencies = [
  "policy",
  "rail-api",
  "rail-browser",
+ "rail-commerce",
  "rail-files",
  "router",
  "serde_json",

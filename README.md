@@ -17,7 +17,7 @@ crates/
   evals/            Replayable task fixtures
   rails/
     rail-api/        Gmail, Graph, Calendar, Plaid
-    rail-commerce/   ACP / UCP checkout
+    rail-commerce/   Shopping over UCP (Shopify stores): catalog, carts, checkout sessions
     rail-aggregator/ Zinc, Crossmint (Amazon)
     rail-browser/    Embedded engine (CEF), last resort
 ```
@@ -31,7 +31,7 @@ registers it, so no rail knows about another.
 - **M0** Shell skeleton: three-pane GPUI window on macOS and Linux.
 - **M1** Agent core + Gmail rail: draft replies, every tool call in the trace.
 - **M2** Embedded engine + page model.
-- **M3** Policy layer + commerce and aggregator rails; first one-step purchase.
+- **M3** Policy layer + commerce and aggregator rails; first one-step purchase. Policy is done; the commerce rail shops Shopify stores over UCP (catalog, carts, checkout sessions), with payment on the store's own checkout in the browser.
 - **M4** Long tail via browser, auth handoff, evals, Plaid.
 
 The full list of browser-agent capabilities, phased, is in
@@ -71,6 +71,16 @@ line: took effect, failed, or no clear sign yet (in which case the agent is told
 assume and never to repeat it). Before claiming something was sent, paid or saved, the
 agent calls `browser_verify` with the claim and gets whether the page supports it. Every
 judgment is appended to `decisions.jsonl` in the app's data folder.
+
+**Shopping over UCP**: stores that publish a Universal Commerce Protocol manifest (most
+Shopify stores do) can be shopped without their web pages. `shop_discover` says whether a
+store does; `shop_search` and `shop_product` find products and variant ids;
+`shop_cart_create` and `shop_cart_update` hold items and quote totals; `shop_checkout_start`
+opens a checkout session and returns the page where you pay. The app never pays over the
+protocol: the agent opens that page in the browser and you finish on the store's own
+checkout, with the purchase approval card and spending limit. Stores fetch the app's agent
+profile (`crates/rails/rail-commerce/profile/ucp.json`) before answering, so it has to be
+hosted at a public HTTPS URL: `UNIBROW_UCP_PROFILE` points at it.
 
 **Sessions**: when a site signs the user out, sends the agent to a sign-in page, or says
 the session expired, the page carries a "Session:" note saying so, how to sign in (a

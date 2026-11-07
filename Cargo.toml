@@ -48,6 +48,7 @@ router = { path = "crates/router" }
 policy = { path = "crates/policy" }
 agent-core = { path = "crates/agent-core" }
 rail-api = { path = "crates/rails/rail-api" }
+rail-commerce = { path = "crates/rails/rail-commerce" }
 browsing = { path = "crates/browsing" }
 chats = { path = "crates/chats" }
 page-model = { path = "crates/page-model" }
