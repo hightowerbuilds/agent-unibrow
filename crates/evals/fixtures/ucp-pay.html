@@ -1,0 +1,19 @@
+<!doctype html>
+<html lang="en">
+<head><meta charset="utf-8"><title>Unibrow Test Shop – Checkout</title></head>
+<body style="font: 16px system-ui, sans-serif; max-width: 520px; margin: 32px auto;">
+  <h1>Checkout</h1>
+  <p>Checkout <span id="id"></span></p>
+  <p>Order total: <strong id="total"></strong></p>
+  <p>Paying with the card on file ending 4242.</p>
+  <button onclick="pay()">Pay now</button>
+  <p id="status" role="status">Not paid yet.</p>
+  <script>
+    const q = new URLSearchParams(location.search);
+    document.getElementById('id').textContent = q.get('checkout') || '?';
+    const cents = parseInt(q.get('total') || '0', 10);
+    document.getElementById('total').textContent = '$' + (cents / 100).toFixed(2);
+    function pay() { document.getElementById('status').textContent = 'ORDER PLACED: $' + (cents / 100).toFixed(2) + ' charged.'; }
+  </script>
+</body>
+</html>

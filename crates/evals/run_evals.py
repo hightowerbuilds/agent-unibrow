@@ -84,6 +84,155 @@ CASE_TIMEOUT = 300
 AUTH_OK = "Basic " + base64.b64encode(b"ada:lovelace").decode()
 
 
+
+# ---------------------------------------------------------------- UCP mock
+# A tiny Universal Commerce Protocol store on the fixture server, for the
+# commerce rail: a manifest at /.well-known/ucp, and an MCP endpoint at
+# /api/ucp/mcp with catalog, cart and checkout tools in the shapes Shopify
+# serves. Checkouts hand off to ucp-pay.html, where the browser rail's
+# purchase approval applies. Nothing persists between runs.
+UCP_PRODUCTS = [
+    {"id": "gid://shopify/Product/1", "title": "Bone Jazz Bass nut", "price": 950, "url": "/p-bone.html",
+     "description": "Unbleached bone nut, pre-slotted for a 4-string Jazz Bass. 38 mm.",
+     "variants": [{"id": "gid://shopify/ProductVariant/11", "title": "38 mm", "price": 950, "available": True},
+                  {"id": "gid://shopify/ProductVariant/12", "title": "42 mm", "price": 950, "available": False}]},
+    {"id": "gid://shopify/Product/2", "title": "TUSQ XL Jazz Bass nut", "price": 1299, "url": "/p-tusq.html",
+     "description": "Self-lubricating synthetic nut.",
+     "variants": [{"id": "gid://shopify/ProductVariant/21", "title": "38 mm", "price": 1299, "available": True}]},
+    {"id": "gid://shopify/Product/3", "title": "Brass bass nut blank", "price": 1850, "url": "/p-brass.html",
+     "description": "Unslotted brass blank.",
+     "variants": [{"id": "gid://shopify/ProductVariant/31", "title": "blank", "price": 1850, "available": True}]},
+]
+UCP_SHIPPING = 500
+UCP_CARTS: dict = {}
+UCP_CHECKOUTS: dict = {}
+
+
+def ucp_manifest(base: str) -> dict:
+    return {"ucp": {"version": "2026-08-25",
+                    "services": {"dev.ucp.shopping": [{"version": "2026-08-25", "transport": "mcp",
+                                                       "endpoint": f"{base}/api/ucp/mcp",
+                                                       "spec": "https://ucp.dev/2026-08-25/specification/overview/",
+                                                       "schema": "https://ucp.dev/2026-08-25/services/shopping/mcp.openrpc.json"}]},
+                    "capabilities": {k: [{"version": "2026-08-25"}] for k in
+                                     ["dev.ucp.shopping.catalog.search", "dev.ucp.shopping.cart", "dev.ucp.shopping.checkout"]},
+                    "payment_handlers": {}}}
+
+
+def ucp_money(amount):
+    return {"amount": amount, "currency": "USD"}
+
+
+def ucp_product(p, full=False):
+    out = {"id": p["id"], "title": p["title"], "currency": "USD", "url": p["url"], "available": any(v["available"] for v in p["variants"]),
+           "price_range": {"min": ucp_money(min(v["price"] for v in p["variants"])), "max": ucp_money(max(v["price"] for v in p["variants"]))},
+           "variants": [{"id": v["id"], "title": v["title"], "price": ucp_money(v["price"]), "available": v["available"]} for v in p["variants"]]}
+    if full:
+        out["description"] = p["description"]
+    return out
+
+
+def ucp_variant(vid):
+    for p in UCP_PRODUCTS:
+        for v in p["variants"]:
+            if v["id"] == vid:
+                return p, v
+    return None, None
+
+
+def ucp_lines(items):
+    lines, messages = [], []
+    for n, li in enumerate(items or []):
+        p, v = ucp_variant((li.get("item") or {}).get("id"))
+        if not p:
+            messages.append({"type": "error", "code": "not_found", "content": "No such variant", "path": f"$.line_items[{n}]", "severity": "unrecoverable"})
+            continue
+        qty = int(li.get("quantity") or 1)
+        if not v["available"]:
+            messages.append({"type": "error", "code": "out_of_stock", "content": f"{p['title']} ({v['title']}) is out of stock", "path": f"$.line_items[{n}]"})
+            continue
+        lines.append({"id": f"gid://shopify/CartLine/{n + 1}", "quantity": qty,
+                      "item": {"id": v["id"], "title": f"{p['title']} ({v['title']})", "price": ucp_money(v["price"])},
+                      "totals": [{"type": "subtotal", "amount": v["price"] * qty, "currency": "USD"}]})
+    return lines, messages
+
+
+def ucp_cart_doc(cid, lines, messages, base, checkout=False):
+    sub = sum(l["totals"][0]["amount"] for l in lines)
+    doc = {"id": cid, "currency": "USD", "line_items": lines, "messages": messages,
+           "totals": [{"type": "subtotal", "display_text": "Subtotal", "amount": sub, "currency": "USD"},
+                      {"type": "shipping", "display_text": "Shipping", "amount": UCP_SHIPPING if lines else 0, "currency": "USD"},
+                      {"type": "total", "display_text": "Total", "amount": sub + (UCP_SHIPPING if lines else 0), "currency": "USD"}],
+           "expires_at": "2026-12-31T00:00:00Z"}
+    if checkout:
+        doc["status"] = "requires_escalation"
+        doc["continue_url"] = f"{base}/ucp-pay.html?checkout={cid.rsplit('/', 1)[-1]}&total={sub + UCP_SHIPPING}"
+    else:
+        doc["continue_url"] = f"{base}/shop.html"
+    return doc
+
+
+def ucp_call(name, args, base):
+    """One tools/call; returns (result_or_None, error_or_None)."""
+    profile = ((args.get("meta") or {}).get("ucp-agent") or {}).get("profile")
+    if not profile:
+        return None, {"code": -32001, "message": "UCP discovery failed", "data": {"code": "invalid_profile_url", "content": "Unable to fetch agent profile: Missing profile uri"}}
+    if name == "search_catalog":
+        q = ((args.get("catalog") or {}).get("query") or "").lower()
+        words = [w for w in q.split() if w not in ("the", "a", "for", "nut", "nuts")]
+        hits = [p for p in UCP_PRODUCTS if all(w in (p["title"] + " " + p["description"]).lower() for w in words)] or \
+               [p for p in UCP_PRODUCTS if any(w in p["title"].lower() for w in words)]
+        return {"products": [ucp_product(p) for p in hits]}, None
+    if name == "get_product":
+        pid = (args.get("catalog") or {}).get("id") or ""
+        for p in UCP_PRODUCTS:
+            if p["id"] == pid or any(v["id"] == pid for v in p["variants"]):
+                return {"product": ucp_product(p, full=True)}, None
+        return {"product": {}, "messages": [{"type": "error", "code": "not_found", "content": "No such product", "severity": "unrecoverable"}]}, None
+    if name == "create_cart":
+        lines, msgs = ucp_lines((args.get("cart") or {}).get("line_items"))
+        cid = f"gid://shopify/Cart/c{len(UCP_CARTS) + 1}"
+        UCP_CARTS[cid] = lines
+        return {"cart": ucp_cart_doc(cid, lines, msgs, base)}, None
+    if name in ("get_cart", "update_cart", "cancel_cart"):
+        cid = args.get("id") or ""
+        if cid not in UCP_CARTS:
+            return {"cart": {"id": cid, "messages": [{"type": "error", "code": "not_found", "content": "No such cart", "severity": "unrecoverable"}]}}, None
+        if name == "update_cart":
+            lines, msgs = ucp_lines((args.get("cart") or {}).get("line_items"))
+            UCP_CARTS[cid] = lines
+            return {"cart": ucp_cart_doc(cid, lines, msgs, base)}, None
+        if name == "cancel_cart":
+            del UCP_CARTS[cid]
+            return {"cart": {"id": cid, "messages": [{"type": "info", "code": "cart_canceled", "content": "Cart cancelled"}]}}, None
+        return {"cart": ucp_cart_doc(cid, UCP_CARTS[cid], [], base)}, None
+    if name == "create_checkout":
+        lines, msgs = ucp_lines((args.get("checkout") or {}).get("line_items"))
+        cid = f"gid://shopify/Checkout/k{len(UCP_CHECKOUTS) + 1}"
+        UCP_CHECKOUTS[cid] = lines
+        return {"checkout": ucp_cart_doc(cid, lines, msgs, base, checkout=True)}, None
+    if name == "complete_checkout":
+        return None, {"code": -32000, "message": "complete_checkout needs a payment handler", "data": {"code": "payment_required"}}
+    return None, {"code": -32601, "message": f"Unknown tool {name}"}
+
+
+def ucp_rpc(body: dict, base: str) -> dict:
+    method = body.get("method")
+    rid = body.get("id")
+    if method == "initialize":
+        return {"jsonrpc": "2.0", "id": rid, "result": {"protocolVersion": "2025-06-18", "capabilities": {"tools": {}}, "serverInfo": {"name": "unibrow-test-ucp", "version": "0.1"}}}
+    if method == "tools/list":
+        names = ["search_catalog", "get_product", "create_cart", "get_cart", "update_cart", "cancel_cart", "create_checkout", "complete_checkout"]
+        return {"jsonrpc": "2.0", "id": rid, "result": {"tools": [{"name": n, "inputSchema": {"type": "object"}} for n in names]}}
+    if method == "tools/call":
+        params = body.get("params") or {}
+        result, error = ucp_call(params.get("name"), params.get("arguments") or {}, base)
+        if error:
+            return {"jsonrpc": "2.0", "id": rid, "error": error}
+        text = json.dumps(result)
+        return {"jsonrpc": "2.0", "id": rid, "result": {"content": [{"type": "text", "text": text}], "structuredContent": result}}
+    return {"jsonrpc": "2.0", "id": rid, "error": {"code": -32601, "message": f"Unknown method {method}"}}
+
 class QuietHandler(http.server.SimpleHTTPRequestHandler):
     def log_message(self, *args):
         pass
@@ -93,7 +242,34 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
         self.send_header("Cache-Control", "no-store")
         super().end_headers()
 
+    def ucp_base(self):
+        return f"http://localhost:{self.server.server_address[1]}"
+
+    def send_json(self, payload, status=200):
+        body = json.dumps(payload).encode()
+        self.send_response(status)
+        self.send_header("Content-Type", "application/json; charset=utf-8")
+        self.send_header("Content-Length", str(len(body)))
+        self.end_headers()
+        self.wfile.write(body)
+
+    def do_POST(self):
+        # The UCP mock's MCP endpoint.
+        if self.path.split("?")[0] == "/api/ucp/mcp":
+            n = int(self.headers.get("Content-Length") or 0)
+            try:
+                body = json.loads(self.rfile.read(n) or b"{}")
+            except ValueError:
+                return self.send_json({"jsonrpc": "2.0", "id": None, "error": {"code": -32700, "message": "Parse error"}}, 400)
+            return self.send_json(ucp_rpc(body, self.ucp_base()))
+        self.send_response(404)
+        self.send_header("Content-Length", "0")
+        self.end_headers()
+
     def do_GET(self):
+        # The UCP mock's manifest, with this server's own endpoint in it.
+        if self.path.split("?")[0] == "/.well-known/ucp":
+            return self.send_json(ucp_manifest(self.ucp_base()))
         # /redirect-home: a website redirecting to the app's own page.
         if self.path == "/redirect-home":
             self.send_response(302)
