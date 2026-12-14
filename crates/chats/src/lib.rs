@@ -130,7 +130,7 @@ pub fn snippet(text: &str, needle: &str, width: usize) -> String {
 fn export_label(kind: &str) -> Option<&'static str> {
     match kind {
         "user" => Some("You"),
-        "steer" | "steer_queued" | "steer_not_sent" => Some("You (while it worked)"),
+        "steer" | "steer_late" | "steer_queued" | "steer_not_sent" => Some("You (while it worked)"),
         "assistant" => Some("Claude"),
         "error" => Some("Error"),
         _ => None,
@@ -434,7 +434,7 @@ impl Chats {
             .items(id)
             .into_iter()
             .filter_map(|i| match i.kind.as_str() {
-                "user" | "steer" => Some(format!("User: {}", i.text.trim())),
+                "user" | "steer" | "steer_late" => Some(format!("User: {}", i.text.trim())),
                 "assistant" => Some(format!("Assistant: {}", i.text.trim())),
                 _ => None,
             })
@@ -615,5 +615,8 @@ mod tests {
         s.append(a, "user", "second");
         assert_eq!(s.recap(a, 1000).unwrap(), "User: first\n\nAssistant: one\n\nUser: second");
         assert_eq!(s.recap(a, 15).unwrap(), "User: second");
+        s.append(a, "steer_late", "skip it");
+        s.append(a, "steer_not_sent", "discard");
+        assert_eq!(s.recap(a, 15).unwrap(), "User: skip it");
     }
 }

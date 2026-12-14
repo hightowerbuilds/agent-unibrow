@@ -73,6 +73,7 @@ enum SteerState {
     /// Waiting for the agent's next step.
     Queued,
     Delivered,
+    Late,
     /// The turn was stopped before it got there.
     NotSent,
 }
@@ -89,6 +90,7 @@ impl ItemKind {
             ItemKind::System => "system",
             ItemKind::Steer(SteerState::Queued) => "steer_queued",
             ItemKind::Steer(SteerState::Delivered) => "steer",
+            ItemKind::Steer(SteerState::Late) => "steer_late",
             ItemKind::Steer(SteerState::NotSent) => "steer_not_sent",
         }
     }
@@ -101,6 +103,7 @@ impl ItemKind {
             "note" => ItemKind::Note,
             "error" => ItemKind::Error,
             "steer" => ItemKind::Steer(SteerState::Delivered),
+            "steer_late" => ItemKind::Steer(SteerState::Late),
             // A queued message from a session that ended never arrived.
             "steer_queued" | "steer_not_sent" => ItemKind::Steer(SteerState::NotSent),
             _ => ItemKind::System,
@@ -485,13 +488,16 @@ impl Shell {
             })
             .detach();
         }
-        // Test hook: steer the agent ("secs|text") that long after it starts working.
+        // In wait cases, start the clock when browser_wait runs so
+        // provider startup time cannot move the test before the wait.
         if let Some(spec) = test_hooks::var("UNIBROW_AUTOSTEER") {
+            let on_wait = spec.starts_with("wait+");
+            let spec = spec.strip_prefix("wait+").unwrap_or(&spec);
             if let Some((secs, text)) = spec.split_once('|').and_then(|(a, b)| Some((a.parse::<u64>().ok()?, b.to_string()))) {
                 cx.spawn(async move |this, cx| {
                     loop {
                         cx.background_executor().timer(std::time::Duration::from_millis(250)).await;
-                        if this.update(cx, |s, _| s.busy).unwrap_or(false) {
+                        if this.update(cx, |s, _| s.busy && (!on_wait || s.status.as_str() == "Running browser_wait")).unwrap_or(false) {
                             break;
                         }
                     }
@@ -1369,9 +1375,10 @@ impl Shell {
                     self.send_to_agent(text, cx);
                 }
             }
-            AgentEvent::Steered { count } => {
-                self.mark_steered(count, SteerState::Delivered);
-                self.trace.push(Kind::Info, format!("Steering delivered ({count} message{})", if count == 1 { "" } else { "s" }), None);
+            AgentEvent::Steered { count, late } => {
+                self.mark_steered(count, if late { SteerState::Late } else { SteerState::Delivered });
+                let timing = if late { " · too late for the previous step" } else { "" };
+                self.trace.push(Kind::Info, format!("Steering delivered ({count} message{}){timing}", if count == 1 { "" } else { "s" }), None);
             }
             AgentEvent::Note(n) => {
                 self.end_stream();
@@ -1395,6 +1402,9 @@ impl Shell {
                 self.status = "Thinking…".into();
             }
             AgentEvent::ApprovalNeeded { id, name, description, reason, image, respond } => {
+                if self.stopping || respond.is_canceled() {
+                    return;
+                }
                 self.status = "Waiting for your approval".into();
                 self.sidebar_open = true;
                 self.tab = SidebarTab::Chat;
@@ -1405,6 +1415,7 @@ impl Shell {
                 let auto = test_hooks::var("UNIBROW_AUTOAPPROVE");
                 match auto.as_deref() {
                     // Test hook: answer approval cards automatically.
+                    Some("stop") => self.stop_agent("Stopped.", cx),
                     Some("approve") => {
                         let _ = respond.send(Approval::Approve);
                     }
@@ -1413,6 +1424,10 @@ impl Shell {
                     }
                     _ => self.approvals.push(PendingApproval { id, name, description, reason, image, respond: Some(respond) }),
                 }
+            }
+            AgentEvent::ApprovalWithdrawn { id } => {
+                self.approvals.retain(|a| a.id != id);
+                self.trace.push(Kind::Info, "Approval withdrawn", None);
             }
             AgentEvent::ApprovalDecided { name, approval, .. } => {
                 let verb = match approval {
@@ -2967,8 +2982,9 @@ impl Shell {
                 .child(text),
             ItemKind::Steer(state) => {
                 let (label, color) = match state {
-                    SteerState::Queued => ("While it works · waiting for its next step", theme::WARN),
+                    SteerState::Queued => ("Queued · waiting for the next step", theme::WARN),
                     SteerState::Delivered => ("While it worked · delivered", theme::ACCENT),
+                    SteerState::Late => ("Delivered · too late for the previous step", theme::WARN),
                     SteerState::NotSent => ("While it worked · not sent (stopped)", theme::MUTED),
                 };
                 div().flex().flex_col().items_end().gap_1().child(

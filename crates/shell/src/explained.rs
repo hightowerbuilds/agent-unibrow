@@ -212,7 +212,7 @@ const CHAT: &[Section] = &[
         blocks: &[Block::Bullets(&[
             "Keep typing while the agent works. Press Enter and your message reaches it at its next step, so it can change \
              course: \"use the black one instead\", \"skip that, check the price first\", \"stop after the first site\".",
-            "Your message shows as waiting, then delivered. If the agent is only writing its answer, it reads your message right after.",
+            "Changing the plan ends a browser wait and withdraws pending approvals. Chat shows when a message is queued, delivered or too late for the previous step.",
             "Interrupt & send stops the current step and sends your message right away.",
         ])],
     },

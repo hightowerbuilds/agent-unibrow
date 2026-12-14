@@ -77,8 +77,18 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial · todo.
 - Queued messages ride along with the next tool result, framed as the
   user's words sent mid-task. The system prompt tells the model to act on
   them right away; they may change or cancel the plan.
-- Anything still queued when a turn ends is sent as the next turn
-  straight away.
+- A change of plan interrupts a browser wait and withdraws pending
+  approvals. Queued calls carry their original turn and instruction
+  revision. An older call cannot use an approval or take a message
+  meant for the new plan.
+- The API groups calls by model response. Claude Code and OpenCode
+  also report response boundaries, so consecutive tool requests from
+  the same response stay together. Codex supplies no such event here.
+  Its checks apply to requests received by the local tool server,
+  including concurrent requests and JSON-RPC batches.
+- A step already underway can finish. Chat marks the instruction
+  delivered too late for that step. Messages still queued when a reply
+  finishes go into a follow-up turn.
 
 ### C3.3 Interrupt and send — ✅ **COMPLETED**
 - "Interrupt" stops the current step and sends the message as a new turn
@@ -87,6 +97,9 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial · todo.
 ### C3.4 Evals — ✅ **COMPLETED**
 - `steer-mid-task`: during a 12-second wait the user changes the goal; the
   model must drop the original plan (no scroll) and answer the new one.
+- `stop-approval-restart` checks both sides of a restart. Stop at the
+  purchase prompt, reopen the same chat and read the order number.
+  Neither turn may scroll. No purchase or stale prompt may resume.
 - `chat-survives-crash`: the app is killed (SIGKILL) after the first
   reply; relaunched on the same data, it reopens the chat on the same
   Claude Code session and remembers a code word from before the crash.

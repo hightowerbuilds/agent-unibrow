@@ -103,6 +103,7 @@ impl ApiBackend {
         let user_index = self.messages.len() - 1;
 
         for _ in 0..MAX_STEPS {
+            let revision = self.host.revision();
             self.emit(AgentEvent::TurnStarted);
             let events = self.events.clone();
             let partial = self.partial.clone();
@@ -208,7 +209,7 @@ impl ApiBackend {
                     continue;
                 }
                 self.running = Some(id.clone());
-                let out = self.host.execute(id, name, block["input"].clone()).await;
+                let out = self.host.execute(revision, id, name, block["input"].clone()).await;
                 self.running = None;
                 let mut result = tool_result(&block["id"], &out.content, out.is_error);
                 if !out.images.is_empty() {

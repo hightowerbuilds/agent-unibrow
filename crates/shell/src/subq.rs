@@ -73,7 +73,7 @@ impl Shell {
                     return Err("The current page is too large to send in full.".into());
                 }
                 let messages: Vec<_> = chats.items(chat_id).into_iter()
-                    .filter(|m| question_id.is_some_and(|id| m.id < id) && matches!(m.kind.as_str(), "user" | "assistant" | "steer" | "subq_source"))
+                    .filter(|m| question_id.is_some_and(|id| m.id < id) && matches!(m.kind.as_str(), "user" | "assistant" | "steer" | "steer_late" | "subq_source"))
                     .map(|m| json!({"label": format!("Chat {}", m.id), "kind": m.kind, "text": m.text})).collect();
                 let visits: Vec<_> = store.history(&HistoryQuery { site: Some(site.clone()), limit: 1000, ..Default::default() })
                     .into_iter().map(|v| json!({"label": format!("Visit {}", v.id), "title": v.title, "url": v.url, "at": v.at})).collect();

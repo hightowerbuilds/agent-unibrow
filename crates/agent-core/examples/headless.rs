@@ -74,9 +74,9 @@ fn main() {
                     std::thread::sleep(std::time::Duration::from_secs(8));
                     let _ = respond.send(Approval::Deny);
                 }
-                AgentEvent::ApprovalDecided { .. } => {}
+                AgentEvent::ApprovalDecided { .. } | AgentEvent::ApprovalWithdrawn { .. } => {}
                 AgentEvent::Resume(_) | AgentEvent::ResumeFailed => {}
-                AgentEvent::Steered { count } => println!("[steered] {count} message(s) delivered"),
+                AgentEvent::Steered { count, late } => println!("[steered] {count} message(s) delivered, late={late}"),
                 AgentEvent::Done { stop_reason, model, usage } => {
                     println!("\n[done] {stop_reason} model={model:?} usage={usage}");
                     break;

@@ -5,6 +5,7 @@
 //! the user's Gmail through it.
 
 use crate::host::ToolHost;
+use crate::steering::Revision;
 use axum::Router;
 use axum::extract::State;
 use axum::http::{HeaderMap, StatusCode, header};
@@ -13,6 +14,7 @@ use axum::routing::post;
 use rand::Rng;
 use rand::distr::Alphanumeric;
 use serde_json::{Value, json};
+use std::sync::{Arc, Mutex};
 
 pub const SERVER_NAME: &str = "unibrow";
 const DEFAULT_PROTOCOL: &str = "2025-06-18";
@@ -20,7 +22,17 @@ const DEFAULT_PROTOCOL: &str = "2025-06-18";
 pub struct McpServer {
     pub url: String,
     pub token: String,
+    state: AppState,
     task: tokio::task::JoinHandle<()>,
+}
+
+impl McpServer {
+    /// Some clients submit calls from one response as separate POSTs,
+    /// even waiting for a result before sending the next. Pin those
+    /// requests to the same revision until a new response starts.
+    pub fn begin_response(&self) {
+        self.state.begin_response();
+    }
 }
 
 impl Drop for McpServer {
@@ -33,22 +45,34 @@ impl Drop for McpServer {
 struct AppState {
     host: ToolHost,
     token: String,
+    response: Arc<Mutex<Option<Revision>>>,
+}
+
+impl AppState {
+    fn begin_response(&self) {
+        *self.response.lock().unwrap() = Some(self.host.revision());
+    }
+
+    fn revision(&self) -> Revision {
+        // Clients without a response-start event use the request boundary.
+        self.response.lock().unwrap().unwrap_or_else(|| self.host.revision())
+    }
 }
 
 pub async fn start(host: ToolHost) -> std::io::Result<McpServer> {
     let token: String = rand::rng().sample_iter(&Alphanumeric).take(40).map(char::from).collect();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
-    let state = AppState { host, token: token.clone() };
+    let state = AppState { host, token: token.clone(), response: Arc::default() };
     let app = Router::new()
         .route("/mcp", post(handle).get(no_stream).delete(no_stream))
-        .with_state(state);
+        .with_state(state.clone());
     let task = tokio::spawn(async move {
         if let Err(e) = axum::serve(listener, app).await {
             eprintln!("agent-core: MCP server stopped: {e}");
         }
     });
-    Ok(McpServer { url: format!("http://127.0.0.1:{port}/mcp"), token, task })
+    Ok(McpServer { url: format!("http://127.0.0.1:{port}/mcp"), token, state, task })
 }
 
 /// No server-initiated stream; clients fall back to plain POST.
@@ -64,6 +88,8 @@ async fn handle(State(state): State<AppState>, headers: HeaderMap, body: String)
     if !authorized {
         return StatusCode::UNAUTHORIZED.into_response();
     }
+    // Keep one revision for the entire JSON-RPC batch, including waits.
+    let revision = state.revision();
     let Ok(msg) = serde_json::from_str::<Value>(&body) else {
         return json_response(error(Value::Null, -32700, "Parse error"));
     };
@@ -72,13 +98,13 @@ async fn handle(State(state): State<AppState>, headers: HeaderMap, body: String)
         Value::Array(batch) => {
             let mut out = Vec::new();
             for m in batch {
-                if let Some(r) = dispatch(&state, m).await {
+                if let Some(r) = dispatch(&state, revision, m).await {
                     out.push(r);
                 }
             }
             out
         }
-        single => dispatch(&state, single).await.into_iter().collect(),
+        single => dispatch(&state, revision, single).await.into_iter().collect(),
     };
 
     match responses.len() {
@@ -93,7 +119,7 @@ fn json_response(v: Value) -> Response {
 }
 
 /// Handles one JSON-RPC message. Notifications (no id) get no response.
-async fn dispatch(state: &AppState, msg: Value) -> Option<Value> {
+async fn dispatch(state: &AppState, revision: Revision, msg: Value) -> Option<Value> {
     let id = msg.get("id").cloned()?;
     let method = msg["method"].as_str().unwrap_or("");
     let params = &msg["params"];
@@ -114,7 +140,7 @@ async fn dispatch(state: &AppState, msg: Value) -> Option<Value> {
                 a => a.clone(),
             };
             let call_id = state.host.fresh_id("mcp");
-            let out = state.host.execute(call_id, name, args).await;
+            let out = state.host.execute(revision, call_id, name, args).await;
             let mut content = vec![json!({"type": "text", "text": out.content})];
             for img in out.images {
                 content.push(json!({"type": "image", "data": img.base64, "mimeType": img.mime}));
@@ -130,4 +156,39 @@ async fn dispatch(state: &AppState, msg: Value) -> Option<Value> {
 
 fn error(id: Value, code: i64, message: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{AgentEvent, Steering};
+
+    #[tokio::test]
+    async fn sequential_posts_from_one_response_keep_their_original_revision() {
+        let (events, rx) = async_channel::unbounded();
+        let steering = Steering::default();
+        let host = ToolHost::new(
+            router::Registry::new(),
+            Arc::new(Mutex::new(policy::Policy::in_memory())),
+            events,
+            steering.clone(),
+        );
+        host.new_turn(0);
+        let state = AppState { host, token: "test".into(), response: Arc::default() };
+        let post = || {
+            let mut headers = HeaderMap::new();
+            headers.insert(header::AUTHORIZATION, "Bearer test".parse().unwrap());
+            let body = json!({"id":1,"method":"tools/call","params":{"name":"scroll"}}).to_string();
+            handle(State(state.clone()), headers, body)
+        };
+        state.begin_response();
+        steering.push("skip the footer".into());
+        assert_eq!(post().await.status(), StatusCode::OK);
+        assert!(matches!(rx.try_recv(), Ok(AgentEvent::Steered { count: 1, .. })));
+        assert_eq!(post().await.status(), StatusCode::OK);
+        assert!(rx.is_empty(), "late sibling must not dispatch");
+        state.begin_response();
+        assert_eq!(post().await.status(), StatusCode::OK);
+        assert!(matches!(rx.try_recv(), Ok(AgentEvent::ToolCall { .. })));
+    }
 }

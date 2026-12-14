@@ -108,6 +108,7 @@ impl ClaudeCode {
     }
 
     pub async fn run_turn(&mut self, text: String) {
+        self.mcp.begin_response();
         if let Err(e) = self.ensure_running().await {
             self.emit(AgentEvent::Error(e));
             return;
@@ -172,7 +173,10 @@ impl ClaudeCode {
                 "stream_event" => {
                     let e = &ev["event"];
                     match e["type"].as_str().unwrap_or("") {
-                        "message_start" => self.emit(AgentEvent::TurnStarted),
+                        "message_start" => {
+                            self.mcp.begin_response();
+                            self.emit(AgentEvent::TurnStarted);
+                        }
                         "content_block_start" => {
                             if e["content_block"]["type"] == "thinking" {
                                 thinking.insert(e["index"].as_u64().unwrap_or(0), String::new());

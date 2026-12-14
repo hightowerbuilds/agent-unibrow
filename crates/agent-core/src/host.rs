@@ -3,6 +3,7 @@
 //! as an [`AgentEvent`]. The API backend calls this directly; the CLI
 //! backends reach it through the local MCP server.
 
+use crate::steering::{Revision, Steering};
 use crate::{AgentEvent, Approval};
 use futures::channel::oneshot;
 use policy::{Decision, Policy, TurnBudget};
@@ -12,28 +13,7 @@ use serde_json::{Value, json};
 use std::sync::atomic::{AtomicU64, Ordering};
 use std::sync::{Arc, Mutex};
 
-/// Messages the user typed while the agent works, waiting for the next
-/// tool result to carry them to the model (chats roadmap C3).
-#[derive(Clone, Default)]
-pub struct Steering(Arc<(Mutex<Vec<String>>, tokio::sync::Notify)>);
-
-impl Steering {
-    pub fn push(&self, text: String) {
-        self.0.0.lock().unwrap_or_else(|e| e.into_inner()).push(text);
-        // Wakes an idle agent: a message typed just as a turn ended.
-        self.0.1.notify_one();
-    }
-
-    /// Everything queued, oldest first; the queue is left empty.
-    pub fn take(&self) -> Vec<String> {
-        std::mem::take(&mut *self.0.0.lock().unwrap_or_else(|e| e.into_inner()))
-    }
-
-    /// Resolves once something has been pushed (maybe already taken).
-    pub async fn pushed(&self) {
-        self.0.1.notified().await;
-    }
-}
+const SUPERSEDED: &str = "Instructions changed or the turn stopped. Skip this step and reconsider the plan before taking any further action.";
 
 /// Tools outside the per-turn call cap: they only touch the app's own
 /// bookkeeping, never a site or an account.
@@ -46,6 +26,9 @@ pub struct ToolHost {
     events: async_channel::Sender<AgentEvent>,
     next_id: Arc<AtomicU64>,
     steering: Steering,
+    // MCP requests can overlap. Only one may pass the dispatch check at
+    // a time, including while a wait or an approval is outstanding.
+    dispatch: Arc<tokio::sync::Mutex<()>>,
     /// Calls and committing actions used this turn (6.6).
     budget: Arc<Mutex<TurnBudget>>,
 }
@@ -64,11 +47,12 @@ impl ToolHost {
         events: async_channel::Sender<AgentEvent>,
         steering: Steering,
     ) -> Self {
-        Self { registry, policy, events, next_id: Arc::new(AtomicU64::new(1)), steering, budget: Arc::default() }
+        Self { registry, policy, events, next_id: Arc::new(AtomicU64::new(1)), steering, dispatch: Arc::default(), budget: Arc::default() }
     }
 
     /// A new user turn: the per-turn caps start over.
-    pub fn new_turn(&self) {
+    pub fn new_turn(&self, stops: u64) {
+        self.steering.start(stops);
         self.budget.lock().unwrap_or_else(|e| e.into_inner()).reset();
     }
 
@@ -88,19 +72,43 @@ impl ToolHost {
         let _ = self.events.try_send(ev);
     }
 
-    /// Runs a tool call. Anything the user typed meanwhile rides along
-    /// with the result, so the model reads it before its next step.
-    pub async fn execute(&self, id: String, name: &str, input: Value) -> Outcome {
-        let mut out = self.execute_call(id, name, input).await;
-        let queued = self.steering.take();
+    pub fn revision(&self) -> Revision {
+        self.steering.revision()
+    }
+
+    pub async fn execute(&self, revision: Revision, id: String, name: &str, input: Value) -> Outcome {
+        let _guard = self.dispatch.lock().await;
+        let mut dispatched = false;
+        let mut out = if self.steering.current(revision) {
+            self.execute_call(revision, id, name, input, &mut dispatched).await
+        } else {
+            // No ToolCall, budget charge or approval for a skipped action.
+            Outcome { content: SUPERSEDED.into(), is_error: true, images: Vec::new() }
+        };
+        let queued = self.steering.deliver(revision);
         if !queued.is_empty() {
             out.content.push_str(&crate::prompt::steer_note(&queued));
-            self.emit(AgentEvent::Steered { count: queued.len() });
+            self.emit(AgentEvent::Steered { count: queued.len(), late: dispatched });
         }
         out
     }
 
-    async fn execute_call(&self, id: String, name: &str, input: Value) -> Outcome {
+    async fn decision(&self, revision: Revision, id: String, name: String, rx: oneshot::Receiver<Approval>) -> Option<Approval> {
+        let answer = tokio::select! {
+            biased;
+            _ = self.steering.changed(revision) => None,
+            answer = rx => Some(answer.unwrap_or(Approval::Deny)),
+        };
+        if let Some(approval) = answer.filter(|_| self.steering.current(revision)) {
+            self.emit(AgentEvent::ApprovalDecided { id, name, approval });
+            Some(approval)
+        } else {
+            self.emit(AgentEvent::ApprovalWithdrawn { id });
+            None
+        }
+    }
+
+    async fn execute_call(&self, revision: Revision, id: String, name: &str, input: Value, dispatched: &mut bool) -> Outcome {
         let name = name.to_string();
         self.emit(AgentEvent::ToolCall { id: id.clone(), name: name.clone(), input: input.clone() });
 
@@ -142,6 +150,9 @@ impl ToolHost {
 
         // Site scope (6.3): acting outside the focus sites asks.
         let site = tool.site_acted_on(&input).await;
+        if !self.steering.current(revision) {
+            return fail(SUPERSEDED.into());
+        }
         let scope_reason =
             site.as_deref().and_then(|s| self.policy.lock().expect("policy lock").scope_check(&name, s));
 
@@ -162,8 +173,9 @@ impl ToolHost {
                 image: None,
                 respond: tx,
             });
-            let approval = rx.await.unwrap_or(Approval::Deny);
-            self.emit(AgentEvent::ApprovalDecided { id: id.clone(), name: name.clone(), approval });
+            let Some(approval) = self.decision(revision, id.clone(), name.clone(), rx).await else {
+                return fail(SUPERSEDED.into());
+            };
             match approval {
                 Approval::Deny => return fail("The user declined this action.".into()),
                 Approval::AlwaysAllow => {
@@ -178,12 +190,32 @@ impl ToolHost {
                 Approval::Approve => {}
             }
         }
+        if !self.steering.current(revision) {
+            return fail(SUPERSEDED.into());
+        }
         if commits {
             self.budget().record_commit();
         }
 
-        let ctx = ToolContext { approver: std::sync::Arc::new(self.clone()) };
-        match tool.call_with(input, ctx).await {
+        let approver = Arc::new(CallApprover { host: self.clone(), revision, withdrawn: Default::default() });
+        let ctx = ToolContext { approver: approver.clone() };
+        // The wait has no side effects. Never imply that dropping an
+        // already dispatched write could undo it.
+        let result = if name == "browser_wait" {
+            tokio::select! {
+                biased;
+                _ = self.steering.changed(revision) => return fail(SUPERSEDED.into()),
+                out = tool.call_with(input, ctx) => out,
+            }
+        } else {
+            let result = tool.call_with(input, ctx).await;
+            if approver.withdrawn.load(Ordering::Relaxed) {
+                return fail(SUPERSEDED.into());
+            }
+            *dispatched = true;
+            result
+        };
+        match result {
             Ok(out) => {
                 // Prompt-injection warnings get their own trace line (6.5).
                 if let Some(line) = out.content.lines().find(|l| l.contains(router::INJECTION_MARK)) {
@@ -231,7 +263,15 @@ impl ToolHost {
     }
 }
 
-impl Approver for ToolHost {
+// Keep the originating revision even if a tool discovers it needs
+// approval only after it has inspected the page.
+struct CallApprover {
+    host: ToolHost,
+    revision: Revision,
+    withdrawn: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Approver for CallApprover {
     fn approve(
         &self,
         tool: &'static str,
@@ -247,8 +287,14 @@ impl Approver for ToolHost {
     /// order"), so they count toward the per-turn cap, and a purchase over
     /// the user's limit asks even where "always allow" applies.
     fn approve_request(&self, req: ApprovalRequest) -> BoxFuture<'static, bool> {
-        let host = self.clone();
+        let host = self.host.clone();
+        let revision = self.revision;
+        let withdrawn = self.withdrawn.clone();
         Box::pin(async move {
+            if !host.steering.current(revision) {
+                withdrawn.store(true, Ordering::Relaxed);
+                return false;
+            }
             let ApprovalRequest { tool, mut description, mut reason, counterparties, image, purchase } = req;
             let limits = host.policy.lock().expect("policy lock").limits();
             if host.budget().check_commit(&limits).is_err() {
@@ -282,8 +328,10 @@ impl Approver for ToolHost {
                 image,
                 respond: tx,
             });
-            let approval = rx.await.unwrap_or(Approval::Deny);
-            host.emit(AgentEvent::ApprovalDecided { id, name: tool.to_string(), approval });
+            let Some(approval) = host.decision(revision, id, tool.to_string(), rx).await else {
+                withdrawn.store(true, Ordering::Relaxed);
+                return false;
+            };
             let ok = match approval {
                 Approval::Deny => false,
                 Approval::Approve => true,
@@ -299,3 +347,6 @@ impl Approver for ToolHost {
         })
     }
 }
+
+#[cfg(test)]
+mod tests;

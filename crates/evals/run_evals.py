@@ -24,7 +24,9 @@ in focus; `after_turn` can change a served page once the
 agent is done (`mutate`: file/from/to) and keep waiting for a line in the
 trace (`wait_trace`), which is how watches are tested; `watch_fast` makes
 watches re-check every few seconds; `autosteer` ("secs|text") types a
-message while the agent works; `env` sets extra environment variables
+message while the agent works (use "wait+secs|text" to time it from
+browser_wait). Setting approve to "stop" presses Stop at the approval card.
+With relaunch, first_expect checks the first run separately. `env` sets extra environment variables
 (such as `UNIBROW_TEST_PANE` steps that zoom or right-click as the user
 would, see browser_pane.rs); `relaunch` kills the instance after the
 first turn (a crash) and starts it again on the same data with a new task
@@ -523,14 +525,20 @@ def run_case(case, port, workdir: Path, site: Path, tls_port=None):
 
     log = open(workdir / f"{case['name']}.log", "w")
     start = time.time()
+    first_failures = []
     if "relaunch" in case:
         # First run, then a hard kill: a crash, not a clean exit.
         first = subprocess.Popen([str(BIN)], env=env, stdout=log, stderr=log, start_new_session=True)
-        wait_turn(data, first, start)
+        first_trace = wait_turn(data, first, start)
+        if "first_expect" in case:
+            first_case = {**case, "expect": case["first_expect"]}
+            first_failures = check(first_case, first_trace, data, time.time() - start)["failures"]
         first.kill()
         first.wait()
         time.sleep(1)
         env["UNIBROW_AUTOSEND"] = fill(case["relaunch"]["task"])
+        if "approve" in case["relaunch"]:
+            env["UNIBROW_AUTOAPPROVE"] = case["relaunch"]["approve"]
         if "page" in case["relaunch"]:
             env["UNIBROW_START_URL"] = f"http://localhost:{port}/{case['relaunch']['page']}"
         # Change served pages between the two runs (a site redesign).
@@ -585,6 +593,9 @@ def run_case(case, port, workdir: Path, site: Path, tls_port=None):
         case.setdefault("expect", {}).setdefault("trace_contains", []).append(after["wait_trace"])
     log.close()
     result = check(case, trace, data, time.time() - start, workdir / f"{case['name']}.log")
+    if first_failures:
+        result["passed"] = False
+        result["failures"].extend(f"before relaunch: {f}" for f in first_failures)
     if early_exit is not None:
         result["passed"] = False
         result["failures"].append(f"app exited before the runner stopped it (status {early_exit})")

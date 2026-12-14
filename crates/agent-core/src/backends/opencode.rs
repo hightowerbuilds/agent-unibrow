@@ -21,7 +21,7 @@ const BUILTIN_TOOLS: [&str; 14] = [
 pub struct OpenCode {
     model: String,
     config_path: PathBuf,
-    _mcp: McpServer,
+    mcp: McpServer,
     session_id: Option<String>,
     events: async_channel::Sender<AgentEvent>,
 }
@@ -57,7 +57,7 @@ impl OpenCode {
         // Holds the per-launch token, so it's written owner-only.
         let config_path = workspace_dir().join(".opencode-unibrow.json");
         write_private(&config_path, &config.to_string()).map_err(|e| format!("Couldn't write OpenCode config: {e}"))?;
-        Ok(Self { model: settings.opencode_model.clone(), config_path, _mcp: mcp, session_id, events })
+        Ok(Self { model: settings.opencode_model.clone(), config_path, mcp, session_id, events })
     }
 
     fn emit(&self, ev: AgentEvent) {
@@ -65,6 +65,7 @@ impl OpenCode {
     }
 
     pub async fn run_turn(&mut self, text: String) {
+        self.mcp.begin_response();
         let message = if self.session_id.is_none() {
             prompt::with_instructions(&prompt::stamp(&text))
         } else {
@@ -127,6 +128,7 @@ impl OpenCode {
                         self.emit(AgentEvent::Note(t.trim().to_string()));
                     }
                 }
+                "step_start" => self.mcp.begin_response(),
                 "step_finish" => {
                     last_reason = part["reason"].as_str().unwrap_or("").to_string();
                 }
@@ -138,7 +140,7 @@ impl OpenCode {
                         .unwrap_or("OpenCode reported an error.");
                     self.emit(AgentEvent::Error(msg.to_string()));
                 }
-                _ => {} // step_start, tool_use (reported by the tool host)
+                _ => {} // tool_use (reported by the tool host)
             }
         }
         let status = child.wait().await.ok();

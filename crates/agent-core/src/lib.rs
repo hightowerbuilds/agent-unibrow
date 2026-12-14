@@ -21,10 +21,11 @@ mod mcp;
 pub mod models;
 mod prompt;
 mod sse;
+mod steering;
 pub mod subq;
 
 pub use client::ModelConfig;
-pub use host::Steering;
+pub use steering::Steering;
 
 use futures::channel::oneshot;
 use policy::Policy;
@@ -183,6 +184,8 @@ pub enum AgentEvent {
         respond: ApprovalSender,
     },
     ApprovalDecided { id: String, name: String, approval: Approval },
+    /// The request expired before a decision could apply.
+    ApprovalWithdrawn { id: String },
     /// The turn is over; it is the user's turn.
     Done { stop_reason: String, model: Option<String>, usage: Value },
     /// What the backend needs to pick this conversation up again later
@@ -193,20 +196,19 @@ pub enum AgentEvent {
     /// backend has started fresh; resend with a recap.
     ResumeFailed,
     /// Messages the user typed while the agent worked reached the model.
-    Steered { count: usize },
+    Steered { count: usize, late: bool },
     Error(String),
 }
 
 pub struct AgentHandle {
-    tx: async_channel::Sender<String>,
-    cancel: async_channel::Sender<()>,
+    tx: async_channel::Sender<(String, u64)>,
     steering: Steering,
 }
 
 impl AgentHandle {
     /// Queues a user message. Returns false if the agent thread has exited.
     pub fn send(&self, text: String) -> bool {
-        self.tx.try_send(text).is_ok()
+        self.tx.try_send((text, self.steering.stops())).is_ok()
     }
 
     /// Adds to the turn in progress (chats roadmap C3): the message reaches
@@ -219,7 +221,7 @@ impl AgentHandle {
     /// Stops the turn in progress, if any. The agent reports
     /// `Done { stop_reason: "cancelled" }` once it has stopped.
     pub fn cancel(&self) {
-        let _ = self.cancel.try_send(());
+        self.steering.cancel();
     }
 }
 
@@ -235,9 +237,8 @@ pub fn spawn(
 ) -> (AgentHandle, async_channel::Receiver<AgentEvent>) {
     let steering = Steering::default();
     let steering_for_agent = steering.clone();
-    let (in_tx, in_rx) = async_channel::unbounded::<String>();
+    let (in_tx, in_rx) = async_channel::unbounded::<(String, u64)>();
     let (ev_tx, ev_rx) = async_channel::unbounded::<AgentEvent>();
-    let (cancel_tx, cancel_rx) = async_channel::bounded::<()>(1);
     std::thread::Builder::new()
         .name("agent-core".into())
         .spawn(move || {
@@ -258,31 +259,33 @@ pub fn spawn(
                     }
                 };
                 loop {
-                    let text = tokio::select! {
+                    let (text, stops) = tokio::select! {
+                        biased;
                         t = in_rx.recv() => match t {
                             Ok(t) => t,
                             Err(_) => break,
                         },
                         // Steering that arrived after the last turn ended.
                         _ = steering.pushed() => {
+                            let stops = steering.stops();
                             let queued = steering.take();
                             if queued.is_empty() {
                                 continue;
                             }
-                            let _ = ev_tx.try_send(AgentEvent::Steered { count: queued.len() });
-                            prompt::steer_turn(&queued)
+                            let _ = ev_tx.try_send(AgentEvent::Steered { count: queued.len(), late: true });
+                            (prompt::steer_turn(&queued), stops)
                         }
                     };
-                    // A Stop pressed while idle shouldn't cancel the next turn.
-                    while cancel_rx.try_recv().is_ok() {}
                     let mut next = Some(text);
                     while let Some(text) = next.take() {
                         // Each user message gets fresh per-turn caps (6.6).
-                        turns.new_turn();
+                        turns.new_turn(stops);
                         let cancelled = tokio::select! {
+                            biased;
+                            _ = steering.cancelled(stops) => true,
                             _ = backend.run_turn(text) => false,
-                            _ = cancel_rx.recv() => true,
                         };
+                        steering.finish();
                         if cancelled {
                             // Undelivered steering is the UI's to resend.
                             steering.take();
@@ -297,7 +300,7 @@ pub fn spawn(
                         // Typed while it was writing its answer: send now.
                         let queued = steering.take();
                         if !queued.is_empty() {
-                            let _ = ev_tx.try_send(AgentEvent::Steered { count: queued.len() });
+                            let _ = ev_tx.try_send(AgentEvent::Steered { count: queued.len(), late: true });
                             next = Some(prompt::steer_turn(&queued));
                         }
                     }
@@ -305,7 +308,7 @@ pub fn spawn(
             });
         })
         .expect("spawn agent thread");
-    (AgentHandle { tx: in_tx, cancel: cancel_tx, steering }, ev_rx)
+    (AgentHandle { tx: in_tx, steering }, ev_rx)
 }
 
 /// Directory the CLI agents run in: empty, so no project files or
