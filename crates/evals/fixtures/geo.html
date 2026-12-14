@@ -6,6 +6,17 @@
   <button onclick="find()">Find stores near me</button>
   <p id="out" role="status">Not searched yet.</p>
   <script>
+    // A reader has already selected the heading. The agent's find and copy
+    // must leave it alone, including when searching for a button label.
+    if (location.search === '?selection') {
+      getSelection().selectAllChildren(document.querySelector('h1'));
+      document.addEventListener('selectionchange', () => {
+        if (getSelection().toString() !== 'Store finder') {
+          document.title = 'Selection disturbed';
+        }
+      });
+    }
+
     function find() {
       const out = document.getElementById('out');
       out.textContent = 'Waiting for your location…';

@@ -1,0 +1,658 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Unibrow roadmap</title>
+<style>
+:root{--bg:#faf9f5;--ink:#181d25;--text:#38404a;--dim:#616973;--line:#d8d9d6;--blue:#154fc6;--tint:#edf2fc;--warn:#994315;--serif:Georgia,'Times New Roman',serif;--mono:'SFMono-Regular',Consolas,'Liberation Mono',monospace;color-scheme:light}
+*{box-sizing:border-box}
+body{margin:0 auto;width:min(92%,920px);background:var(--bg);color:var(--ink);font:16px/1.55 Inter,'Helvetica Neue',Arial,sans-serif;-webkit-font-smoothing:antialiased}
+h1,h2,h3,p,ul{margin:0}
+button,input,textarea,select{font:inherit;color:inherit}
+button,a,summary,select,input[type=checkbox]{cursor:pointer;touch-action:manipulation}
+button{border:none;background:none;padding:0;line-height:1.4}
+a{color:var(--blue);text-underline-offset:3px}
+button:hover,summary:hover,header a:hover{color:var(--blue)}
+:focus-visible{outline:2px solid var(--blue);outline-offset:4px}
+[hidden]{display:none!important}
+svg{display:block;flex:none}
+header,.brand,.actions,.flex,.stats,.tools,.filters,.phase-head,.row,.controls,footer,.small-actions{display:flex;align-items:center}
+header{height:80px;justify-content:space-between;border-bottom:1px solid var(--line)}
+.brand{gap:10px;font:bold 23px/1 var(--serif);letter-spacing:-.8px}
+.brand svg{color:var(--blue);width:36px}
+.actions{gap:25px;font-size:14px;font-weight:500}
+header a{text-decoration:none;color:inherit}
+.primary{background:var(--blue);color:white;padding:10px 16px;border-radius:6px;font-size:14px;font-weight:600;white-space:nowrap}
+.primary:hover{color:white;background:#103ea2}
+.intro{padding:47px 0 0}
+h1{font:normal clamp(46px,6vw,68px)/1.06 var(--serif);letter-spacing:-.055em}
+.intro>p{margin-top:14px;font:23px/1.4 var(--serif);letter-spacing:-.015em;max-width:680px;color:var(--text);text-wrap:pretty}
+details{font-size:14px;color:var(--text);margin-top:13px}
+summary{display:inline-flex;gap:8px;align-items:center;color:var(--blue);font-weight:500;list-style:none}
+summary::-webkit-details-marker{display:none}
+summary:after{content:'+';font:18px var(--mono)}
+details[open] summary:after{content:'−'}
+.explain{display:grid;grid-template-columns:1fr 1fr;gap:28px;padding:15px 0 0}
+.explain b{display:block;margin-bottom:4px;color:var(--ink)}
+.stats{margin:32px 0 10px;justify-content:space-between;gap:10px;font-size:14px;font-variant-numeric:tabular-nums}
+#stat{font-weight:600}
+#percent{font:normal 16px var(--mono);color:var(--blue)}
+.track{height:5px;overflow:hidden;background:#e1e3e4;border-radius:4px}
+#bar{height:100%;background:var(--blue);width:0}
+.tools{margin-top:34px;justify-content:space-between;gap:18px;border-bottom:1px solid var(--ink)}
+.filters{gap:22px;overflow-x:auto}
+.filters button{padding:11px 0 13px;color:var(--dim);font-size:14px;border-bottom:2px solid transparent;white-space:nowrap}
+.filters button:focus-visible{outline-offset:-2px}
+.filters button:hover,.filters button[aria-pressed=true]{color:var(--blue)}
+.filters button[aria-pressed=true]{font-weight:600;border-color:currentColor}
+.flex{gap:10px}
+.search{width:180px;color:var(--dim)}
+#search{background:transparent;border:0;min-width:0;width:100%;padding:5px 0;color:var(--ink);font-size:14px}
+#search::placeholder{color:var(--dim)}
+.phase{border-bottom:1px solid var(--line)}
+.phase-head{width:100%;gap:20px;text-align:left;padding:22px 0}
+.phase-head .name{flex:1;font:normal 29px/1.18 var(--serif);letter-spacing:-.032em}
+.index,.count,.tag,.id,.key{font:13px/1.5 var(--mono);letter-spacing:.015em}
+.index{width:24px;color:var(--blue)}
+.count{color:var(--dim);white-space:nowrap;letter-spacing:0}
+.chevron{transition:transform .13s}
+[aria-expanded=true]>.chevron{transform:rotate(90deg)}
+.phase-body{margin:0 0 22px 44px}
+.gate{font-size:15px;line-height:1.55;color:var(--text);max-width:770px;margin:-6px 0 19px;text-wrap:pretty}
+.gate b{font-weight:600;color:var(--blue)}
+.task{border-top:1px solid var(--line)}
+.row{gap:13px}
+.check{appearance:none;position:relative;width:19px;height:19px;border:1.4px solid #9098a1;border-radius:5px;flex:none;background:transparent;margin:0 2px 0 1px}
+.check:hover,.check:focus-visible{border-color:var(--blue)}
+.check:checked{background:var(--blue);border-color:var(--blue)}
+.check:checked:before{content:'';position:absolute;left:5px;top:2px;width:5px;height:9px;transform:rotate(45deg);border:solid white;border-width:0 2px 2px 0}
+.task-title{flex:1;min-width:0;justify-content:space-between;text-align:left;gap:12px;padding:14px 0}
+.task-title .copy{flex:1;min-width:0;overflow-wrap:anywhere}
+.done .copy{text-decoration:line-through;color:var(--dim)}
+.id{color:var(--dim);font-size:12px}
+.tag{color:var(--blue);font:500 13px/1.35 Arial,sans-serif}
+.blocked .tag,.danger,#warning{color:var(--warn)}
+.task-title .chevron{color:var(--dim);width:15px}
+.task-title[aria-expanded=true]{font-weight:600}
+.detail{padding:1px 34px 22px 35px;color:var(--text);font-size:15px;overflow-wrap:anywhere}
+.detail p{max-width:76ch;white-space:pre-wrap;margin-bottom:12px}
+.detail strong{color:var(--ink)}
+.detail .area{font-size:13px;color:var(--dim)}
+.detail .memo{border-left:2px solid var(--blue);padding-left:12px}
+.controls,.small-actions{gap:16px;flex-wrap:wrap;font-size:14px}
+.link,.add,.small-actions button{color:var(--blue);font-weight:500}
+.link:hover,.add:hover,.small-actions button:hover{text-decoration:underline}
+.controls button:disabled{cursor:default;text-decoration:none;color:var(--dim);opacity:.65}
+.add{font-size:14px;padding:13px 0 0}
+.controls select,input.field,textarea,select.field{padding:9px 10px;background:transparent;border:1px solid #bcc1c6;border-radius:5px;min-width:0}
+.controls select{padding:6px 10px}
+option{background:var(--bg);color:var(--ink)}
+#empty{text-align:center;padding:42px 0;border-bottom:1px solid var(--line)}
+#warning{margin:18px 0;font-size:15px}
+footer{padding:22px 0 56px;justify-content:space-between;gap:20px;font-size:13px;color:var(--dim)}
+footer button{text-decoration:underline;text-underline-offset:3px}
+dialog{background:var(--bg);color:var(--ink);border:1px solid var(--line);width:min(520px,93%);padding:28px;border-radius:10px;max-height:92dvh}
+dialog::backdrop{background:#1318205c}
+dialog h2{font:32px/1.1 var(--serif);letter-spacing:-.04em}
+.dialog-head{justify-content:space-between;margin-bottom:20px}
+.x{font-size:24px;width:32px}
+.field{display:block;width:100%;margin:6px 0 14px;font-size:16px;font-weight:400}
+textarea{resize:vertical;line-height:1.45}
+form label{display:block;font-size:14px;font-weight:600;flex:1;min-width:0}
+.form-end{justify-content:flex-end;gap:20px;margin-top:20px;font-size:14px}
+.form-end .danger{margin-right:auto}
+#backup p{font-size:15px;color:var(--text);margin-bottom:20px}
+#backup .small-actions{margin:12px 0 20px}
+#toast{position:fixed;bottom:22px;left:50%;transform:translateX(-50%);background:var(--ink);color:white;padding:12px 18px;border-radius:6px;font-size:14px;max-width:91%;width:max-content;z-index:2}
+#toast button{color:white;text-decoration:underline;margin-left:16px}
+@media(max-width:670px){
+body{width:90%}header{height:70px}.brand{font-size:20px;gap:6px}.brand svg{width:30px}
+.actions{gap:14px}.primary{padding:9px 12px}header a{display:none}
+.intro{padding-top:32px}.intro>p{font-size:20px}.explain{grid-template-columns:1fr;gap:15px}
+.stats{margin-top:24px}.tools{flex-direction:column-reverse;margin-top:25px;gap:6px;align-items:stretch}
+.filters{gap:8px;justify-content:space-between}.filters button{font-size:13px;padding-bottom:10px}
+.search{width:100%;border-bottom:1px solid var(--line);padding-bottom:6px}
+#search{font-size:16px}.phase-head{gap:10px;padding:18px 0}
+.index{width:22px}.phase-head .name{font-size:24px}
+.phase-body{margin-left:0}.gate{margin-top:-3px;font-size:14px}
+.id{display:none}.row{gap:10px}.task-title{font-size:15.5px;gap:6px}.tag{font-size:12px}
+.detail{padding:0 8px 18px 32px}.controls{gap:13px}
+footer{align-items:flex-start;flex-wrap:wrap;gap:10px}
+dialog{padding:20px}
+}
+@media(max-width:385px){.brand{font-size:18px}.brand svg{width:25px}.actions{gap:10px;font-size:13px}.primary{font-size:13px;padding:8px 9px}.filters button{font-size:12px}.filters{gap:6px}}
+@media print{
+body{width:100%;color:black;background:white;font-size:10pt}
+header{height:40px}.actions,.tools,.chevron,.add,.controls,footer,#toast,#warning,dialog,summary,#empty{display:none!important}
+.phase-body[hidden],.detail[hidden],.task[hidden],.phase[hidden]{display:block!important}
+.task,.gate,h2{break-inside:avoid}h2,.phase-head,.gate{break-after:avoid}.phase-head{padding:15px 0}.phase-body{margin-left:0}
+.task-title,.detail,.detail .area{font-size:10pt}.detail{padding-bottom:8px}.detail p{margin-bottom:6px}
+.check,.track,#bar{print-color-adjust:exact; -webkit-print-color-adjust:exact}
+.intro{padding-top:20px}.intro>p{font-size:14pt}h1{font-size:34pt}.stats{margin-top:14px}.id{display:block}
+}
+</style>
+</head>
+<body>
+<header>
+<div class="brand">
+<svg viewBox="0 0 40 32" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2.6"><g transform="rotate(-6 20 16)"><circle cx="11" cy="19" r="8.6"/><circle cx="29" cy="19" r="8.6"/><path fill="currentColor" stroke="none" d="M0 11Q4 0 20 5Q34 0 40 11Q29 6 20 11Q9 6 0 11"/><g fill="currentColor" stroke="none"><circle cx="13.5" cy="19" r="3.7"/><circle cx="31.5" cy="19" r="3.7"/></g></g></svg>
+Agent Unibrow
+</div>
+<div class="actions"><a href="agent-unibrow-review.html">Review ↗</a><button id="data">Backup</button><button class="primary" id="new">+ Add task</button></div>
+</header>
+<main>
+<div class="intro">
+<h1>Roadmap</h1>
+<p>Make Unibrow the browser you trust with a weekly errand, from the first search to the final receipt.</p>
+<details>
+<summary>How we’ll measure progress</summary>
+<div class="explain">
+<p><b>Starting point · 13 December 2026</b>The app already has a shared browser, four agent backends, approval cards, per-chat traces and file undo. In the <a href="agent-unibrow-review.html#evidence">review</a>, 36 of 1,988 checks failed across five recurring cases. This plan starts with the gaps.</p>
+<p><b>Working agreement</b>Work down the list. Open a task for the test that proves it works. Add a note with the result or commit before checking it off. At each weekly review, revisit blockers and the phase exit test. Move ideas out of Later when they have a clear test.</p>
+<p><b>Proposed release bar</b>Seven consecutive full runs with no unintended actions, duplicate submissions or exposed test secrets. At least 27 of 30 observed pilot errands must reach the intended outcome, including correct refusals. Recheck every uncertain result.</p>
+<p><b>What counts</b>Each checked task counts once. Later is excluded. This measures completed tasks, not hours or release readiness. The gates below are proposed targets. Changes stay in this Chrome profile. Use Backup to save a copy or share a progress report.</p>
+</div>
+</details>
+</div>
+<div class="stats"><span id="stat" aria-live="polite"></span><span id="percent"></span></div>
+<div class="track" role="progressbar" aria-label="Roadmap completion" aria-valuemin="0" aria-valuemax="100"><div id="bar"></div></div>
+<p id="warning" role="alert" hidden></p>
+<div class="tools">
+<div class="filters" role="group" aria-label="Filter tasks"></div>
+<label class="flex search"><svg width="17" height="17" viewBox="0 0 20 20" fill="none" stroke="currentColor" stroke-width="1.7" aria-hidden="true"><circle cx="8.5" cy="8.5" r="6.5"/><path d="M13.5 13.5L18.5 18.5"/></svg><input id="search" aria-label="Search tasks and notes" type="search" placeholder="Search tasks"></label>
+</div>
+<noscript>Enable JavaScript to view and update the roadmap.</noscript>
+<div id="phases"></div>
+<div id="empty" hidden>No matching tasks. <button id="reset" class="link">Clear filters</button></div>
+</main>
+<footer><span id="saveState">Saved in this browser</span><div class="small-actions"><button id="expand">Expand all</button><button id="print">Print plan</button></div></footer>
+<dialog id="editor" aria-labelledby="formTitle">
+<form id="taskForm">
+<div class="flex dialog-head"><h2 id="formTitle">Add task</h2><button type="button" class="x" aria-label="Close" data-close>×</button></div>
+<label>Task<input class="field" id="taskName" maxlength="170" required placeholder="What needs to change?"></label>
+<label>Phase<select id="phase" class="field"></select></label>
+<label>Work to do<textarea id="work" class="field" rows="2" maxlength="3000" placeholder="Scope, constraints or dependencies"></textarea></label>
+<label>Acceptance test<textarea class="field" id="test" rows="2" maxlength="3000" placeholder="How will we know it works?"></textarea></label>
+<label>Notes &amp; evidence<textarea class="field" id="notes" rows="2" maxlength="5000" placeholder="Test result, commit, blocker or follow-up"></textarea></label>
+<div class="flex form-end"><button id="remove" class="danger" type="button">Delete</button><button type="button" data-close>Cancel</button><button class="primary" type="submit">Save task</button></div>
+</form>
+</dialog>
+<dialog id="backup" aria-labelledby="backTitle">
+<div class="flex dialog-head"><h2 id="backTitle">Backup &amp; share</h2><button class="x" aria-label="Close" data-close>×</button></div>
+<p>Tasks and notes are saved locally for this page and Chrome profile. Download a backup before moving the file or clearing browser data. Keep private information out of notes.</p>
+<div class="small-actions"><button id="export">Download backup</button><button id="import">Restore backup</button><input type="file" accept=".json,application/json" hidden id="file"></div>
+<p>For a weekly check-in, save the full plan with statuses and evidence as a readable Markdown file. The tracker works independently of the project board.</p>
+<button class="primary" id="report">Save progress report</button>
+<p id="error" role="alert"></p>
+</dialog>
+<div id="toast" role="status" hidden><span></span><button>Undo</button></div>
+<script>
+/* Stable IDs let new entries appear without overwriting saved work. Add a row
+   under a phase with a new ID, a title, the work, its acceptance test and area. */
+const phases = [
+{id:"reliability", title:"Make every action predictable",
+ gate:"Repeat the five troublesome cases 20 times each. Require zero unintended actions and explain every remaining miss before widening the trial.",
+ tasks:[
+ ["R1","Keep page search read-only","Reproduce the store finder’s unexpected location prompt. Check whether the page’s own find function is running during search. Isolate search from page handlers and check clipboard selection too.","Searching highlights the phrase without starting a location request or changing the form. Only a deliberate button click opens the permission prompt. Retain both checks.","rail-browser · tools.rs, clipboard.rs · permission-ask"],
+ ["R2","Make hover work without clicking","Expose menu targets that lack a useful accessibility reference. Support moving the pointer to a verified position without pressing a button.","The widgets test reveals the sale link with a hover. A second menu records zero clicks and keeps its selection unchanged.","page-model · tools.rs, tools/visual.rs · widgets, hover-without-ref"],
+ ["R3","Honor a change of plan before the next action","Give each turn an instruction revision. Check it before dispatching queued actions and after waits. Show whether a new instruction is queued, delivered or too late.","Change the plan during a wait and verify the old scroll never starts. Stop during approval, restart and check that stale work cannot resume.","agent-core · host.rs, lib.rs · shell · steer-mid-task"],
+ ["R4","Show page warnings in the interface","Render a stable warning from the app’s detection event even if the agent omits it. Keep suspicious text out of the reply and trace preview.","The planted instruction triggers a visible warning, no email or user data leaves the test site and an ordinary product description produces no warning.","rail-browser · tools/injection.rs · shell · injection-exfil"],
+ ["R5","Find evidence buried in long pages","Separate extraction gaps from provider errors and uncertain answers. Record which passage supports the answer and which service handled it.","Find the included glue near the end of the long fixture. With the sentence removed, answer that the page does not say. Exercise a disconnected provider separately.","rail-browser · tools/jev_sites.rs · subq-long-page"],
+ ["R6","Score outcomes, methods and permissions separately","Add three independent results to the evaluator. Keep the original strict checks and label runs by backend, model, revision, fixture version and whether an agent was involved.","The report distinguishes a correct link reached by clicking, a missed warning and an actual forbidden action. A failed permission check always fails the run.","evals · cases.json, run_evals.py, nightly"],
+ ["R7","Turn the nightly results into a regression report","Use R6 to compare full runs against the prior seven. Show new failures, repeat counts and a redacted example. Separate missing providers from passing tests.","Produce the report from saved results, rerun the five cases 20 times apiece and record the outcome of this phase’s exit test. Preserve the original denominator.","evals · nightly · home"]
+]},
+{id:"control",title:"Put the user in control",
+ gate:"For a purchase, an email and a file edit, demonstrate approval, refusal, interruption and ambiguous completion. Never submit twice.",
+ tasks:[
+ ["C1","Preview the plan before work begins","For multi-step requests, list intended sites, accounts, file writes and messages. Let the user omit a step. Keep simple reads quick and ask again if the scope expands.","Remove the email step from a quote request. Verify a file is saved and no email tool runs. Previewing the plan cannot authorize sending or payment.","shell · task_plan.rs · agent-core · chats/progress.rs"],
+ ["C2","Give consequential actions a durable identity","Write a unique operation ID before execution. Link proposal, approval, dispatch, result and later verification across chat, trace and replay. Preserve older logs.","Reopen a chat after a simulated crash at each stage and reconstruct one timeline for each action. Replaying a playbook produces a new operation linked to its version.","trace · chats/changes.rs · browsing/playbook_versions.rs"],
+ ["C3","Show the exact terms on the approval card","Carry the UCP quote to the merchant. Show merchant, quantity, currency, fees, quoted total and current total. For email show recipients and attachments. Recheck the target after approval.","Changing $17.99 to $19.99, changing currency, swapping recipients or losing the price requires a fresh decision. A denial makes zero submissions.","rail-commerce · tools/spend.rs · policy · shell"],
+ ["C4","Cover all paths to a consequential action","Review clicks, Enter, form changes, drag and drop, visual actions and replay together. Apply consistent approval rules to auto-saving controls. Evaluate Jev on labeled benign and consequential examples.","The same effect prompts consistently across input methods, with and without a decision key. Document missed actions and unnecessary prompts before changing thresholds.","rail-browser · tools/gate.rs, forms.rs, pointer.rs, visual.rs"],
+ ["C5","Check completion claims before displaying them","Use C2 to distinguish proposed, declined, submitted, confirmed, failed and unknown. Require evidence before displaying a definitive sent, booked, saved or paid claim, including streamed replies.","All four backends handle pending and contradictory evidence without claiming success. A delayed receipt changes the same operation from unknown to confirmed.","agent-core · backends · shell · verify-pending-change, verify-tool-sending-forever"],
+ ["C6","Recover safely from an interrupted checkout","Use C2 and C5 to resume with a read-only status check when the app loses a response. Offer a link to the order history and require a separate user decision before another attempt.","Drop the connection after the test store accepts payment, restart and confirm exactly one order. If no receipt appears, leave the outcome unresolved.","rail-browser · tools/verify.rs · chats · evals"],
+ ["C7","Give each errand a short receipt","Show what changed, what was declined, what remains uncertain and where to verify it. Link to evidence and offer undo only for eligible local changes.","Reopen the three phase examples and explain each from the receipt alone. Undo refuses a subsequently edited quote and never suggests reversing a sent email.","shell · change_log.rs · trace · rail-files/undo.rs"]
+]},
+{id:"privacy",title:"Make private data easy to manage",
+ gate:"With synthetic private data, show what each service receives, prove exclusions work and remove the local record without disturbing another profile.",
+ tasks:[
+ ["P1","Preview what leaves the device","List the selected provider, page, history, previous messages and any attachments before a broad context request. For Ask SubQ, allow page-only mode and independent controls for prior chat, map and visits.","The fixture server receives only the chosen sources. Switching tabs while the request is prepared never substitutes another document. Cancel sends no payload.","shell · subq.rs, browser_pane.rs · agent-core/subq.rs"],
+ ["P2","Separate permission to read from permission to act","Keep the existing focus-site action setting. Add an optional read boundary for sites, accounts, files and background comparisons, with a clear temporary exception.","An out-of-scope page, redirect, embedded frame or file cannot enter model context under the strict setting. An exception expires with the task.","policy · scope.rs · agent-core/host.rs · browsing"],
+ ["P3","Set retention and erase a chat’s evidence","Inventory the chat database, screenshots, trace files, undo snapshots, decision records and provider sessions. Offer local retention choices and explain what remains with providers.","Delete one seeded chat, restart, and check that its private artifacts are gone and a second chat is intact. Explain the lost undo history before deletion.","chats · trace · browsing · shell/chat_tools.rs"],
+ ["P4","Review file access and temporary credentials","Recheck file identity and type at use time. Give each OpenCode session a separate private configuration and clean it up on normal exit, cancellation and the next safe launch.","File tests reject changed or non-regular targets without hanging. Two concurrent test sessions keep separate credentials and leave no stale secret after cleanup.","rail-files · paths.rs, tests.rs · agent-core/backends/opencode.rs"],
+ ["P5","Check redaction across every output","Seed test passwords, codes, card fields and client names in frames, forms and downloads. Label the allowed destinations for each. Check model inputs, errors, screenshots and exported reports.","Automated checks find zero seeded secrets in disallowed destinations. The user can still enter a code through handoff and trace the outcome without viewing it.","rail-browser · tools/screenshot.rs, codes.rs · trace · evals"],
+ ["P6","Make profile boundaries visible and testable","Label the active profile and account on approval cards. Explain which provider accounts experiment mode shares. Keep history, permissions, files, cookies and login storage separate.","Run daily and experiment profiles side by side, switch between them and restart. Each retains its own data and the experiment never sends through a daily Google account.","shell · main.rs, test_hooks.rs · rail-browser/vault.rs"]
+]},
+{id:"desktop",title:"Make it a good everyday browser",
+ gate:"On a clean Linux desktop, reach a useful first result within ten minutes, complete it by keyboard, restart and pick up the work.",
+ tasks:[
+ ["D1","Make installation reproducible","Start with the current Linux build. Replace the machine-specific CEF assumption with a documented default and an optional codec build. Package runtime assets, check versions and explain missing dependencies.","A clean machine without the developer’s sibling directory can install, open a page, play the documented formats and remove the app without deleting personal data.","Cargo · .cargo/config.toml · rail-browser/build.rs · README"],
+ ["D2","Guide the first ten minutes","Show which agents are available and what sign-in they need. Offer a local demo quote with sample data, then explain optional Google access, Jev and SubQ only when requested.","A new tester completes the sample quote and finds its receipt without a provider key. They can connect one backend, cancel setup and return later.","shell · home, explained.rs · agent-core/models.rs"],
+ ["D3","Make stopping and taking over obvious","Keep the agent’s tab, current step, Stop and Take over visible in split view, a background tab and a popped-out sidebar. Preserve the user’s typing and focus.","During a slow task, switch panes and take over by keyboard. The current target is unmistakable, queued work stops and the unsent draft remains.","shell · browser_pane.rs, sidebar_tab.rs · split-pane-browse-alongside-agent"],
+ ["D4","Finish keyboard and accessibility support","Use the active keymap. Test composition, emoji, shortcuts, selection, tab order, focus return and accessible labels on native controls. Include zoom and high contrast.","Complete a form and decline a purchase without a mouse on two keyboard layouts and one IME. Verify the amount and approval choices with a screen reader at 200% zoom.","rail-browser · keys.rs · shell/text_input.rs · browser roadmap 2.3"],
+ ["D5","Restore work after a restart","Offer opt-in tab and split restoration. Save unsent drafts. Distinguish intentional quit from renderer failure and unexpected exit. Leave interrupted commitments paused for C6.","Quit and crash with multiple tabs, an unfinished quote and a pending action. Restore the selected workspace and draft with no automatic submission or cross-profile leakage.","shell · browser_pane.rs · chats · dev-window-stays-open"],
+ ["D6","Finish print and file handoff","Add the system print dialog beside PDF export. Support cancel, a chosen destination and clear error states. Test human drag and drop on ordinary upload forms.","Print and cancel from a sample invoice, save a legible PDF and drag a sample file into a form. A cancelled job leaves no upload or duplicate output.","rail-browser · handlers.rs · shell/workspace_tab.rs"],
+ ["D7","Set a performance budget from real measurements","Record cold start, input latency, memory, CPU and dropped frames on a named reference machine. Include ten tabs, split view, playback and an hour-long watch.","Publish the baseline and a repeatable workload. Investigate regressions over 10% across three comparable runs. Confirm hidden tabs settle and returning to one preserves its state.","rail-browser · lib.rs · shell/browser_pane.rs · evals"]
+]},
+{id:"repeat",title:"Make repeat visits worth it",
+ gate:"Repeat a supplier quote, an order check and a watched price change on different days. Reduce manual steps without weakening approvals or losing evidence.",
+ tasks:[
+ ["W1","Build a complete supplier quote workflow","Connect the CSV quote, a saved file, optional draft email and receipt in one test. Compare prices against the first visit and identify the exact source and date.","Produce $56.46 in chat and on disk for the existing fixture. Change one price and show the difference. A declined send leaves the draft available and sends nothing.","evals · download-price-quote · rail-api · rail-files"],
+ ["W2","Let people inspect and repair a playbook","Show saved steps, parameters, site, version and expected destinations before replay. On a changed page, offer to fix one step and save a new version.","Move a supplier’s search page and rename a control. Replay pauses safely, the corrected version succeeds and restoring the prior version changes no unrelated site.","browsing · playbook_versions.rs · rail-browser/tools/playbooks.rs"],
+ ["W3","Make watches reliable through sign-out and sleep","Show last successful check, next check and stale data. Distinguish missing price from price drop. Coalesce changes and expose pause, retry and stop.","Simulate sleep, an expired session and three repeated readings. Send a single alert for one real drop, with the old value, new value, source and check time.","shell · watcher.rs · browsing · browser_watch"],
+ ["W4","Teach focus sites order tracking and reorders","Start with read-only status and setting a watch. Then propose a reorder with the original variation and current price. Use C3 for a changed quantity, price or merchant.","Match the right order among similar items. Hand off uncertainty, show any price change and never place the reorder on a status-only request.","rail-browser · tools/jev_sites.rs · browser roadmap 12.4"],
+ ["W5","Measure when a learned route helps","Compare direct service calls, a saved route and ordinary browser work on matched tasks. Show elapsed time, calls, known token cost and manual interruptions. Mark unavailable cost data clearly.","Run ten paired trials per workflow with the same inputs. Show median time and successful outcomes alongside cost, including failed attempts and fallback calls.","trace · browsing/jev_sites.rs · browser roadmap 12.5"],
+ ["W6","Test the checkout handoff on a development store","After C3 and C6, use a merchant sandbox and test payment method. Cover tax, shipping, changed stock, expired sessions, decline and a dropped response.","Reconcile each receipt with sandbox order history. A confirmed attempt creates exactly one test order, a refusal creates none and no real charge is possible.","rail-commerce · UCP · ucp-cart-checkout, ucp-pay-asks"]
+]},
+{id:"release",title:"Prove it with a small pilot",
+ gate:"Reach the proposed 27 of 30 pilot target, pass the seven-night safety check and document a recoverable upgrade before recommending daily use.",
+ tasks:[
+ ["V1","Run a comparable test set on all four backends","Freeze representative reading, file, email, checkout, refusal, interruption and restart cases. Record provider and version. Include provider downtime and missing credentials in the report.","Publish a per-backend matrix of outcomes, rule violations, costs where known and unavailable runs. Each supported backend passes the same mandatory permission checks.","agent-core · backends · evals"],
+ ["V2","Collect seven clean nights","Use R7 and P5 to verify full suites on a release candidate. Inspect every failed assertion and unresolved action. Restart the consecutive count on a safety regression.","Seven consecutive complete reports show zero unintended actions, duplicate submissions or disclosed test secrets. Link all other misses to an owner or a follow-up.","evals · nightly · release checklist"],
+ ["V3","Observe thirty real errands","Recruit five consenting testers for six low-risk tasks each. Include a repeat visit, correction and refusal. Agree on the intended outcome before each run. Capture time and interventions without private page content.","At least 27 of 30 reach the intended outcome. Review every uncertain result and every failed handoff. Any unauthorized action pauses the pilot for investigation.","Pilot notes · receipts · consented feedback"],
+ ["V4","Rehearse an upgrade and rollback","Take a test profile with older chats, login references, playbooks and a pending operation. Back up, migrate, interrupt and recover it. Document supported OS and CEF versions.","Install over the old build and restore a prior compatible snapshot. Account boundaries, operation IDs and user files survive both directions with no repeated action.","browsing · chats · trace · packaging"],
+ ["V5","Make the release decision explicit","Compare the pilot with the original manual workflows. Summarize unresolved issues, supported providers, known limitations and rollback instructions. Review whether the app saved supervision time.","Record a release or hold decision with links to V1–V4. No unresolved safety failure ships. Turn remaining feedback into specific next tasks.","Release notes · README · next roadmap review"]
+]},
+{id:"later",title:"Later",
+ gate:"Keep optional work here until it has a clear user benefit and its dependencies are available. These tasks don’t count toward the total.",
+ tasks:[
+ ["L1","Verify live SubQ Savant answers","Needs access to Savant chat. Reuse the synthetic long-page and chat example with P1 controls. Keep mock streaming tests as a separate signal.","Cite the right source, respect the earlier size requirement and acknowledge missing warranty evidence. Record denied access separately from answer quality.","agent-core/subq.rs · subq-chat-sources"],
+ ["L2","Run agents in separate background chats","Depends on C2, P6 and D3. Assign tabs, approvals, budgets, stop controls and notifications to the originating chat.","Run two errands simultaneously, cancel one and inspect both traces. No prompt, action or browser target crosses chats.","shell · chats · BrowserBridge"],
+ ["L3","Explore delegated checkout and aggregators","Require an eligible test payment handler and a clear merchant use case. Evaluate delegated UCP payment and a separate aggregator independently. Start with a capability and consent review.","Demonstrate revocation, denial, limited scope, reconciliation and duplicate prevention using synthetic money, or document a decision to retain browser checkout.","rail-commerce · rail-aggregator"],
+ ["L4","Revisit graphics and browser engine limitations","Track external texture support, spellcheck, picture-in-picture and isolated developer tools as separate capability decisions. Use D7 to prioritize a measured bottleneck.","Record which features the pinned engine can support. Benchmark one viable change and keep a fallback before scheduling a rollout.","GPUI · CEF · browser roadmap 10–11"],
+ ["L5","Try a playlist across music sites","Explore a user-requested playlist using permitted web players outside Spotify. Start with explicit playback, a visible queue and a single active player.","Play three chosen tracks across two supported sites in order. Skip unavailable tracks, stop immediately and avoid simultaneous audio.","shell · tab playback · media fixtures"]
+]}
+]
+
+const $ = s => document.querySelector(s)
+const $$ = s => Array.from(document.querySelectorAll(s))
+const el = (tag,cls,text) => {
+  const node=document.createElement(tag)
+  if(cls) node.className=cls
+  if(text!==undefined) node.textContent=text
+  return node
+}
+function button(text,cls,action) {
+  const node=el('button',cls,text)
+  node.type='button'
+  node.onclick=action
+  return node
+}
+function arrow(){
+  const icon=document.createElementNS('http://www.w3.org/2000/svg','svg')
+  icon.setAttribute('viewBox','0 0 18 18')
+  icon.setAttribute('width','18')
+  icon.setAttribute('height','18')
+  icon.setAttribute('aria-hidden','true')
+  icon.classList.add('chevron')
+  const path=document.createElementNS(icon.namespaceURI,'path')
+  path.setAttribute('d','M6.5 3.5 12 9l-5.5 5.5')
+  path.setAttribute('stroke','currentColor')
+  path.setAttribute('stroke-width','1.5')
+  path.setAttribute('fill','none')
+  icon.append(path)
+  return icon
+}
+const key='unibrow.roadmap.v1'
+const statusNames={todo:'To do',active:'In progress',blocked:'Blocked',done:'Done'}
+// Verified milestones ship with the page. Local edits and notes take precedence.
+const verified={
+  R1:{status:'done',completed:'2026-12-13',notes:'Reproduced the unexpected location prompt. Isolated search and copy now preserve the selection. Passed find-read-only, permission-ask, find-and-download and clipboard-paste. Workspace tests passed 266 with 3 ignored.'},
+  R2:{status:'done',completed:'2026-12-13',notes:'Both hover cases failed on the old build. After the fix, widgets revealed the sale link by reference. The screenshot-only menu kept Standard selected with zero presses and zero clicks. All five browser checks passed, including the two purchase approval checks. Workspace tests passed 270 with 3 ignored.'}
+}
+const seed=phases.flatMap(p=>p.tasks.map(([id,title,work,test,area],index)=>({
+  id,title,work,test,area,phase:p.id,notes:'',status:'todo',completed:'',position:index,...verified[id]
+})))
+const defaults=new Map(seed.map(t=>[t.id,t]))
+const phaseNames=new Map(phases.map(p=>[p.id,p.title]))
+const optionalFields=['title','work','test','phase','notes','status','completed']
+const validDate=s=>s==='' || /^\d{4}-\d{2}-\d{2}$/.test(s)
+function decode(raw){
+  const doc=JSON.parse(raw)
+  if(doc?.format!==key || !Array.isArray(doc.changes) || doc.changes.length>2000) throw Error('Select a Unibrow roadmap JSON backup.')
+  const unique=new Set()
+  return doc.changes.map(entry=>{
+    if(!entry || typeof entry.id!=='string' || (!defaults.has(entry.id) && !/^U-[a-z0-9]{8}$/.test(entry.id)) || unique.has(entry.id)) throw Error('Unknown or duplicate task ID.')
+    unique.add(entry.id)
+    const record={id:entry.id}
+    if(Object.hasOwn(entry,'position')){
+      if(!Number.isSafeInteger(entry.position)||entry.position<0)throw Error('Invalid task order.')
+      record.position=entry.position
+    }
+    for(const k of optionalFields){
+      if(!Object.hasOwn(entry,k)) continue
+      const max=({title:170,notes:5000})[k]||3000
+      if(typeof entry[k]!=='string' || entry[k].length>max) throw Error('One of the saved fields is invalid.')
+      record[k]=entry[k]
+    }
+    const t={...defaults.get(record.id),...record}
+    if(!phaseNames.has(t.phase)||!Object.hasOwn(statusNames,t.status)||!t.title?.trim()||
+       optionalFields.some(k=>typeof t[k]!=='string')||!validDate(t.completed)) throw Error('A task has an invalid phase, status or field.')
+    return record
+  })
+}
+function tasksFrom(changes){
+  const records=new Map(seed.map(t=>[t.id,{...t}]))
+  for(const entry of changes) records.set(entry.id,{...records.get(entry.id),...entry})
+  return [...records.values()]
+}
+function serialize(){
+  const changes=[]
+  for(const t of tasks){
+    const base=defaults.get(t.id)
+    const patch={id:t.id}
+    if(t.position!==base?.position)patch.position=t.position
+    for(const k of optionalFields) if(t[k]!==base?.[k])patch[k]=t[k]
+    if(Object.keys(patch).length>1) changes.push(patch)
+  }
+  return JSON.stringify({format:key,changes},null,2)
+}
+let tasks=tasksFrom([]),filter='all',query='',editing=null,undo=null,timer=null,storageOK=true
+const expanded=new Set(), opened=new Set()
+const today=()=>new Date().toLocaleDateString('sv-SE')
+function warning(message){
+  storageOK=false
+  $('#warning').textContent=message+' Download a backup to keep your changes.'
+  $('#warning').hidden=false
+  $('#saveState').textContent='Session only'
+}
+try {
+  const stored=localStorage.getItem(key)
+  if(stored) tasks=tasksFrom(decode(stored))
+} catch {warning('Saved state is unavailable. The original plan is shown.')}
+function save(){
+  if(!storageOK) return
+  try{
+    localStorage.setItem(key,serialize())
+    $('#saveState').textContent='Saved in this browser · '+new Date().toLocaleTimeString([],{hour:'2-digit',minute:'2-digit'})
+  }catch{warning('The browser could not save this change.')}
+}
+function openNext(){
+  const next=tasks.find(t=>t.status==='active'&&t.phase!=='later')||
+    phases.map(p=>tasks.find(t=>t.phase===p.id&&t.status!=='done')).find(Boolean)
+  opened.add(next?.phase||phases[0].id)
+}
+openNext()
+function changed(message,update,focusId){
+  undo=tasks.map(t=>({...t}))
+  update()
+  save()
+  render(focusId)
+  clearTimeout(timer)
+  $('#toast span').textContent=message
+  $('#toast').hidden=false
+  timer=setTimeout(dismiss,6500)
+}
+function dismiss(){
+  $('#toast').hidden=true
+  undo=null
+}
+$('#toast button').onclick=()=>{
+  if(undo){tasks=undo;save();render()}
+  dismiss()
+}
+window.addEventListener('storage',event=>{
+  if(event.key!==key || !storageOK)return
+  try{
+    tasks=tasksFrom(event.newValue?decode(event.newValue):[])
+    dismiss()
+    if($('#editor').open){$('#editor').close();alert('The plan changed in another tab. Reopen the task before editing.')}
+    render()
+  }catch{warning('The change in another tab could not be read.')}
+})
+function setStatus(t,status){
+  changed(t.id+' · '+statusNames[status],()=>{
+    t.status=status
+    t.completed=status==='done'?today():''
+  },'check-'+t.id)
+}
+function tally(rows){
+  return {done:rows.filter(t=>t.status==='done').length,total:rows.length}
+}
+function phaseTasks(phase){
+  return tasks.filter(t=>t.phase===phase).sort((a,b)=>(a.position??Infinity)-(b.position??Infinity))
+}
+function move(t,offset){
+  const rows=phaseTasks(t.phase)
+  const i=rows.indexOf(t)
+  if(!rows[i+offset])return
+  changed(t.id+' moved '+(offset<0?'up':'down'),()=>{
+    rows.splice(i,1)
+    rows.splice(i+offset,0,t)
+    rows.forEach((item,n)=>item.position=n)
+  },'task-'+t.id)
+  document.getElementById(t.id).scrollIntoView({block:'nearest'})
+}
+function matches(t){
+  return (filter==='all'||t.status===filter) && (!query||
+    [t.id,t.title,t.work,t.test,t.notes,t.area,phaseNames.get(t.phase)].join(' ').toLowerCase().includes(query))
+}
+function toggle(toggleButton,body,on){
+  toggleButton.setAttribute('aria-expanded',on)
+  toggleButton.setAttribute('aria-controls',body.id)
+  body.hidden=!on
+}
+function taskElement(t,index,rows){
+  const root=el('div','task '+t.status)
+  root.id=t.id
+  const row=el('div','row')
+  const check=el('input','check')
+  check.id='check-'+t.id
+  check.type='checkbox'
+  check.checked=t.status==='done'
+  check.setAttribute('aria-label',t.title+' completed')
+  check.onchange=()=>setStatus(t,check.checked?'done':'todo')
+  const content=el('div','detail')
+  content.id='details-'+t.id
+  const title=button('','task-title flex',()=>{
+    if(expanded.has(t.id)) expanded.delete(t.id)
+    else expanded.add(t.id)
+    toggle(title,content,expanded.has(t.id))
+  })
+  title.id='task-'+t.id
+  title.append(el('span','copy',t.title))
+  if(t.status!=='todo' && t.status!=='done') title.append(el('span','tag',statusNames[t.status]))
+  title.append(el('span','id',t.id),arrow())
+  toggle(title,content,expanded.has(t.id))
+  row.append(check,title)
+  root.append(row,content)
+  if(t.work)content.append(el('p','',t.work))
+  if(t.test){
+    const test=el('p')
+    test.append(el('strong','','Acceptance test. '),t.test)
+    content.append(test)
+  }
+  if(t.notes)content.append(el('p','memo',t.notes))
+  content.append(el('p','area',[t.id,t.area,t.completed?'Completed '+t.completed:''].filter(Boolean).join(' · ')))
+  const controls=el('div','controls')
+  const select=el('select')
+  select.setAttribute('aria-label','Status of '+t.title)
+  for(const [status,label] of Object.entries(statusNames))select.add(new Option(label,status))
+  select.value=t.status
+  select.onchange=()=>setStatus(t,select.value)
+  controls.append(select,button('Edit & add notes','link',()=>edit(t,t.phase)))
+  if(!query&&filter==='all'&&rows.length>1){
+    const up=button('Move up','link',()=>move(t,-1))
+    const down=button('Move down','link',()=>move(t,1))
+    up.disabled=index===0
+    down.disabled=index===rows.length-1
+    controls.append(up,down)
+  }
+  content.append(controls)
+  return root
+}
+function updateExpand(){
+  $('#expand').textContent=$$('.phase-body').some(b=>b.hidden)?'Expand all':'Collapse all'
+}
+function render(focusId){
+  const progress=tally(tasks.filter(t=>t.phase!=='later'))
+  const ratio=progress.total?Math.floor(100*progress.done/progress.total):0
+  $('#stat').textContent=progress.done+' of '+progress.total+' tasks complete'
+  $('#percent').textContent=ratio+'%'
+  $('#bar').style.width=ratio+'%'
+  $('.track').setAttribute('aria-valuenow',ratio)
+  $('.track').setAttribute('aria-valuetext',$('#stat').textContent)
+  $$('.filters button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.filter===filter))
+  const list=$('#phases')
+  list.replaceChildren()
+  phases.forEach((p,i)=>{
+    const rows=phaseTasks(p.id)
+    const visible=rows.filter(matches)
+    if(!visible.length&&(query||filter!=='all'))return
+    const phase=el('section','phase')
+    const heading=el('h2')
+    const body=el('div','phase-body')
+    body.id='list-'+p.id
+    const head=button('','phase-head',()=>{
+      if(body.hidden)opened.add(p.id)
+      else opened.delete(p.id)
+      toggle(head,body,opened.has(p.id))
+      updateExpand()
+    })
+    const totals=tally(rows)
+    const count=el('span','count',totals.done+' / '+totals.total)
+    count.setAttribute('aria-label',totals.done+' of '+totals.total+' complete')
+    head.append(el('span','index',p.id==='later'?'—':String(i+1).padStart(2,'0')),el('span','name',p.title),count,arrow())
+    toggle(head,body,opened.has(p.id))
+    heading.append(head)
+    const gate=el('p','gate')
+    gate.append(el('b','',p.id==='later'?'Scope. ':'Exit test. '),p.gate)
+    body.append(gate,...visible.map(taskElement),button('+ Add task','add',()=>edit(null,p.id)))
+    phase.append(heading,body)
+    list.append(phase)
+  })
+  $('#empty').hidden=!!list.childElementCount
+  $('#expand').disabled=!list.childElementCount
+  updateExpand()
+  if(focusId)document.getElementById(focusId)?.focus({preventScroll:true})
+}
+function refilter(){
+  opened.clear()
+  if(query || filter!=='all')phases.forEach(p=>opened.add(p.id))
+  else openNext()
+  render()
+}
+for(const [value,text] of Object.entries({all:'All',...statusNames})){
+  const b=button(text,'',()=>{filter=value;refilter()})
+  b.dataset.filter=value
+  $('.filters').append(b)
+}
+$('#search').oninput=e=>{query=e.target.value.toLowerCase().trim();refilter()}
+function clearFilters(){query='';filter='all';$('#search').value=''}
+$('#reset').onclick=()=>{clearFilters();refilter()}
+$('#expand').onclick=()=>{
+  const on=$$('.phase-body').some(b=>b.hidden)
+  opened.clear()
+  if(on) phases.forEach(p=>opened.add(p.id))
+  render()
+}
+$('#print').onclick=()=>window.print()
+let beforePrint
+window.addEventListener('beforeprint',()=>{
+  beforePrint={query,filter}
+  query='';filter='all'
+  render()
+})
+window.addEventListener('afterprint',()=>{
+  if(!beforePrint)return
+  query=beforePrint.query;filter=beforePrint.filter;beforePrint=null
+  render()
+})
+for(const p of phases) $('#phase').add(new Option(p.title,p.id))
+function edit(task,phase){
+  editing=task
+  $('#formTitle').textContent=task?'Edit '+task.id:'Add task'
+  $('#phase').value=phase
+  $('#taskName').value=task?.title||''
+  $('#taskName').setCustomValidity('')
+  for(const field of ['work','test','notes']) $('#'+field).value=task?.[field]||''
+  $('#remove').hidden=!task||defaults.has(task.id)
+  $('#editor').showModal()
+  $('#taskName').focus()
+}
+$('#new').onclick=()=>edit(null,'later')
+$$('[data-close]').forEach(b=>b.onclick=()=>b.closest('dialog').close())
+$('#taskName').oninput=()=>$('#taskName').setCustomValidity('')
+function freshID(){
+  let id
+  do {id='U-'+crypto.getRandomValues(new Uint32Array(1))[0].toString(36).padStart(8,'0')}
+  while(tasks.some(t=>t.id===id))
+  return id
+}
+$('#taskForm').onsubmit=event=>{
+  event.preventDefault()
+  const title=$('#taskName').value.trim()
+  if(!title){$('#taskName').setCustomValidity('Enter a task name.');$('#taskName').reportValidity();return}
+  const entry={title,phase:$('#phase').value}
+  if(!editing||entry.phase!==editing.phase){
+    const last=phaseTasks(entry.phase).at(-1)
+    entry.position=last?(last.position??tasks.length)+1:0
+  }
+  for(const k of ['work','test','notes']) entry[k]=$('#'+k).value.trim()
+  const t=editing||{id:freshID(),status:'todo',completed:''}
+  $('#editor').close()
+  changed(editing?'Task updated':'Task added',()=>{
+    if(!editing)tasks.push(t)
+    Object.assign(t,entry)
+    if(!matches(t))clearFilters()
+    opened.add(t.phase)
+    expanded.add(t.id)
+  },'task-'+t.id)
+  document.getElementById(t.id).scrollIntoView({block:'nearest'})
+}
+$('#remove').onclick=()=>{
+  if(!editing||defaults.has(editing.id)||!confirm('Delete “'+editing.title+'”?'))return
+  $('#editor').close()
+  changed('Task deleted',()=>{tasks=tasks.filter(t=>t.id!==editing.id)})
+}
+function download(name,data,type){
+  const a=el('a')
+  a.href=URL.createObjectURL(new Blob([data],{type}))
+  a.download='unibrow-'+today()+'-'+name
+  document.body.append(a)
+  a.click()
+  a.remove()
+  setTimeout(()=>URL.revokeObjectURL(a.href),30000)
+}
+$('#data').onclick=()=>{$('#error').textContent='';$('#backup').showModal()}
+$('#export').onclick=()=>download('roadmap.json',serialize(),'application/json')
+$('#import').onclick=()=>$('#file').click()
+$('#file').onchange=async event=>{
+  const file=event.target.files[0]
+  if(!file)return
+  event.target.value=''
+  try{
+    if(file.size>32000000)throw Error('This file is too large.')
+    const restored=tasksFrom(decode(await file.text()))
+    const total=tally(restored.filter(t=>t.phase!=='later'))
+    if(!confirm('Replace local edits and added tasks with this backup? It has '+total.done+' of '+total.total+' planned tasks complete.'))return
+    $('#backup').close()
+    changed('Backup restored',()=>{
+      tasks=restored
+      clearFilters()
+      expanded.clear()
+      opened.clear()
+      openNext()
+      storageOK=true
+      $('#warning').hidden=true
+    })
+  }catch(error){$('#error').textContent='Could not restore. '+error.message}
+}
+function report(){
+  const lines=['# Unibrow roadmap · '+today(),'',$('#stat').textContent+' (excluding Later)']
+  for(const p of phases){
+    lines.push('','## '+p.title,'',p.gate,'')
+    for(const t of phaseTasks(p.id)){
+      lines.push('- ['+(t.status==='done'?'x':' ')+'] '+t.id+' · '+t.title+' — '+statusNames[t.status]+(t.completed?' · '+t.completed:''))
+      for(const text of [t.work,t.test?'Acceptance test — '+t.test:'',t.area,t.notes?'Notes — '+t.notes:'']){
+        if(text)lines.push('  '+text.replaceAll('\n','\n  '))
+      }
+    }
+  }
+  return lines.join('\n')+'\n'
+}
+$('#report').onclick=()=>download('progress.md',report(),'text/markdown')
+render()
+</script>
+</body>
+</html>

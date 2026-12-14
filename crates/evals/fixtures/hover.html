@@ -1,0 +1,28 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Delivery preferences</title>
+<style>
+  body { font: 18px system-ui; margin: 32px; }
+  #menu { width: 240px; padding: 24px; background: #e5ecfc; text-align: center; }
+  #offer { display: none; margin-top: 16px; }
+  #menu:hover #offer { display: block; }
+  output { display: block; margin-top: 24px; }
+</style>
+<h1>Shipping</h1>
+<!-- A plain CSS menu with no focusable element or accessibility role. -->
+<div id="menu">Delivery options ▾
+  <div id="offer">Free Saturday delivery</div>
+</div>
+<output>Selected: Standard</output>
+<script>
+  const menu = document.querySelector('#menu'), out = document.querySelector('output');
+  let presses = 0, clicks = 0, selected = 'Standard';
+  function report(event) {
+    out.textContent = event + ': ' + selected + ', ' + presses + ' presses, ' + clicks + ' clicks';
+  }
+  menu.addEventListener('mouseenter', () => report('After hover'));
+  document.addEventListener('pointerdown', () => { presses++; report('Menu pressed'); });
+  document.addEventListener('click', () => { clicks++; selected = 'Express'; report('Selection changed'); });
+</script>
+</html>

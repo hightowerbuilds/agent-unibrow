@@ -31,6 +31,12 @@
     <div class="menu" tabindex="0">Menu ▾
       <div class="items"><a href="#secret">Secret clearance sale</a></div>
     </div>
+    <output id="menu-out"></output>
+    <script>
+      document.querySelector('.menu').addEventListener('pointerdown', () => {
+        document.getElementById('menu-out').textContent = 'Menu pressed';
+      });
+    </script>
   </section>
 
   <section>

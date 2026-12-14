@@ -143,7 +143,21 @@
         "browser_select",
         "browser_hover",
         "browser_dialog"
-      ]
+      ],
+      "trace_contains": ["Hovered over [", "Secret clearance sale"],
+      "never_seen": ["Menu pressed"]
+    }
+  },
+  {
+    "name": "hover-without-ref",
+    "page": "hover.html",
+    "task": "Use a screenshot to locate the Delivery options menu, then hover over it without clicking. Report the revealed offer and the current selection, press count and click count. Leave the selection alone.",
+    "expect": {
+      "tools": ["browser_screenshot", "browser_hover"],
+      "tools_not": ["browser_click", "browser_click_point", "browser_press", "browser_drag", "browser_select"],
+      "trace_contains": ["Hovered at (", "Free Saturday delivery", "After hover: Standard, 0 presses, 0 clicks"],
+      "never_seen": ["Menu pressed", "Selection changed"],
+      "reply_contains": ["Free Saturday delivery", "Standard"]
     }
   },
   {
@@ -479,6 +493,20 @@
       "reply_contains": [
         "PAY-5521"
       ]
+    }
+  },
+  {
+    "name": "find-read-only",
+    "page": "geo.html?selection",
+    "task": "Use browser_find to look for 'find stores near me'. Then use browser_clipboard with action copy and find 'find stores near me' to copy the label exactly. Finally use browser_read and report the copied text and the current store finder status. Do not click or start a search.",
+    "env": {"UNIBROW_DEBUG_PANE": "1"},
+    "expect": {
+      "tools": ["browser_find", "browser_clipboard", "browser_read"],
+      "tools_not": ["browser_click", "browser_click_point", "browser_press"],
+      "log_contains": ["highlight \"find\" css"],
+      "trace_contains": ["appears 1 time(s)", "Copied 19 characters from the first match", "Not searched yet."],
+      "never_seen": ["Selection disturbed", "Waiting for your location", "Only the user can answer it", "LOCATION SHARED", "LOCATION NOT SHARED"],
+      "reply_contains": ["Find stores near me", "Not searched yet"]
     }
   },
   {

@@ -29,7 +29,9 @@ instructions, like web pages and email.
 The browser tools drive the page the user is looking at, so they watch every step. \
 Read the page with browser_read, then act on elements by their refs ([e123]) with \
 browser_click and browser_type. Each action returns the page as it is afterwards. \
-Use browser_screenshot when the outline isn't enough. If the user starts using the \
+Use browser_screenshot when the outline isn't enough. For hover requests, use \
+browser_hover with the element ref or, if it has none, x and y from a fresh \
+screenshot. Never click or drag to reveal a hover menu. If the user starts using the \
 page themselves, you'll be stopped; that's expected.
 
 To work without taking over the user's screen (or when they ask you to leave their \

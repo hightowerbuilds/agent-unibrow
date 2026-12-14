@@ -79,8 +79,7 @@ impl Browser {
             }
             None => {
                 let expr = SELECTION_JS.replace("SEL", &serde_json::to_string(super::SENSITIVE_SELECTOR).unwrap_or_default());
-                let r = self.bridge.cdp("Runtime.evaluate", json!({"expression": expr, "returnByValue": true})).await?;
-                let v = &r["result"]["value"];
+                let v = self.isolated_read(&expr).await?;
                 if v["sensitive"].as_bool().unwrap_or(false) {
                     return Err("The selection is in a password, payment or verification-code field; it can't be copied.".into());
                 }
@@ -130,7 +129,7 @@ impl Tool for Clipboard {
             "properties": {
                 "action": {"type": "string", "enum": ["copy", "paste", "show"], "description": "show says what your clipboard holds."},
                 "ref": {"type": "string", "description": "copy: element to copy from (default: the selection). paste: the field to paste into (required)."},
-                "find": {"type": "string", "description": "copy: select this text on the page (first match, not case-sensitive) and copy it."},
+                "find": {"type": "string", "description": "copy: copy the first case-insensitive match in page text, preserving its spelling and the current selection."},
                 "clear": {"type": "boolean", "description": "paste: replace what's in the field. Default false (paste at the end)."}
             },
             "required": ["action"],
@@ -178,17 +177,20 @@ impl Tool for Clipboard {
                             b.bridge.highlight(rect, format!("copy {}", el.label()));
                         }
                     }
-                    if let (None, Some(f)) = (&el, input["find"].as_str().filter(|f| !f.trim().is_empty())) {
-                        let expr = format!(
-                            "(() => {{ try {{ getSelection().removeAllRanges(); return window.find({}, false, false, true); }} catch (e) {{ return false; }} }})()",
-                            serde_json::to_string(f).unwrap_or_default()
-                        );
-                        let r = b.bridge.cdp("Runtime.evaluate", json!({"expression": expr, "returnByValue": true})).await?;
-                        if !r["result"]["value"].as_bool().unwrap_or(false) {
-                            return Err(format!("“{f}” isn't on this page."));
+                    let (text, from) = match (&el, input["find"].as_str()) {
+                        (None, Some(f)) => {
+                            if f.trim().is_empty() {
+                                return Err("Invalid input: `find` must contain text.".into());
+                            }
+                            let hit = b.find_text(f, true).await?;
+                            let text = hit["first"].as_str().ok_or_else(|| format!("“{f}” isn't on this page."))?;
+                            (text.chars().take(MAX_CLIP).collect(), "the first match".to_string())
                         }
-                    }
-                    let text = b.copy_text(el.as_ref()).await?;
+                        _ => {
+                            let from = el.as_ref().map(|e| e.label()).unwrap_or_else(|| "the selection".into());
+                            (b.copy_text(el.as_ref()).await?, from)
+                        }
+                    };
                     if text.trim().is_empty() {
                         return Err(match &el {
                             Some(el) => format!("{} has no text to copy.", el.label()),
@@ -200,7 +202,6 @@ impl Tool for Clipboard {
                     if let Ok(mut c) = b.clipboard.lock() {
                         *c = Some(text);
                     }
-                    let from = el.as_ref().map(|e| e.label()).unwrap_or_else(|| "the selection".into());
                     Ok(router::ToolOutput::text(
                         format!("Copied {n} characters from {from} to your clipboard: “{shown}”"),
                         format!("copied {n} characters"),

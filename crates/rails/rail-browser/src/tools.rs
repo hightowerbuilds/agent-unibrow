@@ -911,8 +911,8 @@ impl Browser {
         if v["visual"].as_bool().unwrap_or(false) {
             notes.push_str(
                 "Much of this page is drawn (a map, canvas or chart), which this outline can't show. Use \
-                 browser_screenshot to see it and browser_click_point to click on it, checking the screenshot after \
-                 each click.\n",
+                 browser_screenshot to see it, browser_hover with x and y to hover, or browser_click_point to \
+                 click. Check the screenshot afterwards.\n",
             );
         }
         if v["captcha"].as_bool().unwrap_or(false) {
@@ -2101,14 +2101,18 @@ impl Tool for Hover {
         "browser_hover"
     }
     fn description(&self) -> &'static str {
-        "Move the mouse over an element by its ref, without clicking: for menus that open on hover, tooltips, \
-         and controls that only appear when hovered. Returns the page afterwards."
+        "Move the pointer without pressing any button. For menus, tooltips and hidden controls, use a ref \
+         from browser_read. If there is no ref, take a browser_screenshot and pass x and y in viewport CSS \
+         pixels instead. Returns the updated page and, for a point, a screenshot. Never click to simulate hover."
     }
     fn input_schema(&self) -> Value {
         json!({
             "type": "object",
-            "properties": {"ref": {"type": "string", "description": "Element ref, like e123."}},
-            "required": ["ref"],
+            "properties": {
+                "ref": {"type": "string", "description": "Element ref like e123. Omit when using x and y."},
+                "x": {"type": "number", "minimum": 0, "description": "CSS pixels from the left of the visible page. Requires y."},
+                "y": {"type": "number", "minimum": 0, "description": "CSS pixels from the top of the visible page. Requires x."}
+            },
             "additionalProperties": false
         })
     }
@@ -2116,20 +2120,76 @@ impl Tool for Hover {
         Effect::Read
     }
     fn describe_call(&self, input: &Value) -> String {
-        format!("Hover over {}", input["ref"].as_str().unwrap_or(""))
+        match input["ref"].as_str() {
+            Some(r) => format!("Hover over {r}"),
+            None => format!("Hover at ({}, {})", input["x"], input["y"]),
+        }
     }
     fn call(&self, input: Value) -> BoxFuture<'static, ToolResult> {
         let b = self.0.clone();
         Box::pin(async move {
-            check_keys(&input, &["ref"])?;
-            let (el, stale, r) = b.resolve(arg_str(&input, "ref")?).await?;
-            let rect = b.rect(&el).await?;
-            b.bridge.highlight(rect, format!("hover {}", el.label()));
-            b.mouse("mouseMoved", rect.x + rect.width / 2.0, rect.y + rect.height / 2.0, "none", 0).await?;
+            check_keys(&input, &["ref", "x", "y"])?;
+            let by_ref = input.get("ref").is_some();
+            let mut verify = Verify::default();
+            let (x, y, rect, target) = if by_ref {
+                if input.get("x").is_some() || input.get("y").is_some() {
+                    return Err("Invalid input: give either `ref` or both `x` and `y`.".into());
+                }
+                let (el, stale, r) = b.resolve(arg_str(&input, "ref")?).await?;
+                verify.lines.extend(stale);
+                let rect = b.rect(&el).await?;
+                let info = b.target_info(&el).await;
+                if let Some(cover) = info.covered {
+                    return Err(format!("Cannot hover over [{r}]: covered by {cover}."));
+                }
+                let x = rect.x + rect.width * info.point.0;
+                let y = rect.y + rect.height * info.point.1;
+                (x, y, rect, format!("over [{r}] {}", el.label()))
+            } else {
+                let (x, y) = visual::point_input(&input)?;
+                let rect = Rect { x: x - 6.0, y: y - 6.0, width: 12.0, height: 12.0 };
+                (x, y, rect, format!("at ({x}, {y})"))
+            };
+            visual::check_viewport(&b.state().await?, x, y)?;
+            if !by_ref {
+                let point = json!({"x": x.floor() as i64, "y": y.floor() as i64});
+                let hit = b.bridge.cdp("DOM.getNodeForLocation", point).await?;
+                if hit["backendNodeId"].as_i64().is_none() {
+                    return Err("No target at that point. Check a fresh screenshot.".into());
+                }
+            }
+            b.bridge.highlight(rect, format!("hover {target}"));
+            b.mouse("mouseMoved", x, y, "none", 0).await?;
             tokio::time::sleep(Duration::from_millis(400)).await;
-            let verify = Verify { lines: stale.into_iter().collect(), ..Default::default() };
-            b.after_action_full(format!("Hovered over [{r}] {}.", el.label()), format!("hovered {}", el.label()), None, verify).await
+            let mut out = b.after_action_full(format!("Hovered {target}."), format!("hovered {target}"), None, verify).await?;
+            if !by_ref {
+                out.images.extend(b.screenshot(70, 1.0).await.ok());
+            }
+            Ok(out)
         })
+    }
+}
+
+impl Browser {
+    /// Read the agent's main frame without calling page-defined globals.
+    /// If navigation invalidates the context, fail rather than running in
+    /// the page's default world or reporting a misleading zero matches.
+    async fn isolated_read(&self, expression: &str) -> Result<Value, String> {
+        let tree = self.bridge.cdp("Page.getFrameTree", json!({})).await?;
+        let frame = tree["frameTree"]["frame"]["id"].as_str().ok_or("No main frame to read.")?;
+        let world = self.bridge.cdp("Page.createIsolatedWorld", json!({"frameId": frame, "worldName": "unibrow"})).await?;
+        let ctx = world["executionContextId"].as_i64().ok_or("Couldn't isolate the page read.")?;
+        let params = json!({"expression": expression, "contextId": ctx, "returnByValue": true, "timeout": 3000});
+        let mut r = self.bridge.cdp("Runtime.evaluate", params).await?;
+        if r.get("exceptionDetails").is_some() || r["result"]["value"].is_null() {
+            return Err("Couldn't read the page text. Check that the page has finished loading.".into());
+        }
+        Ok(r["result"]["value"].take())
+    }
+
+    async fn find_text(&self, text: &str, copy: bool) -> Result<Value, String> {
+        let script = include_str!("tools/find.js");
+        self.isolated_read(&format!("({script})({}, {}, {copy})", json!(text), json!(SENSITIVE_SELECTOR))).await
     }
 }
 
@@ -2160,32 +2220,23 @@ impl Tool for Find {
         Box::pin(async move {
             check_keys(&input, &["text"])?;
             let text = arg_str(&input, "text")?.to_string();
-            let q = serde_json::to_string(&text).unwrap_or_default();
-            let expr = format!(
-                r#"(() => {{
-  const orig = {q}; const t = orig.toLowerCase();
-  const body = document.body ? document.body.innerText : ''; const lower = body.toLowerCase();
-  let i = 0, n = 0; const snips = [];
-  while (t && (i = lower.indexOf(t, i)) !== -1) {{
-    n++; if (snips.length < 8) snips.push(body.slice(Math.max(0, i - 70), i + t.length + 70).replace(/\s+/g, ' ').trim());
-    i += t.length;
-  }}
-  try {{ getSelection().removeAllRanges(); window.find(orig, false, false, true); }} catch (e) {{}}
-  return JSON.stringify({{n, snips}});
-}})()"#
-            );
-            let r = b.bridge.cdp("Runtime.evaluate", json!({"expression": expr, "returnByValue": true})).await?;
-            let v: Value = r["result"]["value"].as_str().and_then(|s| serde_json::from_str(s).ok()).unwrap_or(Value::Null);
-            let n = v["n"].as_u64().unwrap_or(0);
+            let v = b.find_text(&text, false).await?;
+            let n = v["count"].as_u64().ok_or("Missing page search result.")?;
             if n == 0 {
                 return Ok(ToolOutput::text(format!("“{text}” isn't on this page."), format!("“{text}”: no matches")));
             }
+            let position = if let Ok(rect) = serde_json::from_value::<Rect>(v["rect"].clone()) {
+                b.bridge.highlight(rect, "find");
+                "; highlighted the first match"
+            } else {
+                ""
+            };
             let snips: Vec<String> =
-                v["snips"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).map(|x| format!("• …{x}…")).collect();
+                v["snippets"].as_array().into_iter().flatten().filter_map(|x| x.as_str()).map(|x| format!("• …{x}…")).collect();
             let more = if n as usize > snips.len() { format!("\n(and {} more)", n as usize - snips.len()) } else { String::new() };
             let evidence = b.screenshot(55, 0.5).await.into_iter().collect();
             Ok(ToolOutput {
-                content: format!("“{text}” appears {n} time(s); scrolled to the first.\n{}{more}", snips.join("\n")),
+                content: format!("“{text}” appears {n} time(s){position}.\n{}{more}", snips.join("\n")),
                 summary: format!("“{text}”: {n} matches"),
                 evidence,
                 ..Default::default()
@@ -2678,6 +2729,20 @@ mod tests {
     }
 
     use super::*;
+
+    #[tokio::test]
+    async fn hover_rejects_ambiguous_or_incomplete_targets_before_dispatch() {
+        let (bridge, requests) = crate::bridge::channel();
+        let hover = Hover(Arc::new(Browser::new(bridge)));
+        for input in [
+            json!({}), json!({"ref":"e4","x":1,"y":2}), json!({"x":1}), json!({"y":1}),
+            json!({"x":"1","y":2}), json!({"x":1,"y":2,"button":"left"}),
+        ] {
+            let error = hover.call(input).await.unwrap_err();
+            assert!(error.starts_with("Invalid input"), "{error}");
+        }
+        assert!(requests.is_empty());
+    }
 
     #[test]
     fn key_parsing() {

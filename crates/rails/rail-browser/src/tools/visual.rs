@@ -12,7 +12,7 @@
 //! too.
 
 use super::{Browser, COMMIT_WORDS, LINK_COMMIT_WORDS, check_keys, has_word, scope, site};
-use crate::bridge::Rect;
+use crate::bridge::{PageState, Rect};
 use futures::future::BoxFuture;
 use router::{Effect, Tool, ToolContext, ToolResult};
 use serde_json::{Value, json};
@@ -83,20 +83,14 @@ impl Tool for ClickPoint {
         let b = self.0.clone();
         Box::pin(async move {
             check_keys(&input, &["x", "y", "button", "double"])?;
-            let num = |k: &str| input[k].as_f64().filter(|v| v.is_finite()).ok_or_else(|| format!("Invalid input: `{k}` must be a number"));
-            let (x, y) = (num("x")?, num("y")?);
+            let (x, y) = point_input(&input)?;
             let button = input["button"].as_str().unwrap_or("left");
             if !["left", "right", "middle"].contains(&button) {
                 return Err("Invalid input: `button` must be left, right or middle".into());
             }
             let clicks = if input["double"].as_bool().unwrap_or(false) { 2 } else { 1 };
             let st = b.state().await?;
-            if x < 0.0 || y < 0.0 || x >= st.width as f64 || y >= st.height as f64 {
-                return Err(format!(
-                    "({x}, {y}) is outside the visible page ({}x{} CSS px). Scroll to it first, then take a new screenshot.",
-                    st.width, st.height
-                ));
-            }
+            check_viewport(&st, x, y)?;
 
             // What's there, and what would take the click.
             let at = b.thing_at(x, y).await;
@@ -169,6 +163,21 @@ impl Tool for ClickPoint {
     }
 }
 
+pub(super) fn point_input(input: &Value) -> Result<(f64, f64), String> {
+    let num = |k: &str| input[k].as_f64().filter(|v| v.is_finite()).ok_or_else(|| format!("Invalid input: `{k}` must be a number"));
+    Ok((num("x")?, num("y")?))
+}
+
+pub(super) fn check_viewport(st: &PageState, x: f64, y: f64) -> Result<(), String> {
+    if !(x >= 0.0 && y >= 0.0 && x < st.width as f64 && y < st.height as f64) {
+        return Err(format!(
+            "({x}, {y}) is outside the visible page ({}x{} CSS px). Scroll to it first, then take a new screenshot.",
+            st.width, st.height
+        ));
+    }
+    Ok(())
+}
+
 /// The element under a point.
 pub(super) struct ThingAt {
     pub tag: String,
@@ -214,6 +223,17 @@ impl Browser {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn points_must_be_inside_the_visible_page() {
+        let st = PageState { width: 640, height: 480, ..Default::default() };
+        for (x, y) in [(0.0, 0.0), (639.5, 479.5)] {
+            assert!(check_viewport(&st, x, y).is_ok());
+        }
+        for (x, y) in [(-1.0, 4.0), (0.0, -0.1), (640.0, 5.0), (5.0, 480.0), (f64::NAN, 0.0)] {
+            assert!(check_viewport(&st, x, y).is_err());
+        }
+    }
 
     #[test]
     fn checkout_pages_are_spotted() {

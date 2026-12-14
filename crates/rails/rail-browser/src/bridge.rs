@@ -49,7 +49,7 @@ pub enum NavAction {
 }
 
 /// A rectangle in page (CSS pixel) coordinates.
-#[derive(Clone, Copy, Debug, Default)]
+#[derive(Clone, Copy, Debug, Default, serde::Deserialize)]
 pub struct Rect {
     pub x: f64,
     pub y: f64,

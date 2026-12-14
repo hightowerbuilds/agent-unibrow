@@ -61,6 +61,7 @@ struct Node {
     name: String,
     value: String,
     ignored: bool,
+    focusable: bool,
     backend_id: Option<i64>,
     children: Vec<String>,
     props: Vec<(String, String)>,
@@ -159,6 +160,7 @@ fn parse_nodes(nodes: &[Value]) -> (HashMap<String, Node>, Option<String>) {
         let mut level = None;
         let mut url = None;
         let mut editable = None;
+        let mut focusable = false;
         for p in n["properties"].as_array().into_iter().flatten() {
             let name = p["name"].as_str().unwrap_or("");
             let val = &p["value"]["value"];
@@ -166,6 +168,7 @@ fn parse_nodes(nodes: &[Value]) -> (HashMap<String, Node>, Option<String>) {
                 "level" => level = val.as_i64(),
                 "url" => url = val.as_str().map(str::to_string),
                 "editable" => editable = val.as_str().filter(|v| !v.is_empty()).map(str::to_string),
+                "focusable" => focusable = val.as_bool() == Some(true),
                 _ if PROPS.contains(&name) => {
                     let v = text_of(val);
                     if !v.is_empty() && v != "false" {
@@ -184,6 +187,7 @@ fn parse_nodes(nodes: &[Value]) -> (HashMap<String, Node>, Option<String>) {
                 name: clean(&text_of(&n["name"]["value"])),
                 value: clean(&text_of(&n["value"]["value"])),
                 ignored: n["ignored"].as_bool().unwrap_or(false),
+                focusable,
                 backend_id: n["backendDOMNodeId"].as_i64(),
                 children: n["childIds"]
                     .as_array()
@@ -302,7 +306,7 @@ impl Walker<'_> {
         self.cur = prev;
     }
 
-    fn describe(&self, n: &Node, with_ref: bool) -> String {
+    fn describe(&self, n: &Node, name: &str, with_ref: bool) -> String {
         let mut s = String::new();
         if with_ref {
             if let Some(b) = n.backend_id {
@@ -323,9 +327,9 @@ impl Walker<'_> {
         if let Some(l) = n.level.filter(|_| n.role == "heading") {
             s.push_str(&format!("({l})"));
         }
-        if !n.name.is_empty() {
+        if !name.is_empty() {
             s.push(' ');
-            s.push_str(&quote(&n.name));
+            s.push_str(&quote(name));
         } else if drag {
             let mut t = String::new();
             self.inner_text(n, &mut t);
@@ -346,7 +350,7 @@ impl Walker<'_> {
                 s.push_str(" value=[hidden]");
             }
             s.push_str(" sensitive");
-        } else if !n.value.is_empty() && n.value != n.name {
+        } else if !n.value.is_empty() && n.value != name {
             s.push_str(&format!(" value={}", quote(&n.value)));
         }
         for (k, v) in &n.props {
@@ -381,7 +385,10 @@ impl Walker<'_> {
 
         let rich = !n.ignored && editable_root(n);
         let drag = !n.ignored && self.is_draggable(n);
-        if !rich && !drag && (n.ignored || TRANSPARENT.contains(&role) || role.is_empty()) {
+        // Custom menus often have tabindex but no role. Keep their ref and
+        // walk their contents normally so hovering can reveal nested links.
+        let focus_box = !n.ignored && role == "generic" && n.focusable && n.backend_id.is_some() && !rich && !drag;
+        if !rich && !drag && !focus_box && (n.ignored || TRANSPARENT.contains(&role) || role.is_empty()) {
             for c in &n.children {
                 self.walk(c, depth, parent_name);
             }
@@ -406,7 +413,7 @@ impl Walker<'_> {
         }
 
         let picker = PICKERS.iter().any(|(r, _)| *r == role);
-        let interactive = INTERACTIVE.contains(&role) || rich || picker || drag;
+        let interactive = INTERACTIVE.contains(&role) || rich || picker || drag || focus_box;
         let structural = STRUCTURE.contains(&role);
         if interactive || (structural && (!n.name.is_empty() || n.level.is_some() || !n.children.is_empty())) {
             // Skip unnamed wrappers that would only add a line.
@@ -415,29 +422,39 @@ impl Walker<'_> {
                 && n.name.is_empty()
                 && matches!(role, "group" | "list" | "listitem" | "row" | "cell" | "gridcell" | "region" | "figure");
             let mut next_depth = depth;
+            let sensitive = n.backend_id.is_some_and(|b| self.hidden().contains(&b));
+            // Only borrow a direct text label, never text inside nested fields.
+            let mut name = n.name.as_str();
+            if focus_box && name.is_empty() && !sensitive {
+                if let Some(label) = n.children.iter().filter_map(|id| frames[self.cur].map.get(id)).find(|c| {
+                    !c.ignored && matches!(c.role.as_str(), "StaticText" | "text") && !c.name.is_empty()
+                }) {
+                    name = &label.name;
+                }
+            }
             if !unnamed_wrapper {
                 let with_ref = interactive || VISUAL.contains(&role);
-                self.lines.push(format!("{}{}", "  ".repeat(depth), self.describe(n, with_ref)));
+                self.lines.push(format!("{}{}", "  ".repeat(depth), self.describe(n, name, with_ref)));
                 if interactive {
                     self.interactive += 1;
                 }
                 next_depth = depth + 1;
             }
-            let name = if n.name.is_empty() { parent_name.to_string() } else { n.name.clone() };
-            if n.backend_id.is_some_and(|b| self.hidden().contains(&b)) {
+            let name = if name.is_empty() { parent_name } else { name };
+            if sensitive {
                 return; // never show what's inside a sensitive field
             }
             if picker {
                 return;
             }
             // Links and buttons say everything in their name.
-            if interactive && !matches!(role, "listbox" | "combobox" | "menu" | "tablist" | "radiogroup") {
+            if interactive && !focus_box && !matches!(role, "listbox" | "combobox" | "menu" | "tablist" | "radiogroup") {
                 for c in &n.children {
-                    self.walk_inside_control(c, next_depth, &name);
+                    self.walk_inside_control(c, next_depth, name);
                 }
             } else {
                 for c in &n.children {
-                    self.walk(c, next_depth, &name);
+                    self.walk(c, next_depth, name);
                 }
             }
             return;
@@ -723,6 +740,36 @@ mod tests {
         let text = from_ax_tree_hiding(&nodes, &hidden).lines.join("\n");
         assert!(text.contains("[e88] textbox \"Card number\" value=[hidden] sensitive"), "{text}");
         assert!(!text.contains("4111"), "{text}");
+    }
+
+    #[test]
+    fn focusable_generic_menu_keeps_its_label_and_revealed_link() {
+        let mut nodes = vec![
+            node("1", None, "RootWebArea", "", 1, &["2"]),
+            node("2", Some("1"), "generic", "", 12, &["3", "4"]),
+            node("3", Some("2"), "StaticText", "Menu ▾", 13, &[]),
+            node("4", Some("2"), "generic", "", 14, &["5"]),
+            node("5", Some("4"), "link", "Secret clearance sale", 15, &[]),
+        ];
+        nodes[1]["properties"] = json!([{"name":"focusable","value":{"type":"boolean","value":true}}]);
+        let model = from_ax_tree(&nodes);
+        assert_eq!(model.interactive, 2);
+        assert_eq!(model.lines, [r#"[e12] generic "Menu ▾""#, r#"  [e15] link "Secret clearance sale""#]);
+
+        nodes[1]["properties"][0]["value"]["value"] = json!(false);
+        assert_eq!(from_ax_tree(&nodes).lines[0], r#"text "Menu ▾""#);
+    }
+
+    #[test]
+    fn focusable_wrapper_does_not_take_a_sensitive_childs_text() {
+        let mut nodes = sample();
+        nodes[0]["role"]["value"] = json!("generic");
+        nodes[0]["name"]["value"] = json!("");
+        nodes[0]["childIds"] = json!(["6"]);
+        nodes[0]["properties"] = json!([{"name":"focusable","value":{"value":true}}]);
+        let model = from_ax_tree_hiding(&nodes, &[88].into_iter().collect());
+        assert_eq!(model.lines[0], "[e1] generic");
+        assert!(!model.lines.join("\n").contains("ada@example.com"));
     }
 
     #[test]

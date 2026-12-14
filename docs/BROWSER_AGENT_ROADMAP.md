@@ -129,7 +129,12 @@ The minimum for the agent to work in the browser at all.
 
 ### 2.2 Pointer actions — ✅ **COMPLETED** (hover, right/middle/double click; `browser_drag` with HTML5 drag interception; drops onto delete/trash/send ask first. Hand drags by the user of HTML5 items in the embedded view still unsupported)
 - Double-click, right-click, middle-click.
-- Hover (menus that open on hover, tooltips).
+- Hover (menus and tooltips). Focusable generic boxes keep their refs in
+  the page outline. Use `browser_hover` with a ref or, for visual targets,
+  `x` and `y` in viewport CSS pixels from a fresh screenshot. Both paths
+  send a pointer move with no button down. Point hovers return a screenshot.
+  The `widgets` and `hover-without-ref` cases check that the menu opens
+  without a press or click and the selected option stays unchanged.
 - Drag and drop: between elements, sliders, sortable lists, file drops
   (CEF `DragHandler` plus `drag_target_*`).
 - Click-and-hold.
@@ -189,7 +194,13 @@ The minimum for the agent to work in the browser at all.
 - Detect error pages, 404s, offline, and redirects to login.
 
 ### 3.4 Find in page — ✅ **COMPLETED** (Ctrl+F bar with match count; `browser_find`)
-- Ctrl+F for people; `browser_find` for the agent (CEF `find` / `FindHandler`).
+- Ctrl+F for people uses CEF `find` / `FindHandler`. The agent's
+  `browser_find` and `browser_clipboard` copy-by-text read main-frame
+  text in an isolated script world. A Range locates the first match for
+  the shell's highlight without replacing the user's selection.
+- R1 regression pair: `find-read-only` checks that search and copy leave
+  the store finder idle and its selection intact. `permission-ask` checks
+  that clicking the button still asks the user for location access.
 
 ---
 
