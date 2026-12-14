@@ -31,10 +31,10 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial (started; what is le
 | 5. Accounts and handoff | ✅ all | | |
 | 6. Safety and policy | ✅ all | | |
 | 7. Reliability | ✅ all | | |
-| 8. Focus sites | 8.1, 8.2, 8.3, 8.4 (decisions), 8.5, 8.6 | | 8.4 SubQ chat |
+| 8. Focus sites | 8.1, 8.2, 8.3, 8.4 (decisions), 8.5, 8.6 | | 8.4 live Savant chat verification |
 | 9. Extracting | ✅ 9.1, 9.2, 9.3, 9.4 | | |
-| 10. Polish | zoom, reader, context menu, favicons, audio, video codecs, fullscreen, region shots, shortcuts | | translate; spellcheck, PiP and DevTools blocked by CEF |
-| 11. Under the hood | throttling, crash recovery, memory caps | | GPU frame path, separate profiles |
+| 10. Polish | zoom, reader, context menu, favicons, audio, video codecs, fullscreen, region shots, shortcuts | | spellcheck, PiP and DevTools blocked by CEF |
+| 11. Under the hood | throttling, crash recovery, memory caps, experiment profile | | GPU frame path |
 | 12. Jev sites | 12.1, 12.2, 12.3, 12.6 | | 12.4, 12.5 |
 
 ## How the agent will see and drive pages
@@ -382,7 +382,11 @@ The minimum for the agent to work in the browser at all.
 - Checkpoints, so a task can resume after an app restart.
 - Running tasks in background tabs while the user keeps browsing.
 
-### 7.5 Evals — ✅ **COMPLETED** (`crates/evals/run_evals.py`, 53 cases over local test pages; nightly systemd timer files in `crates/evals/nightly/`, not installed)
+### 7.5 Evals — ✅ **COMPLETED**
+- The user timer in `crates/evals/nightly/` schedules the suite at 03:30
+  local time with up to 15 minutes of jitter. The nightly runner records
+  the date, passed count, total and case selection in
+  `crates/evals/results/nightly-pass-rates.tsv`.
 - Local test pages for each capability (forms, dropdowns, iframes, drag,
   dialogs, uploads, infinite scroll).
 - Recorded tasks on focus sites, replayed nightly; pass rates tracked in
@@ -428,10 +432,12 @@ set path instead of starting from scratch each time.
   through the `Decider` trait, with the answer and confidence in the step
   log. Jev (TypeSafe's decision model, `rail_browser::jev`) answers them when
   a key is saved (keyring: service `agent-unibrow-models`, account `jev`, or
-  `JEV_API_KEY`); `WordMatch` stands in without one or if Jev can't be
-  reached. Test instances use Jev only with `UNIBROW_ALLOW_JEV=1`.
+  `JEV_API_KEY`). `WordMatch` handles uncertain picks and unavailable
+  models. A high-confidence “none of these” stops the replay. Test
+  instances use Jev only with `UNIBROW_ALLOW_JEV=1`. A failed attempt
+  to relearn a site preserves its last working skills.
 
-### 8.4 Long context (SubQ) — ✅ **COMPLETED** (decisions); chat todo
+### 8.4 Long context (SubQ) — decisions and read-only chat implemented; live Savant chat verification pending
 - SubQ Snap (`subq-snap-preview`, keyring account `subq`) takes the same
   typed questions as Jev over up to 384K tokens, for $0.05 per million
   input tokens. Every decision goes to Jev when it fits (it's quicker) and
@@ -439,9 +445,12 @@ set path instead of starting from scratch each time.
   tokens fine, 55K refused; SubQ read 275K in 4 s. A Jev "too long" error
   is retried on SubQ. Either key alone works.
 - Used by 12.4 (product questions answered from the whole page).
-- Todo: SubQ's long-context chat model (`subq-preview`, early access) for
-  whole history and site maps in one context. The saved key isn't allowed
-  to use it yet (`403 model_not_allowed`).
+- Ask SubQ streams a read-only Savant answer into the current chat using
+  that chat's transcript, the open focus-site page, the site map and recent
+  visits. Local evals cover context across a restart, unrelated-chat
+  isolation, missing evidence, Stop, a broken stream and denied access.
+  A live answer-quality check needs an organization enabled for
+  `subq-savant-1.4`.
 
 ### 8.5 Falling off the map — ✅ **COMPLETED**
 - Before each step: is this the kind of page the recording was on? After
@@ -505,12 +514,16 @@ set path instead of starting from scratch each time.
 - Workspace folder and sidebar tab (`~/Desktop/unibrow-workspace` with Screenshots, Downloads, Pages, Chats and Files; the Workspace tab lists it with thumbnails, open, rename, delete to the Trash, show in folder; Alt+6; eval `workspace-tab`) — ✅ **COMPLETED**
 - Agent saves screenshots to the workspace (`browser_save_screenshot`: the visible page, one element or a region, as PNG in Screenshots; sensitive fields masked; evals `agent-saves-screenshot`, `agent-saves-element-shot`, `agent-saved-shot-masked`) — ✅ **COMPLETED**
 - Sidebar pop out (⤢ / Ctrl+Shift+B: the sidebar becomes a "Sidebar" tab, first in the tab strip, shown full size in a centered column; web tabs keep running live off screen; the tab's × docks it again; pages come forward when one needs the user or a sidebar link opens a page; eval `sidebar-pop-out`) — ✅ **COMPLETED**
-- Translate page — skipped: Chromium's translate sends page text to Google. Option: the agent translates the extracted article into chat or reader view — todo
+- Translate an article with `/translate <language>`. The selected agent uses article extraction and returns the translation in chat.
 - Spellcheck in fields — blocked: CEF 154 off-screen browsers never report misspellings (dictionary downloads, prefs set); menu wiring ready if it ever does
 - Right-click context menus rendered in-app (links, images, editing, navigation, save as PDF, view source) — ✅ **COMPLETED**
 - Keyboard shortcuts: Ctrl+L, Ctrl+T, Ctrl+W, Ctrl+Tab, Ctrl+F, Esc — ✅ **COMPLETED**
 - Favicons and page titles in tabs, History and Bookmarks — ✅ **COMPLETED**
-- Audio: ♪ indicator and mute per tab — ✅ **COMPLETED** (play/pause controls todo; indicator can linger on Web Audio pages)
+- Tabs with an HTML audio or video player have Play and Pause controls.
+  The speaker indicator tracks HTML media and clears when the last running
+  Web Audio context suspends or closes. For a Web Audio graph that stays
+  running, CEF reports sound onset. After six seconds the tab keeps a
+  neutral Mute control until it can confirm playback again.
 - Video: H.264/AAC/HLS through Arch's codec-enabled CEF build (X, Reddit, Vimeo, news players); Widevine; fullscreen fills the window, Escape leaves — ✅ **COMPLETED**. Picture-in-picture can't work with off-screen rendering
 - Picture of a region (`browser_screenshot` with `ref` or `clip`; Save screenshot in the context menu) — ✅ **COMPLETED**
 - Developer tools for debugging pages — blocked: CEF 154 only opens DevTools as a separate native window (no off-screen mode); a remote-debugging port would let any local program drive the browser, so not done
@@ -523,7 +536,7 @@ set path instead of starting from scratch each time.
   gains an external-texture API — todo
 - **Throttle hidden pages**: hidden tabs and background pages at 1 fps — ✅ **COMPLETED**
 - **Renderer crash recovery**: "This page crashed" overlay with Reload, hung-page Wait/Stop, the agent is told — ✅ **COMPLETED**
-- **Separate profiles**: an isolated profile for agent experiments — todo
+- **Separate profiles**: launch with `--experiment` for persistent, isolated browsing, chat, file and policy data.
 - **Memory caps**: background tabs idle 30 min are discarded and reload when shown — ✅ **COMPLETED**
 
 ---

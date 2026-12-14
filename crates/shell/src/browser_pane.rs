@@ -50,23 +50,32 @@ const USER_MENU_WINDOW: Duration = Duration::from_millis(1500);
 const MENU_WIDTH: f32 = 230.0;
 const MENU_ITEM_HEIGHT: f32 = 26.0;
 const MENU_SEPARATOR_HEIGHT: f32 = 9.0;
-/// Whether media on the page (and same-origin frames) is playing out loud:
-/// `playing`, `paused` (there's media, all quiet) or `none` (no media
-/// elements: Web Audio, or a cross-origin frame we can't see into).
-const AUDIO_JS: &str = r#"(() => {
-  let any = false, playing = false;
-  const scan = (d, depth) => {
-    for (const m of d.querySelectorAll('audio, video')) {
-      any = true;
-      if (!m.paused && !m.ended && !m.muted && m.volume > 0 && m.readyState > 2) playing = true;
+/// Read or change HTML media playback on this tab and its same-origin frames.
+const MEDIA_JS: &str = r#"(async action => {
+  const media = [];
+  function scan(doc, depth) {
+    media.push(...doc.querySelectorAll('audio, video'));
+    if (depth < 3) for (const frame of doc.querySelectorAll('iframe')) {
+      try { if (frame.contentDocument) scan(frame.contentDocument, depth + 1); } catch {}
     }
-    if (depth < 3) for (const f of d.querySelectorAll('iframe')) {
-      try { if (f.contentDocument) scan(f.contentDocument, depth + 1); } catch (e) {}
-    }
-  };
+  }
   scan(document, 0);
-  return playing ? 'playing' : (any ? 'paused' : 'none');
-})()"#;
+  const playing = media.filter(m => !m.paused && !m.ended);
+  if (action === 'toggle') {
+    const key = Symbol.for('agent-unibrow.paused-players');
+    if (playing.length) {
+      window[key] = new WeakSet(playing);
+      playing.forEach(m => m.pause());
+    } else {
+      const resume = media.filter(m => window[key]?.has(m));
+      const first = media.find(m => m.controls) || media[0];
+      if (resume.length) await Promise.all(resume.map(m => m.play()));
+      else if (first) await first.play();
+    }
+  }
+  return { available: media.length > 0, playing: playing.length > 0,
+    audible: playing.some(m => !m.muted && m.volume > 0 && m.readyState > 2) };
+})"#;
 
 /// Logs pane events (zoom, favicons, sound, menus) for test instances.
 fn debug(msg: impl FnOnce() -> String) {
@@ -236,6 +245,8 @@ struct Tab {
 /// A tab's sound indicator.
 #[derive(Default)]
 struct Audio {
+    available: bool,
+    playing: bool,
     audible: bool,
     muted: bool,
     checking: bool,
@@ -297,6 +308,7 @@ enum MenuCmd {
     SelectAll,
     SavePdf,
     SaveScreenshot,
+    PinToHome,
     ViewSource,
     /// Replace the misspelled word with suggestion n.
     Replace(u8),
@@ -351,6 +363,9 @@ fn menu_entries(info: &ContextMenuInfo, chrome: &Chrome) -> Vec<Option<(SharedSt
     out.push(Some(("Save page as PDF", true, MenuCmd::SavePdf)));
     out.push(Some(("Save screenshot", true, MenuCmd::SaveScreenshot)));
     let is_web = chrome.url.starts_with("http://") || chrome.url.starts_with("https://");
+    if is_web {
+        out.push(Some(("Pin page to home", true, MenuCmd::PinToHome)));
+    }
     out.push(Some(("View page source", is_web, MenuCmd::ViewSource)));
     out.0
 }
@@ -988,6 +1003,7 @@ impl BrowserPane {
             }
             if chrome != t.chrome {
                 if chrome.url != t.chrome.url {
+                    t.audio = Audio::default();
                     t.recorded = true;
                     let redirect = !t.loaded;
                     t.loaded = false;
@@ -1081,6 +1097,7 @@ impl BrowserPane {
         let now = Instant::now();
         let mut audio_checks = Vec::new();
         let mut icons_saved = false;
+        let active_id = self.tabs.get(self.active).map(|t| t.id);
         for t in self.tabs.iter_mut() {
             // Zoom: the level the user chose for this site this session.
             // Re-applied when Chromium resets it (a navigation to another site).
@@ -1136,19 +1153,23 @@ impl BrowserPane {
                 t.audio.checking = false;
             }
             let due = t.audio.last_check.is_none_or(|at| now.duration_since(at) >= AUDIO_CHECK);
-            if t.audio.audible && !t.audio.checking && due && t.chrome.dialog.is_none() {
+            let visible_web = Some(t.id) == active_id
+                && (t.chrome.url.starts_with("https://") || t.chrome.url.starts_with("http://"));
+            if due && (t.audio.audible || t.audio.available || visible_web)
+                && !t.view.is_discarded() && !t.audio.checking && t.chrome.dialog.is_none() {
                 t.audio.checking = true;
                 t.audio.last_check = Some(now);
-                audio_checks.push((t.id, t.view.evaluate(AUDIO_JS)));
+                let args = serde_json::json!({"expression": format!("({MEDIA_JS})('read')"), "awaitPromise": true, "returnByValue": true});
+                audio_checks.push((t.id, t.chrome.url.clone(), t.view.cdp_call("Runtime.evaluate", args)));
             }
         }
         if icons_saved {
             cx.emit(BrowsingChanged);
         }
-        for (id, rx) in audio_checks {
+        for (id, url, rx) in audio_checks {
             cx.spawn(async move |this, cx| {
-                let verdict = rx.await.ok().and_then(Result::ok).and_then(|v| v["result"]["value"].as_str().map(str::to_string));
-                let _ = this.update(cx, |pane, cx| pane.audio_checked(id, verdict, cx));
+                let verdict = rx.await.ok().and_then(Result::ok).and_then(|v| v["result"].get("value").cloned());
+                let _ = this.update(cx, |pane, cx| pane.audio_checked(id, &url, verdict, cx));
             })
             .detach();
         }
@@ -1190,24 +1211,43 @@ impl BrowserPane {
         changed
     }
 
-    fn audio_checked(&mut self, id: u32, verdict: Option<String>, cx: &mut Context<Self>) {
-        let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) else { return };
+    fn audio_checked(&mut self, id: u32, url: &str, verdict: Option<serde_json::Value>, cx: &mut Context<Self>) {
+        let Some(t) = self.tabs.iter_mut().find(|t| t.id == id && t.chrome.url == url) else { return };
         t.audio.checking = false;
-        let audible = match verdict.as_deref() {
-            Some("playing") => true,
-            Some("paused") => {
-                t.view.clear_audible_hint();
-                false
-            }
-            // No media elements it can see: trust Chromium's hint, which
-            // is cleared when the tab goes to another site.
-            _ => t.view.audible_hint(),
-        };
-        if audible != t.audio.audible {
-            debug(|| format!("tab {id} sound {verdict:?} -> audible {audible}"));
+        let Some(v) = verdict else { return };
+        let available = v["available"] == true;
+        let playing = v["playing"] == true;
+        let hint = t.view.audible_hint();
+        let web_audio = t.view.has_running_audio_context();
+        let audible = v["audible"] == true || (hint && (web_audio || !available));
+        if available && !audible {
+            t.view.clear_audible_hint();
+        }
+        if (available, playing, audible) != (t.audio.available, t.audio.playing, t.audio.audible) {
+            t.audio.available = available;
+            t.audio.playing = playing;
             t.audio.audible = audible;
+            debug(|| format!("tab {id} media available={available} playing={playing} audible={audible}"));
             cx.notify();
         }
+    }
+
+    fn toggle_playback(&mut self, id: u32, cx: &mut Context<Self>) {
+        let Some(t) = self.tabs.iter_mut().find(|t| t.id == id) else { return };
+        let args = serde_json::json!({"expression": format!("({MEDIA_JS})('toggle')"), "awaitPromise": true, "userGesture": true});
+        let rx = t.view.cdp_call("Runtime.evaluate", args);
+        cx.spawn(async move |this, cx| {
+            let success = rx.await.ok().and_then(Result::ok).is_some_and(|v| v.get("exceptionDetails").is_none());
+            let _ = this.update(cx, |pane, cx| {
+                if let Some(t) = pane.tabs.iter_mut().find(|t| t.id == id) {
+                    t.audio.last_check = None;
+                }
+                if !success {
+                    pane.notice = Some(("The page could not change playback.".into(), Instant::now()));
+                }
+                cx.notify();
+            });
+        }).detach();
     }
 
     /// The active tab's page.
@@ -1718,6 +1758,16 @@ impl BrowserPane {
             MenuCmd::Back => view.go_back(),
             MenuCmd::Forward => view.go_forward(),
             MenuCmd::Reload => view.reload(),
+            MenuCmd::PinToHome => {
+                let msg = if self.store.pin(&chrome.url, &chrome.title) {
+                    self.refresh_home();
+                    cx.emit(BrowsingChanged);
+                    "Pinned to home".to_string()
+                } else {
+                    format!("Already pinned or the {} home pins are full", browsing::home_pins::MAX_PINS)
+                };
+                self.notice = Some((msg, Instant::now()));
+            }
             MenuCmd::CopyLink => cx.write_to_clipboard(ClipboardItem::new_string(info.link_url)),
             MenuCmd::CopyImage => cx.write_to_clipboard(ClipboardItem::new_string(info.image_url)),
             MenuCmd::Cut | MenuCmd::Copy => {
@@ -1898,15 +1948,14 @@ impl BrowserPane {
                         .child(if t.chrome.loading { "◌" } else { "○" })
                         .into_any_element(),
                 };
-                let sound = (t.audio.audible || t.audio.muted).then(|| {
+                let sound = (t.audio.audible || t.audio.muted || t.view.has_running_audio_context()).then(|| {
                     let muted = t.audio.muted;
                     div()
                         .id(("tab-sound", t.id as usize))
                         .flex_none()
                         .px_1()
                         .rounded_sm()
-                        .text_color(rgb(if muted { theme::MUTED } else { theme::ACCENT }))
-                        .when(muted, |d| d.line_through())
+                        .text_color(rgb(if t.audio.audible && !muted { theme::ACCENT } else { theme::MUTED }))
                         .cursor_pointer()
                         .hover(|s| s.bg(rgb(theme::RULE)))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
@@ -1914,7 +1963,7 @@ impl BrowserPane {
                             cx.stop_propagation();
                             this.toggle_mute(id, cx);
                         }))
-                        .child("♪")
+                        .child(if muted { "Unmute" } else if t.audio.audible { "♪" } else { "Mute" })
                 });
                 div()
                     .id(("tab", t.id as usize))
@@ -1965,6 +2014,11 @@ impl BrowserPane {
                                 .child("agent"),
                         )
                     })
+                    .when(t.audio.available, |row| row.child(div().id(("tab-playback", id as usize))
+                        .px_1().cursor_pointer().hover(|s| s.bg(rgb(theme::RULE)))
+                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                        .on_click(cx.listener(move |pane, _, _, cx| { cx.stop_propagation(); pane.toggle_playback(id, cx); }))
+                        .child(if t.audio.playing { "Pause" } else { "Play" })))
                     .children(sound)
                     .child(
                         div()
@@ -2035,6 +2089,29 @@ impl BrowserPane {
         if self.agent_busy && self.agent_driving && self.handoff.is_none() && self.agent_index() == Some(i) {
             cx.emit(AgentControl::TookOver);
         }
+    }
+
+    /// Snapshot static, rendered text from the selected tab. Read the URL and
+    /// text together so a navigation cannot misattribute a different document.
+    pub(super) fn subq_snapshot(&self) -> Option<futures::channel::oneshot::Receiver<Result<serde_json::Value, String>>> {
+        Some(self.view()?.evaluate(r#"(() => {
+            const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
+            const parts = [];
+            const range = document.createRange();
+            let size = 0;
+            while (walker.nextNode()) {
+                const node = walker.currentNode, el = node.parentElement;
+                const text = node.textContent.trim();
+                if (!text || !el || el.isContentEditable ||
+                    el.closest('input, textarea, select, script, style, [hidden], [aria-hidden="true"]')) continue;
+                range.selectNodeContents(node);
+                if (!range.getClientRects().length || getComputedStyle(el).visibility !== 'visible') continue;
+                size += text.length + 1;
+                if (size > 4000000) return {url: location.href, tooLarge: true};
+                parts.push(text);
+            }
+            return {url: location.href, title: document.title, text: parts.join('\n')};
+        })()"#))
     }
 
     /// The page's current URL and title.
@@ -3155,7 +3232,8 @@ impl BrowserPane {
     /// Back/Forward history list), `histpick:<n>` (its nth entry, nearest
     /// first), `shot:<name>`, `agentshot:<name>` (a frame of the agent's tab
     /// while it's in the background), and split view's `ctrltab:<n>`,
-    /// `splitbutton` and `areaclick:X:Y`.
+    /// `splitbutton`, `areaclick:X:Y` and `alongsideclick:X:Y` (wait for
+    /// the agent to work in the other pane before clicking).
     fn run_test_step(&mut self, step: &str, cx: &mut Context<Self>) {
         let (name, arg) = step.split_once(':').unwrap_or((step, ""));
         let xy = || {
@@ -3233,6 +3311,9 @@ impl BrowserPane {
                     Some((_, _, cmd)) => self.run_menu(cmd, cx),
                     None => eprintln!("pane test: no enabled menu item {arg:?} (menu open: {})", self.menu.is_some()),
                 }
+            }
+            "playpause" => {
+                if let Some(t) = self.tabs.get(self.active) { self.toggle_playback(t.id, cx); }
             }
             "reader" => self.toggle_reader(cx),
             "screenshot" => self.take_screenshot(cx),
@@ -3354,7 +3435,14 @@ impl BrowserPane {
                 }
             }
             "splitbutton" => self.toggle_split(cx),
-            "areaclick" => {
+            "areaclick" | "alongsideclick" => {
+                let agent_in_other_pane = self.agent_index().is_some_and(|i| {
+                    i != self.active && self.split_shown().contains(&self.tabs[i].id)
+                });
+                if name == "alongsideclick" && !(self.agent_busy && self.agent_driving && agent_in_other_pane) {
+                    self.test_steps.push_front(step.to_string());
+                    return;
+                }
                 let origin = self.geometry.get().bounds.map(|b| b.origin).unwrap_or_default();
                 let Some((x, y)) = xy() else { return };
                 match self.hit(point(origin.x + px(x), origin.y + px(y))) {
@@ -3751,7 +3839,7 @@ mod tests {
         let got = labels(&ContextMenuInfo::default(), &chrome);
         assert_eq!(
             got,
-            ["Back", "(Forward)", "Reload", "-", "Select all", "Save page as PDF", "Save screenshot", "View page source"]
+            ["Back", "(Forward)", "Reload", "-", "Select all", "Save page as PDF", "Save screenshot", "Pin page to home", "View page source"]
         );
     }
 

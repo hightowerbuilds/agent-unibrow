@@ -111,10 +111,6 @@ const INNER_FIELD_FN: &str = r#"function(){
 }"#;
 
 /// What a field shows now (sensitive fields aren't filled, so never read).
-/// A line break in the focused rich editor without a key press: chat boxes
-/// send on an Enter key, and some even on Shift+Enter.
-const LINE_BREAK_FN: &str = r#"function(){ return document.execCommand('insertLineBreak'); }"#;
-
 const READ_BACK_FN: &str = r#"function(){
   if (this.isContentEditable) return (this.innerText || '').replace(/\s+/g, ' ').trim();
   if (this.tagName === 'SELECT') return (this.selectedOptions[0] || {}).text || '';
@@ -187,17 +183,12 @@ impl Browser {
                 self.key(&parse_keys("Backspace")?.0, 0).await?;
             }
         } else if rich {
-            // Line by line, with a line break between lines added without
-            // a key press (Shift+Enter only if the editor won't take one):
-            // a chat box that sends on Enter never sees one. If a break
-            // still empties the box (it sent), typing stops there.
-            let (enter, _) = parse_keys("Shift+Enter")?;
+            // Never press Enter between lines. If the editor empties after
+            // a break, stop before typing the rest into a fresh message.
             for (i, line) in text.split('\n').enumerate() {
                 if i > 0 {
                     let before = self.call_on(el, READ_BACK_FN).await.ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
-                    if self.call_on(el, LINE_BREAK_FN).await.ok().and_then(|v| v.as_bool()) != Some(true) {
-                        self.key(&enter, super::MOD_SHIFT).await?;
-                    }
+                    self.line_break(rich).await?;
                     let after = self.call_on(el, READ_BACK_FN).await.ok().and_then(|v| v.as_str().map(str::to_string)).unwrap_or_default();
                     if !before.trim().is_empty() && after.trim().is_empty() {
                         return Err(format!(

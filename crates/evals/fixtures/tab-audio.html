@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><title>Tab audio test</title>
+<button id="tone">Start a tone</button> <button id="stop">Stop the tone</button>
+<button id="quiet">Close the audio context</button>
+<script>
+let context, tone;
+document.querySelector('#tone').onclick = async () => {
+  context = new AudioContext();
+  tone = context.createOscillator();
+  const gain = context.createGain();
+  gain.gain.value = 0.012;
+  tone.connect(gain).connect(context.destination);
+  tone.start();
+  await context.resume();
+  document.title = 'Tone running';
+};
+document.querySelector('#stop').onclick = () => {
+  tone.stop();
+  document.title = 'Silent ' + context.state;
+};
+document.querySelector('#quiet').onclick = async () => {
+  await context.close();
+  document.title = 'Tone closed';
+};
+if (location.search === '?player' || location.search === '?multiple') {
+  const player = document.createElement('audio');
+  player.src = '/media/silent.mp3';
+  player.controls = player.loop = true;
+  player.onplaying = () => { document.title = 'Player running'; };
+  player.onpause = () => { document.title = 'Player paused'; };
+  document.body.append(player);
+  if (location.search === '?multiple') {
+    const other = player.cloneNode();
+    const start = document.createElement('button');
+    start.id = 'second';
+    start.textContent = 'Play second track';
+    start.onclick = () => other.play();
+    document.body.append(other, start);
+  }
+}
+</script></html>

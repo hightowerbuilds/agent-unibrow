@@ -41,7 +41,7 @@ set +e
 {
     echo "== $(date -Is) on $(git rev-parse --abbrev-ref HEAD) @ $(git rev-parse --short HEAD)"
     # shellcheck disable=SC2086  # case names are words
-    cargo build -p shell && python3 crates/evals/run_evals.py ${EVAL_CASES:-}
+    cargo build -p shell && python3 crates/evals/run_evals.py --nightly ${EVAL_CASES:-}
 } >"$log" 2>&1
 status=$?
 set -e

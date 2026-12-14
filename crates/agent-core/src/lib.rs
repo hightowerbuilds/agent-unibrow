@@ -21,6 +21,7 @@ mod mcp;
 pub mod models;
 mod prompt;
 mod sse;
+pub mod subq;
 
 pub use client::ModelConfig;
 pub use host::Steering;

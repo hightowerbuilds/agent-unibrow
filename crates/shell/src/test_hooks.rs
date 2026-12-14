@@ -7,6 +7,9 @@
 
 /// The hook's value in a test instance; `None` otherwise.
 pub(crate) fn var(name: &str) -> Option<String> {
+    if crate::experiment() {
+        return None;
+    }
     std::env::var_os("UNIBROW_DATA_DIR")?;
     std::env::var(name).ok()
 }

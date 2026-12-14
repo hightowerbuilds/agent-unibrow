@@ -59,10 +59,12 @@ default), which uses your subscription or API quota.
 """
 
 import base64
+from datetime import datetime
 import functools
 import http.server
 import json
 import os
+import re
 import shutil
 import signal
 import socketserver
@@ -253,7 +255,64 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
+    def subq_chat(self):
+        """A local Savant stand-in. Answers depend on the sources the shell sent."""
+        if self.headers.get("Authorization") != "Bearer fixture":
+            return self.send_json({"error": {"code": "invalid_api_key"}}, 401)
+        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        messages = body["messages"]
+        question = messages[-1]["content"]
+        if question == "Check my access.":
+            return self.send_json({"error": {"code": "model_not_allowed"}}, 403)
+        prefix = "Source material (JSON):\n"
+        sources = json.loads(messages[1]["content"].removeprefix(prefix))
+        page = sources["current_page"]
+        if (body["model"] != "subq-savant-1.4" or not body["stream"] or body.get("tools")
+                or [m["role"] for m in messages] != ["system", "user", "user"]
+                or "OTHER-CHAT-CANARY" in str(body) or sources["site"] != "localhost"):
+            return self.send_json({"error": {"code": "wrong_context"}}, 400)
+        if question == "Does this fit my earlier requirements?":
+            prior = next((m for m in sources["chat"] if m["kind"] == "user" and "38.1 mm and glue" in m["text"]), None)
+            visits = [v["url"] for v in sources["recent_visits"]]
+            patterns = [p["pattern"] for p in sources["site_map"]["pages"]]
+            if (not prior or not any(m["kind"] == "assistant" and m["text"].startswith("Requirement recorded.")
+                                        and len(m["text"]) > 12000 for m in sources["chat"])
+                    or not any(u.endswith("/p-bone.html") for u in visits)
+                    or not any("p-bone" in p for p in patterns)
+                    or not all(t in page["text"] for t in ("38.1 mm", "small tube of nut glue", "Review 500"))):
+                return self.send_json({"error": {"code": "missing_context"}}, 400)
+            answer = f"Yes. {prior['label']} asks for 38.1 mm and glue. Source: {page['url']}"
+        elif question == "What is the warranty period?":
+            answer = "Evidence missing: the page gives no warranty period." if "warranty" not in page["text"].lower() else "Warranty found."
+        elif question in ("Wait for my stop.", "Drop the stream."):
+            answer = "Partial answer."
+        else:
+            # Put the earlier requirement beyond the ordinary backend-switch recap.
+            answer = "Requirement recorded.\n" + "Additional fitting notes. " * 550
+        self.send_response(200)
+        self.send_header("Content-Type", "text/event-stream")
+        self.end_headers()
+        def event(choice):
+            data = json.dumps({"choices": [choice]})
+            self.wfile.write(f"data: {data}\n\n".encode())
+            self.wfile.flush()
+        try:
+            event({"delta": {"reasoning": "MOCK-PRIVATE-REASONING"}})
+            for part in (answer[:5], answer[5:]):
+                event({"delta": {"content": part}})
+            if question == "Drop the stream.":
+                return  # An upstream failure after visible text, before [DONE].
+            if question == "Wait for my stop.":
+                time.sleep(8)
+                event({"delta": {"content": "Late text."}})
+            event({"delta": {}, "finish_reason": "stop"})
+            self.wfile.write(b"data: [DONE]\n\n")
+        except (BrokenPipeError, ConnectionResetError):
+            pass  # Stop drops the HTTP stream.
+
     def do_POST(self):
+        if self.path == "/v1/chat/completions":
+            return self.subq_chat()
         # The UCP mock's MCP endpoint.
         if self.path.split("?")[0] == "/api/ucp/mcp":
             n = int(self.headers.get("Content-Length") or 0)
@@ -362,17 +421,18 @@ def hide_eval_windows():
 
 
 def read_trace(data_dir: Path, since: float = 0):
-    """The newest trace file (only ones written after `since`)."""
-    traces = sorted(p for p in (data_dir / "traces").glob("*.jsonl") if p.stat().st_ctime >= since - 1)
-    if not traces:
-        return []
+    """Entries written by this launch, including any chats it switched to."""
     out = []
-    for line in traces[-1].read_text(errors="replace").splitlines():
-        try:
-            out.append(json.loads(line))
-        except json.JSONDecodeError:
-            pass
-    return out
+    for path in (data_dir / "traces").glob("*.jsonl"):
+        for line in path.read_text(errors="replace").splitlines():
+            try:
+                entry = json.loads(line)
+                at = datetime.fromisoformat(entry["at"]).timestamp()
+                if at >= since:
+                    out.append((at, entry))
+            except (ValueError, KeyError):
+                pass
+    return [entry for _, entry in sorted(out, key=lambda item: item[0])]
 
 
 def wait_turn(data: Path, proc, since: float):
@@ -434,6 +494,8 @@ def run_case(case, port, workdir: Path, site: Path, tls_port=None):
             f = data / "files" / name
             f.parent.mkdir(parents=True, exist_ok=True)
             f.write_text(text)
+    if case.get("subq_mock"):
+        env["UNIBROW_TEST_SUBQ_PORT"] = str(port)
     if "focus" in case:
         env["UNIBROW_TEST_FOCUS"] = case["focus"]
     if "autostop_secs" in case:
@@ -475,6 +537,7 @@ def run_case(case, port, workdir: Path, site: Path, tls_port=None):
         for m in case["relaunch"].get("mutate", []):
             f = site / m["file"]
             f.write_text(f.read_text().replace(m["from"], m["to"]))
+    start_launch = time.time()
     proc = subprocess.Popen([str(BIN)], env=env, stdout=log, stderr=log, start_new_session=True)
     if "kill_renderer_secs" in case:
         def killer():
@@ -492,7 +555,7 @@ def run_case(case, port, workdir: Path, site: Path, tls_port=None):
             while time.time() < deadline and proc.poll() is None:
                 time.sleep(1)
         else:
-            trace = wait_turn(data, proc, time.time())
+            trace = wait_turn(data, proc, start_launch)
         if after and proc.poll() is None:
             time.sleep(after.get("delay_secs", 0))
             m = after.get("mutate")
@@ -503,23 +566,29 @@ def run_case(case, port, workdir: Path, site: Path, tls_port=None):
             deadline = time.time() + after.get("timeout", 60)
             while want and time.time() < deadline:
                 time.sleep(2)
-                trace = read_trace(data, start)
+                trace = read_trace(data, start_launch)
                 if any(want.lower() in json.dumps(e, ensure_ascii=False).lower() for e in trace):
                     break
     finally:
+        early_exit = proc.poll()
         proc.terminate()
         try:
             proc.wait(timeout=10)
         except subprocess.TimeoutExpired:
             proc.kill()
+            proc.wait()
     if not case.get("task"):
         # Steps can still start a turn or act (the home page's Ask box and
         # buttons): read the trace, once the instance has written it out.
-        trace = read_trace(data, start)
+        trace = read_trace(data, start_launch)
     if after.get("wait_trace"):
         case.setdefault("expect", {}).setdefault("trace_contains", []).append(after["wait_trace"])
     log.close()
-    return check(case, trace, data, time.time() - start, workdir / f"{case['name']}.log")
+    result = check(case, trace, data, time.time() - start, workdir / f"{case['name']}.log")
+    if early_exit is not None:
+        result["passed"] = False
+        result["failures"].append(f"app exited before the runner stopped it (status {early_exit})")
+    return result
 
 
 def check(case, trace, data: Path, seconds, log_path=None):
@@ -532,6 +601,9 @@ def check(case, trace, data: Path, seconds, log_path=None):
     for s in exp.get("log_not_contains", []):
         if s.lower() in log_text.lower():
             failures.append(f"log contains “{s}”")
+    for pattern in exp.get("log_matches", []):
+        if not re.search(pattern, log_text):
+            failures.append(f"log has no match for {pattern}")
     finished = [e for e in trace if e.get("summary", "").startswith("Turn finished")]
     if not finished and case.get("task"):
         failures.append("the turn never finished (timeout or crash)")
@@ -596,7 +668,12 @@ def main():
         sys.exit("Build first: cargo build -p shell")
     cases = json.loads((EVALS / "cases.json").read_text())
     wanted = set(sys.argv[1:])
+    nightly = "--nightly" in wanted
+    wanted.discard("--nightly")
     if wanted:
+        unknown = wanted.difference(c["name"] for c in cases)
+        if unknown:
+            sys.exit(f"Unknown eval cases: {', '.join(sorted(unknown))}")
         cases = [c for c in cases if c["name"] in wanted]
     workdir = Path(tempfile.mkdtemp(prefix="unibrow-evals-"))
     site = workdir / "site"
@@ -625,7 +702,17 @@ def main():
     out_dir.mkdir(exist_ok=True)
     out = out_dir / time.strftime("%Y-%m-%d_%H-%M-%S.json")
     out.write_text(json.dumps({"passed": passed, "total": len(results), "cases": results}, indent=2))
-    print(f"Saved {out.relative_to(ROOT)}  (instance data: {workdir})")
+    if nightly:
+        with (out_dir / "nightly-pass-rates.tsv").open("a") as history:
+            scope = ",".join(sorted(wanted)) if wanted else "full"
+            print(out.stem, passed, len(results), scope, sep="\t", file=history)
+        for result in results:
+            if not result["passed"]:
+                shutil.copyfile(workdir / f"{result['name']}.log", out_dir / f"{out.stem}-{result['name']}.log")
+        shutil.rmtree(workdir)
+        print(f"Saved {out.relative_to(ROOT)} and nightly pass rate")
+    else:
+        print(f"Saved {out.relative_to(ROOT)}  (instance data: {workdir})")
     sys.exit(0 if passed == len(results) else 1)
 
 

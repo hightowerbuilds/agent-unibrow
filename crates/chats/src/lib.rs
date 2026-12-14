@@ -201,6 +201,10 @@ impl Chats {
                  at INTEGER NOT NULL
              );
              CREATE INDEX IF NOT EXISTS items_chat ON items(chat_id, id);
+             CREATE TABLE IF NOT EXISTS chat_traces (
+                 chat_id INTEGER PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
+                 file_key TEXT NOT NULL UNIQUE DEFAULT (lower(hex(randomblob(16))))
+             );
              CREATE TABLE IF NOT EXISTS task_plans (
                  chat_id INTEGER PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE,
                  goal TEXT NOT NULL DEFAULT '',
@@ -220,6 +224,15 @@ impl Chats {
 
     fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
         self.conn.lock().unwrap_or_else(|e| e.into_inner())
+    }
+
+    /// SQLite can reuse a deleted chat's row id. Give each chat a separate
+    /// audit file identity, also assigned lazily for pre-existing chats.
+    pub fn trace_key(&self, id: ChatId) -> Option<u128> {
+        let conn = self.conn();
+        conn.execute("INSERT INTO chat_traces(chat_id) VALUES (?1) ON CONFLICT(chat_id) DO NOTHING", [id]).ok()?;
+        let key: String = conn.query_row("SELECT file_key FROM chat_traces WHERE chat_id = ?1", [id], |r| r.get(0)).ok()?;
+        u128::from_str_radix(&key, 16).ok()
     }
 
     pub fn create(&self) -> ChatId {
@@ -446,6 +459,17 @@ impl Chats {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn deleting_a_chat_never_reuses_its_trace() {
+        let chats = Chats::in_memory();
+        let id = chats.create();
+        let original = chats.trace_key(id).unwrap();
+        assert_eq!(chats.trace_key(id), Some(original));
+        chats.delete(id);
+        assert!(chats.trace_key(id).is_none());
+        assert_ne!(chats.trace_key(chats.create()).unwrap(), original);
+    }
     use serde_json::json;
 
     #[test]

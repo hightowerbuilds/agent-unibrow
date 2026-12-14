@@ -1,4 +1,5 @@
 [env]
-# CEF binaries (~250 MB) are downloaded once into .cef/ (gitignored) and
-# reused across clean builds. See crates/rails/rail-browser.
-CEF_PATH = { value = ".cef", relative = true }
+# CEF binaries. This machine uses Arch's codec-enabled CEF 154 build
+# (H.264/AAC for X, Reddit, Vimeo…), unpacked next to the repo. To go back to
+# the stock download in .cef/, use: { value = ".cef", relative = true }
+CEF_PATH = { value = "../agent-unibrow-cef/arch-154.0.34-2", relative = true }

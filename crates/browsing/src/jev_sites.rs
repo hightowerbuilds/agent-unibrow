@@ -122,7 +122,11 @@ impl Browsing {
     pub fn save_jev_site(&self, site: &str, status: &str, skills: &JevSkills, log: &[String]) {
         let _ = self.conn().execute(
             "INSERT INTO jev_sites (site, status, skills, log, updated) VALUES (?1, ?2, ?3, ?4, ?5)
-             ON CONFLICT(site) DO UPDATE SET status = excluded.status, skills = excluded.skills,
+             ON CONFLICT(site) DO UPDATE SET
+                 status = CASE WHEN jev_sites.status = 'ready' AND excluded.status <> 'ready'
+                               THEN jev_sites.status ELSE excluded.status END,
+                 skills = CASE WHEN jev_sites.status = 'ready' AND excluded.status <> 'ready'
+                               THEN jev_sites.skills ELSE excluded.skills END,
                  log = excluded.log, updated = excluded.updated",
             params![
                 norm(site),
@@ -160,6 +164,13 @@ mod tests {
         let s = b.jev_site("sweetwater.com").unwrap();
         assert!(s.ready());
         assert_eq!(s.skills, skills);
+        for status in ["learning", "failed"] {
+            b.save_jev_site(&s.site, status, &JevSkills::default(), &[status.into()]);
+            let kept = b.jev_site(&s.site).unwrap();
+            assert!(kept.ready());
+            assert_eq!(kept.skills, skills);
+            assert_eq!(kept.log, [status]);
+        }
         assert_eq!(s.log, vec!["found search".to_string()]);
         assert_eq!(s.skills.abilities(), vec!["find", "open", "price", "stock"]);
         assert_eq!(s.skills.search_for("tusq nut").unwrap(), "https://www.sweetwater.com/store/search?s=tusq+nut");

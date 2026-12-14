@@ -345,6 +345,13 @@ impl Shell {
                 format!("interrupt race: busy={} queued={}", self.busy, self.queued_steering().len())
             }
             "idle" => format!("idle: busy={} queued={}", self.busy, self.queued_steering().len()),
+            "pinvisit" | "unpinvisit" => {
+                let visits = self.store.history(&browsing::HistoryQuery {limit: 10, ..Default::default()});
+                if let Some(v) = visits.iter().find(|v| v.url == arg) {
+                    self.set_history_pin(&v.url, &v.title, name == "pinvisit", cx);
+                }
+                format!("history pins: {:?}", self.store.pins().iter().map(|p| &p.title).collect::<Vec<_>>())
+            }
             // Pop out: the button (popout/popin), and a link in the sidebar
             // (openurl:<address>), which shows the page again.
             "popout" | "popin" => {

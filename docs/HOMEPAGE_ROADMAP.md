@@ -26,7 +26,7 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial (started; what is le
 | H2. Live data | H2.1–H2.4 | | |
 | H3. Acting from the page | H3.1–H3.6 | | |
 | H4. The tinkering hub | H4.1–H4.4 | | |
-| H5. Making it yours | H5.1, H5.3–H5.5 | H5.2 | |
+| H5. Making it yours | H5.1–H5.5 | | |
 
 ## How the page is served
 
@@ -389,10 +389,10 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial (started; what is le
 - Eval: `home-layout` (the new `home_layout` harness option: hidden
   sections hidden, Focus first, the accent applied).
 
-### H5.2 Pinned sites — ◐ partial
+### H5.2 Pinned sites — implemented
 - Built: `home_pins` table (`crates/browsing/src/home_pins.rs`, at most
   24), Pin on Recent rows, tiles with ← → and × instead of dragging.
-  Left: pinning from the page's context menu or a History row.
+  The page context menu and History rows can also pin a URL.
 - Pinned tiles above Recent: add from home, from the page's context menu,
   or from a History row; drag to reorder. Stored in a `home_pins` table in
   a new `crates/browsing/src/home.rs` (url, title, position).
@@ -449,22 +449,16 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial (started; what is le
 4. **H4.1** once the other session's `explained.rs` work has landed.
 5. **H5** as people ask for it; **H5.4** last.
 
-## Open questions
+## Home page defaults
 
-1. URL and address bar: is `unibrow://home` the right name, and should the
-   address bar show it or stay empty (Chrome-style)?
-2. On launch: always open home, or restore the last tabs (there's no
-   session restore today) with home only in new tabs?
-3. Should "Ask the agent" on home send right away, or only fill the chat
-   box?
-4. Search: keep DuckDuckGo, or make the engine a setting (shared with
-   `normalize_address`)?
-5. Should the agent be fully blind to the home page (the plan), or allowed
-   to read it?
-6. H5.4: allow a full replacement page, or only layout and CSS?
-7. Should eval results and other developer info appear only in source
-   checkouts, or not at all?
-8. Look: always the shell's dark palette, or follow the desktop's
-   light/dark setting like reader mode does?
-9. Should home hide the sidebar, so it works as a full-window launcher, or
-   leave the sidebar as it is?
+Home opens at `unibrow://home/` on launch and in each new tab. The address
+bar starts empty. Visiting home preserves the user's sidebar setting.
+
+Submitting **Ask the agent** starts a chat turn. Search uses DuckDuckGo in
+both the home search field and the address bar. Agent browser tools refuse
+to read or act on the privileged home page.
+
+Customize supports a full local replacement page, layout settings and CSS.
+The default theme matches the shell. Light and Follow the desktop are
+available in Customize. The guide shows evaluation results when the source
+checkout contains a results file.

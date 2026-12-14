@@ -818,17 +818,14 @@ impl Browser {
         Ok(true)
     }
 
-    /// A line break in the focused text box without a key press: the
-    /// editor's own command in a rich editor, a typed newline in a textarea.
+    /// Insert a line break without sending Enter. Chromium's editing
+    /// command delivers beforeinput to rich editors that maintain a model.
     async fn line_break(&self, rich: bool) -> Result<(), String> {
         if rich {
-            let r = self
-                .bridge
-                .cdp("Runtime.evaluate", json!({"expression": "document.execCommand('insertLineBreak')", "returnByValue": true}))
+            self.bridge
+                .cdp("Input.dispatchKeyEvent", json!({"type": "rawKeyDown", "commands": ["InsertLineBreak"]}))
                 .await?;
-            if r["result"]["value"].as_bool() == Some(true) {
-                return Ok(());
-            }
+            return self.bridge.cdp("Input.dispatchKeyEvent", json!({"type": "keyUp"})).await.map(|_| ());
         }
         self.bridge.cdp("Input.insertText", json!({"text": "\n"})).await.map(|_| ())
     }

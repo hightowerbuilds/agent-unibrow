@@ -95,7 +95,7 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial · todo.
 
 - Agents in background chats (needs per-chat browser tabs).
 - ✅ **COMPLETED**: rename chats (double-click the title), search across chats (All chats), export a chat to Markdown.
-- Per-chat trace files.
+- Per-chat trace files are stored under `traces/chat-<id>-<key>.jsonl` and reopened when switching back to a chat. The file key keeps a new chat separate if SQLite reuses a deleted chat's numeric ID.
 - ✅ **COMPLETED**: the change log (DeltaDB-style, step 1). Every change the
   file tools make (create, replace, edit, new folder, move, delete to the
   Trash) is kept in `chats.sqlite3` (`file_changes`) with the chat and the

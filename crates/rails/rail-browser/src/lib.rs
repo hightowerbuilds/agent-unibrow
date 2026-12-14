@@ -270,9 +270,9 @@ pub struct ViewState {
     /// The last icon of each host this page visited, so going back (which
     /// doesn't announce icons again) still shows one.
     pub(crate) favicon_cache: std::collections::HashMap<String, (String, Frame)>,
-    /// Chromium said the page started making sound since the hint was last
-    /// cleared. (It doesn't say when it stops; the UI checks that.)
-    pub audible_hint: bool,
+    /// CEF reports the onset of audible output when capture is disabled.
+    pub(crate) audible_since: Option<Instant>,
+    pub(crate) web_audio_running: std::collections::HashSet<String>,
     /// An open context menu, waiting for the UI to show and answer it.
     pub context_menu: Option<ContextMenuInfo>,
     pub(crate) context_menu_seq: u64,
@@ -536,7 +536,7 @@ impl WebView {
     }
 
     fn with_live(live: Live, state: Rc<RefCell<ViewState>>, cdp_pending: handlers::Pending, cdp_events: handlers::Events) -> Self {
-        Self {
+        let view = Self {
             live: RefCell::new(Some(live)),
             state,
             cdp_pending,
@@ -544,7 +544,13 @@ impl WebView {
             cdp_next_id: Cell::new(1),
             idle: Cell::new(Idle::default()),
             visibility: Cell::new(Visibility::Shown),
-        }
+        };
+        view.observe_web_audio();
+        view
+    }
+
+    fn observe_web_audio(&self) {
+        drop(self.cdp_call("WebAudio.enable", serde_json::json!({})));
     }
 
     fn browser(&self) -> Option<cef::Browser> {
@@ -1066,6 +1072,7 @@ impl WebView {
         match Live::open(&url, &self.state, &self.cdp_pending, &self.cdp_events, rate) {
             Ok(live) => {
                 *self.live.borrow_mut() = Some(live);
+                self.observe_web_audio();
                 let mut s = self.state.borrow_mut();
                 s.discarded = false;
                 s.load_error = None;
@@ -1213,11 +1220,17 @@ impl WebView {
     }
 
     pub fn audible_hint(&self) -> bool {
-        self.state.borrow().audible_hint
+        // A running Web Audio graph may produce silence for the rest of
+        // the page's life. Only describe a recent onset as audible.
+        self.state.borrow().audible_since.is_some_and(|at| at.elapsed() < Duration::from_secs(6))
+    }
+
+    pub fn has_running_audio_context(&self) -> bool {
+        !self.state.borrow().web_audio_running.is_empty()
     }
 
     pub fn clear_audible_hint(&self) {
-        self.state.borrow_mut().audible_hint = false;
+        self.state.borrow_mut().audible_since = None;
     }
 
     pub fn set_audio_muted(&self, muted: bool) {

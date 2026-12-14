@@ -456,8 +456,8 @@ impl Keys {
             anthropic,
             jev: key_for(Model::Jev).is_some(),
             subq: key_for(Model::SubQ).is_some(),
-            gmail_client: rail_api::client_secret_path().is_some_and(|p| p.exists()),
-            gmail_signed_in: rail_api::google_signed_in(),
+            gmail_client: !crate::experiment() && rail_api::client_secret_path().is_some_and(|p| p.exists()),
+            gmail_signed_in: !crate::experiment() && rail_api::google_signed_in(),
         }
     }
 }

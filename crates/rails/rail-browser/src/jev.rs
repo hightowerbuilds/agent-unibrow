@@ -166,7 +166,8 @@ impl Jev {
     /// instances only use them when `UNIBROW_ALLOW_JEV=1`.
     pub fn from_saved_key() -> Option<Self> {
         let test_instance =
-            std::env::var_os("UNIBROW_DATA_DIR").is_some() && std::env::var("UNIBROW_ALLOW_JEV").as_deref() != Ok("1");
+            std::env::var_os("UNIBROW_DATA_DIR").is_some() && std::env::var_os("UNIBROW_EXPERIMENT_PROFILE").is_none()
+                && std::env::var("UNIBROW_ALLOW_JEV").as_deref() != Ok("1");
         if test_instance {
             return None;
         }
@@ -351,12 +352,24 @@ fn answer(resp: &Value, options: usize) -> Result<Option<Decision>, String> {
     answer_above(resp, options, MIN_CONFIDENCE)
 }
 
+fn confidence(pick: &Value, choice: &str) -> f32 {
+    pick["probabilities"][choice].as_f64().or(pick["confidence"].as_f64()).unwrap_or(0.0) as f32
+}
+
+fn replay_answer(resp: &Value, options: usize, fallback: Option<&Decision>) -> Result<Option<Decision>, String> {
+    let pick = &resp["answers"]["pick"];
+    if pick["choice"] == NONE && confidence(pick, NONE) >= MIN_CONFIDENCE {
+        return Ok(None);
+    }
+    Ok(answer(resp, options)?.or_else(|| fallback.cloned()))
+}
+
 fn answer_above(resp: &Value, options: usize, floor: f32) -> Result<Option<Decision>, String> {
     let a = &resp["answers"]["pick"];
     let choice = a["choice"].as_str().ok_or_else(|| format!("unexpected answer: {resp}"))?;
     // The pick's probability; Jev's own `confidence` runs low whenever
     // "none" is a close second, even for a clear pick.
-    let confidence = a["probabilities"][choice].as_f64().or(a["confidence"].as_f64()).unwrap_or(0.0) as f32;
+    let confidence = confidence(a, choice);
     if choice == NONE || confidence < floor {
         return Ok(None);
     }
@@ -378,14 +391,15 @@ impl Decider for Jev {
         let body = request(question, wanted, options);
         let (jev, n) = (self.clone(), options.len().min(MAX_OPTIONS));
         Box::pin(async move {
+            let fallback = fallback.await;
             let asked = async {
                 let (answers, model) = jev.ask_with(body["state"].clone(), body["questions"].clone()).await?;
-                answer(&json!({"answers": answers, "model": model.id()}), n)
+                replay_answer(&json!({"answers": answers, "model": model.id()}), n, fallback.as_ref())
             };
             match asked.await {
                 Ok(d) => d,
                 // Unreachable: the word match decides instead.
-                Err(e) => fallback.await.map(|d| Decision { by: format!("{} (decision model unavailable: {e})", d.by), ..d }),
+                Err(e) => fallback.map(|d| Decision { by: format!("{} (decision model unavailable: {e})", d.by), ..d }),
             }
         })
     }
@@ -414,6 +428,9 @@ mod tests {
         assert!(answer(&none, 2).unwrap().is_none());
         let unsure = json!({"answers": {"pick": {"choice": "0", "confidence": 0.3}}});
         assert!(answer(&unsure, 2).unwrap().is_none());
+        let word_match = Decision { index: 1, confidence: 1.0, by: "word match".into() };
+        assert_eq!(replay_answer(&unsure, 2, Some(&word_match)).unwrap().unwrap().index, 1);
+        assert!(replay_answer(&none, 2, Some(&word_match)).unwrap().is_none());
         assert!(answer(&json!({"answers": {"pick": {"choice": "7", "confidence": 1.0}}}), 2).is_err());
     }
 

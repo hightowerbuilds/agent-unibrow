@@ -7,7 +7,7 @@
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
-use std::io::Write;
+use std::io::{BufRead, BufReader, Write};
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -52,21 +52,34 @@ pub struct Trace {
 }
 
 impl Trace {
-    /// Opens a new session log under `~/.local/share/agent-unibrow/traces/`.
-    /// If the file can't be created, the trace still works in memory.
-    pub fn open_session() -> Self {
+    /// Reopens a chat's audit trail across app restarts and chat switches.
+    pub fn open_chat(id: i64, key: Option<u128>) -> Self {
+        let Some(key) = key else { return Self::in_memory() };
         let root = std::env::var_os("UNIBROW_DATA_DIR")
             .map(PathBuf::from)
             .or_else(|| dirs::data_local_dir().map(|d| d.join("agent-unibrow")));
-        let dir = root.map(|d| d.join("traces"));
-        let path = dir.and_then(|d| {
-            std::fs::create_dir_all(&d).ok()?;
-            Some(d.join(format!("{}.jsonl", Local::now().format("%Y-%m-%d_%H-%M-%S"))))
-        });
-        let file = path
-            .as_ref()
-            .and_then(|p| OpenOptions::new().create(true).append(true).open(p).ok());
-        Self { entries: Vec::new(), file, path }
+        let Some(dir) = root.map(|d| d.join("traces")) else { return Self::in_memory() };
+        if std::fs::create_dir_all(&dir).is_err() {
+            return Self::in_memory();
+        }
+        Self::open_file(dir.join(format!("chat-{id}-{key:032x}.jsonl")))
+    }
+
+    fn open_file(path: PathBuf) -> Self {
+        let entries = File::open(&path).ok().map(|file| {
+            BufReader::new(file).lines().map_while(Result::ok)
+                .filter_map(|line| serde_json::from_str(&line).ok()).collect()
+        }).unwrap_or_default();
+        let mut file = OpenOptions::new().create(true).append(true).read(true).open(&path).ok();
+        // Separate a partial last record left by an interrupted write.
+        if let Some(f) = file.as_mut() {
+            use std::io::{Read, Seek, SeekFrom};
+            let mut last = [0u8];
+            if f.seek(SeekFrom::End(-1)).is_ok() && f.read_exact(&mut last).is_ok() && last != [b'\n'] {
+                let _ = f.write_all(b"\n");
+            }
+        }
+        Self { entries, file, path: Some(path) }
     }
 
     /// A trace that is never written to disk (tests).
@@ -91,7 +104,7 @@ impl Trace {
         if let Some(dir) = self.path.as_ref().map(|p| p.with_extension("")) {
             if !images.is_empty() && std::fs::create_dir_all(&dir).is_ok() {
                 for (i, bytes) in images.iter().enumerate() {
-                    let file = dir.join(format!("{:04}-{i}.jpg", self.entries.len()));
+                    let file = dir.join(format!("{}-{}-{i}.jpg", Local::now().format("%s%9f"), self.entries.len()));
                     if std::fs::write(&file, bytes).is_ok() {
                         paths.push(file.to_string_lossy().into_owned());
                     }
@@ -120,6 +133,19 @@ impl Trace {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn reopens_after_an_interrupted_write() {
+        let path = std::env::temp_dir().join(format!("unibrow-trace-test-{}-{}.jsonl", std::process::id(), Local::now().format("%s%9f")));
+        let mut trace = Trace::open_file(path.clone());
+        trace.push(Kind::User, "first", None);
+        trace.file.as_mut().unwrap().write_all(b"{").unwrap();
+        drop(trace);
+        Trace::open_file(path.clone()).push(Kind::Assistant, "second", None);
+        let trace = Trace::open_file(path.clone());
+        assert_eq!(trace.entries.iter().map(|e| e.summary.as_str()).collect::<Vec<_>>(), ["first", "second"]);
+        std::fs::remove_file(path).unwrap();
+    }
 
     #[test]
     fn appends_in_order() {

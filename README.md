@@ -72,6 +72,23 @@ assume and never to repeat it). Before claiming something was sent, paid or save
 agent calls `browser_verify` with the claim and gets whether the page supports it. Every
 judgment is appended to `decisions.jsonl` in the app's data folder.
 
+To translate an article, open it and enter `/translate English` (or another language) in chat. The selected agent extracts the article and returns the translation in the conversation.
+
+**Ask SubQ** answers a question using the current chat, the open page on a focus
+site, and that site's map and recent visit titles and URLs. Open the page,
+type your question in the chat box, and click **Ask SubQ**, or type
+`/subq <question>` and press Enter. The answer streams into the chat with a
+link to the source page. **Stop SubQ** or Escape keeps the text received so far.
+The selected agent remains available for ordinary messages and actions.
+
+Ask SubQ uses `subq-savant-1.4`. Supply `SUBQ_API_KEY` or the existing
+`subq` keyring entry (service `agent-unibrow-models`). Savant requires
+organization-level access in addition to a valid key. The request includes
+the current page's rendered text (up to four million characters) and up to
+1,000 visits to the site. Previously visited pages contribute their titles
+and URLs; their contents are not archived. The SubQ chat evals use a local
+streaming fixture and need no provider key.
+
 **Shopping over UCP**: stores that publish a Universal Commerce Protocol manifest (most
 Shopify stores do) can be shopped without their web pages. `shop_discover` says whether a
 store does; `shop_search` and `shop_product` find products and variant ids;
@@ -96,6 +113,14 @@ button. The agent can set one up and look at several open tabs at once
 ```
 cargo run -p shell
 ```
+
+Use `cargo run -p shell -- --experiment` for a separate, persistent browser
+profile. The window is titled **Agent Unibrow · Experiment**. Its cookies,
+saved site logins, chats, history, file workspace and policy live separately
+from the daily profile. On Linux its data directory is
+`~/.local/share/agent-unibrow-experiment/`. CLI agents still use their
+configured accounts. Jev and SubQ can use their configured model keys.
+Gmail and Calendar tools are disabled in this profile.
 
 ### Agents
 
@@ -139,6 +164,14 @@ cargo build -p shell
 python3 crates/evals/run_evals.py          # or name cases: ... tabs widgets
 ```
 
+For a shorter smoke run, these challenges cover browsing in a split pane while
+the agent works, saving a quote from a downloaded CSV, recovering from a broken
+link, and filling a multiline lesson plan.
+
+```sh
+python3 crates/evals/run_evals.py split-pane-browse-alongside-agent download-price-quote dead-click fill-form
+```
+
 Smoke-test an agent without the UI (clock tool plus a fake send that waits for
 approval and is denied):
 
@@ -147,7 +180,7 @@ cargo run -p agent-core --example headless -- claude_code "What time is it?"
 ```
 
 Traces are written to `~/.local/share/agent-unibrow/traces/` (one JSONL file
-per session). Send approvals marked "always allow" are kept in
+per chat, reopened across launches). Older timestamped session logs remain in the same folder. Send approvals marked "always allow" are kept in
 `~/.config/agent-unibrow/policy.json`.
 
 ### API-key agent settings

@@ -32,10 +32,11 @@ fn keyring_user(site: &str, username: &str) -> String {
 
 fn entry(site: &str, username: &str) -> Result<keyring::Entry, String> {
     // Test instances keep their logins apart from the real ones.
-    let service = match std::env::var("UNIBROW_DATA_DIR") {
-        Ok(_) => format!("{KEYRING_SERVICE}-test"),
-        Err(_) => KEYRING_SERVICE.to_string(),
-    };
+    let service = if std::env::var_os("UNIBROW_EXPERIMENT_PROFILE").is_some() {
+        format!("{KEYRING_SERVICE}-experiment")
+    } else if std::env::var_os("UNIBROW_DATA_DIR").is_some() {
+        format!("{KEYRING_SERVICE}-test")
+    } else { KEYRING_SERVICE.to_string() };
     keyring::Entry::new(&service, &keyring_user(site, username)).map_err(|e| format!("keyring unavailable: {e}"))
 }
 

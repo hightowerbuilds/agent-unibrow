@@ -206,7 +206,7 @@ wrap_display_handler! {
                     s.favicon_url = cached.as_ref().map(|(u, _)| u.clone()).unwrap_or_default();
                     s.favicon = cached.map(|(_, f)| f);
                     s.favicon_seq += 1;
-                    s.audible_hint = false;
+                    s.audible_since = None;
                 }
                 s.url = url;
             }
@@ -392,6 +392,8 @@ wrap_load_handler! {
             let mut s = self.handler.state.borrow_mut();
             s.load_error = None;
             s.crashed = None;
+            s.audible_since = None;
+            s.web_audio_running.clear();
             if s.auth_callback.is_none() {
                 s.auth = None;
             }
@@ -1092,7 +1094,7 @@ wrap_audio_handler! {
             _params: Option<&mut AudioParameters>,
         ) -> ::std::os::raw::c_int {
             let mut s = self.handler.state.borrow_mut();
-            s.audible_hint = true;
+            s.audible_since = Some(std::time::Instant::now());
             s.frame_seq += 1;
             0
         }
@@ -1363,6 +1365,19 @@ wrap_dev_tools_message_observer! {
                 return 1;
             }
             if let Some(method) = msg["method"].as_str() {
+                if matches!(method, "WebAudio.contextCreated" | "WebAudio.contextChanged" | "WebAudio.contextWillBeDestroyed") {
+                    let p = &msg["params"];
+                    let context = &p["context"];
+                    if let Some(id) = context["contextId"].as_str().or(p["contextId"].as_str()) {
+                        let mut state = self.handler.state.borrow_mut();
+                        if context["contextType"] == "realtime" && context["contextState"] == "running" {
+                            state.web_audio_running.insert(id.to_owned());
+                        } else if state.web_audio_running.remove(id) && state.web_audio_running.is_empty() {
+                            state.audible_since = None;
+                        }
+                    }
+                    return 1;
+                }
                 // The sign-in interception's events go on to
                 // `on_dev_tools_event`, which CEF only calls for messages
                 // this method leaves unhandled.
