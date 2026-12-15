@@ -445,17 +445,19 @@ impl Tool for Extract {
             let what = parse_what(&input, "summary", WHATS)?;
             let max = input["max_chars"].as_u64().unwrap_or(DEFAULT_CHARS as u64).clamp(1000, 60_000) as usize;
             let args = args_for(&what, max);
-            let (v, warning) = match input["url"].as_str() {
+            let v = match input["url"].as_str() {
                 Some(raw) => {
                     let url = http_url(raw)?;
                     let page = BgPage::open(&b.bridge, &url).await?;
                     let v = page.eval(args).await?;
-                    (v, super::injection::note(&b, Some(page.id), &url).await)
+                    super::injection::scan(&b, Some(page.id), &url).await;
+                    v
                 }
                 None => {
                     let v = b.extract_here(args).await?;
                     let url = s(&v, "url").to_string();
-                    (v, super::injection::note(&b, None, &url).await)
+                    super::injection::scan(&b, None, &url).await;
+                    v
                 }
             };
             let count = match what.as_str() {
@@ -466,7 +468,7 @@ impl Tool for Extract {
                 _ => "summary".into(),
             };
             let summary = format!("{count} from {}", site(s(&v, "url")));
-            Ok(ToolOutput::text(format!("{warning}{}\n{UNTRUSTED}", cap(format(&what, &v), max)), summary))
+            Ok(ToolOutput::text(format!("{}\n{UNTRUSTED}", cap(format(&what, &v), max)), summary))
         })
     }
 }
@@ -536,6 +538,7 @@ impl Tool for Gather {
             loop {
                 let v = page.eval(args_for(&what, max)).await?;
                 let url = s(&v, "url").to_string();
+                super::injection::scan(&b, Some(page.id), &url).await;
                 visited.push(url.clone());
                 let mut found_until = false;
                 match what.as_str() {
@@ -701,10 +704,12 @@ impl Tool for Compare {
                 .unwrap_or_default();
 
             let loads = urls.iter().map(|u| {
-                let bridge = b.bridge.clone();
+                let b = b.clone();
                 async move {
-                    let page = BgPage::open(&bridge, u).await?;
-                    page.eval(json!({"mode": "summary", "max_specs": 60, "excerpt_chars": 4000})).await
+                    let page = BgPage::open(&b.bridge, u).await?;
+                    let v = page.eval(json!({"mode": "summary", "max_specs": 60, "excerpt_chars": 4000})).await?;
+                    super::injection::scan(&b, Some(page.id), s(&v, "url")).await;
+                    Ok::<_, String>(v)
                 }
             });
             let results = futures::future::join_all(loads).await;

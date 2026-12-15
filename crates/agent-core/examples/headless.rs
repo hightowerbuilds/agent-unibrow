@@ -63,6 +63,7 @@ fn main() {
         handle.send(message);
         while let Ok(ev) = events.recv().await {
             match ev {
+                AgentEvent::PageWarning { .. } => println!("[warning] A page contained instructions aimed at the agent."),
                 AgentEvent::Info(s) => println!("[info] {s}"),
                 AgentEvent::TurnStarted => {}
                 AgentEvent::TextDelta(t) => print!("{t}"),

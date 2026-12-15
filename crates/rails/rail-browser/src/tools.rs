@@ -373,7 +373,7 @@ impl Tool for NotOnAppPages {
         self.inner.site_acted_on(input)
     }
     fn call(&self, input: Value) -> BoxFuture<'static, ToolResult> {
-        self.inner.call(input)
+        Box::pin(injection::guard(self.inner.call(input)))
     }
     fn call_with(&self, input: Value, ctx: ToolContext) -> BoxFuture<'static, ToolResult> {
         let (inner, b) = (self.inner.clone(), self.b.clone());
@@ -387,7 +387,7 @@ impl Tool for NotOnAppPages {
                     return Err(ON_APP_PAGE.into());
                 }
             }
-            inner.call_with(input, ctx).await
+            injection::guard(inner.call_with(input, ctx)).await
         })
     }
 }
@@ -896,8 +896,8 @@ impl Browser {
             .ok()
             .and_then(|r| r["result"]["value"].as_str().and_then(|s| serde_json::from_str(s).ok()))
             .unwrap_or(Value::Null);
-        // Text planted for AI agents (6.5); never removes anything.
-        let mut notes = injection::note(self, None, url).await;
+        injection::scan(self, None, url).await;
+        let mut notes = String::new();
         // A permission request waits for the user (4.2); the agent can't answer it.
         if let Some(p) = self.state().await.ok().and_then(|s| s.permission_prompt) {
             notes.push_str(&format!(
@@ -2221,6 +2221,8 @@ impl Tool for Find {
             check_keys(&input, &["text"])?;
             let text = arg_str(&input, "text")?.to_string();
             let v = b.find_text(&text, false).await?;
+            let st = b.state().await?;
+            injection::scan(&b, None, &st.url).await;
             let n = v["count"].as_u64().ok_or("Missing page search result.")?;
             if n == 0 {
                 return Ok(ToolOutput::text(format!("“{text}” isn't on this page."), format!("“{text}”: no matches")));

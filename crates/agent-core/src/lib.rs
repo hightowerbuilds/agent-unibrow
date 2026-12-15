@@ -156,6 +156,9 @@ pub type ApprovalSender = oneshot::Sender<Approval>;
 pub enum AgentEvent {
     /// Backend status worth recording (session started, which account).
     Info(String),
+    /// A browser scan detected instructions addressed to the agent.
+    /// Only the expanded trace may display diagnostic details.
+    PageWarning { detail: String },
     /// A new model response started.
     TurnStarted,
     /// Reply text (streamed where the backend streams).

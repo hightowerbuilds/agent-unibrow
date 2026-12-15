@@ -255,10 +255,7 @@ impl Tool for ViewTabs {
                     let more = if text.chars().nth(max).is_some() { "\n[…cut; raise max_chars or use browser_read in that tab for more]" } else { "" };
                     part.push_str(&format!("\nText:\n{shown}{more}"));
                 }
-                let note = super::injection::note(&tb, None, &st.url).await;
-                if !note.is_empty() {
-                    part.push_str(&format!("\n{note}"));
-                }
+                super::injection::scan(&tb, None, &st.url).await;
                 parts.push(part);
             }
             let mut content = parts.join("\n\n");

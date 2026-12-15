@@ -25,6 +25,8 @@ pub enum Kind {
     ApprovalRequested,
     /// The user approved or denied a gated call.
     ApprovalDecision,
+    /// The browser detected text aimed at the agent.
+    PageWarning,
     /// Something went wrong.
     Error,
     /// Informational (startup, auth, configuration).

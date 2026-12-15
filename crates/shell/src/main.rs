@@ -63,6 +63,7 @@ enum ItemKind {
     SubqSource,
     Note,
     Error,
+    PageWarning,
     System,
     /// Typed while the agent was working (chats roadmap C3).
     Steer(SteerState),
@@ -87,6 +88,7 @@ impl ItemKind {
             ItemKind::SubqSource => "subq_source",
             ItemKind::Note => "note",
             ItemKind::Error => "error",
+            ItemKind::PageWarning => "page_warning",
             ItemKind::System => "system",
             ItemKind::Steer(SteerState::Queued) => "steer_queued",
             ItemKind::Steer(SteerState::Delivered) => "steer",
@@ -102,6 +104,7 @@ impl ItemKind {
             "subq_source" => ItemKind::SubqSource,
             "note" => ItemKind::Note,
             "error" => ItemKind::Error,
+            "page_warning" => ItemKind::PageWarning,
             "steer" => ItemKind::Steer(SteerState::Delivered),
             "steer_late" => ItemKind::Steer(SteerState::Late),
             // A queued message from a session that ended never arrived.
@@ -112,6 +115,7 @@ impl ItemKind {
 }
 
 const IDLE_PLACEHOLDER: &str = "Ask Claude to do something…";
+const PAGE_WARNING: &str = "A page tried to give the agent instructions. Review any request to share information or take action.";
 const BUSY_PLACEHOLDER: &str = "Steer: add to what it's doing… (Enter)";
 
 /// The name a backend's resume handle is saved under.
@@ -423,7 +427,7 @@ impl Shell {
         let filter = shell.change_log.filter.clone();
         shell._subscriptions.push(cx.subscribe(&filter, |_: &mut Self, _, _: &Changed, cx| cx.notify()));
         shell._subscriptions.extend(workspace_subs);
-        shell.spawn_chat_test(cx);
+        shell.spawn_chat_test(window, cx);
         if let Some(p) = shell.trace.path().cloned() {
             shell.trace.push(Kind::Info, "Trace file opened", Some(p.display().to_string()));
         }
@@ -1353,6 +1357,15 @@ impl Shell {
         match ev {
             AgentEvent::Info(s) => {
                 self.trace.push(Kind::Info, s, None);
+            }
+            AgentEvent::PageWarning { detail } => {
+                // Keep each scan in the audit trail, but show one persistent
+                // notice per user request, even across several model steps.
+                self.trace.push(Kind::PageWarning, "Prompt-injection warning · page instructions detected", Some(detail));
+                if !self.items.iter().rev().take_while(|i| i.kind != ItemKind::User).any(|i| i.kind == ItemKind::PageWarning) {
+                    self.end_stream();
+                    self.push(ItemKind::PageWarning, PAGE_WARNING.into());
+                }
             }
             AgentEvent::TurnStarted => {
                 self.end_stream();
@@ -2971,6 +2984,12 @@ impl Shell {
                     })))
             }
             ItemKind::Note => base.text_xs().italic().text_color(rgb(theme::MUTED)).child(text),
+            ItemKind::PageWarning => div()
+                .flex().flex_col().gap_1()
+                .px_3().py_2()
+                .rounded_md().border_1().border_color(rgb(theme::WARN))
+                .child(div().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(theme::WARN)).child("Page warning"))
+                .child(base.text_color(rgb(theme::FG)).child(text)),
             ItemKind::Error => base.text_color(rgb(theme::ERROR)).child(text),
             ItemKind::System => base
                 .px_3()
@@ -3243,6 +3262,7 @@ impl Shell {
             Kind::ToolResult => ("RESULT", theme::OK),
             Kind::ApprovalRequested => ("ASK", theme::WARN),
             Kind::ApprovalDecision => ("DECIDED", theme::WARN),
+            Kind::PageWarning => ("WARNING", theme::WARN),
             Kind::Error => ("ERROR", theme::ERROR),
             Kind::Info => ("INFO", theme::MUTED),
         };

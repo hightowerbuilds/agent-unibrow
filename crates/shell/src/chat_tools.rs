@@ -12,6 +12,7 @@
 //! Test hook (isolated instances only): `UNIBROW_TEST_SHELL` is a list of
 //! `;`-separated steps run once the first turn is over, each logged to the
 //! trace as "Shell test: …": `rename:<title>`, `export`, `search:<text>`,
+//! `page_warnings` (counts visible warnings in the conversation),
 //! `icons` (which visited sites have an icon for the History list),
 //! `interrupt_race:<text>` (Interrupt & send pressed just as a turn ends on
 //! its own), `idle` (waits up to a minute for the agent to finish),
@@ -250,8 +251,9 @@ impl Shell {
 
     /// `UNIBROW_TEST_SHELL` (see the module docs): runs the steps once the
     /// first message's turn is over.
-    pub(crate) fn spawn_chat_test(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn spawn_chat_test(&mut self, window: &Window, cx: &mut Context<Self>) {
         let Some(spec) = crate::test_hooks::var("UNIBROW_TEST_SHELL") else { return };
+        let handle = window.window_handle();
         let steps: Vec<String> = spec.split(';').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
         cx.spawn(async move |this, cx| {
             loop {
@@ -293,6 +295,11 @@ impl Shell {
                     }
                     cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
                 }
+                if step == "page_warnings" {
+                    // The compositor can stop scheduling frames on the
+                    // hidden eval workspace. Lay out the latest messages.
+                    let _ = cx.update_window(handle, |_, window, cx| window.draw(cx).clear());
+                }
                 let _ = this.update(cx, |s, cx| s.run_chat_test_step(&step, cx));
                 cx.background_executor().timer(std::time::Duration::from_millis(300)).await;
             }
@@ -333,6 +340,13 @@ impl Shell {
                     .map(|h| format!("{} | {}", h.chat.title, h.snippet.clone().unwrap_or_default()))
                     .collect();
                 format!("search {arg:?}: {} hit(s) {shown:?}", hits.len())
+            }
+            "page_warnings" => {
+                let viewport = self.conv_scroll.bounds();
+                let count = self.items.iter().enumerate().filter(|(ix, item)| {
+                    item.kind == crate::ItemKind::PageWarning && self.chat_select.registry.visible(*ix, viewport)
+                }).count();
+                format!("visible page warnings: {count}")
             }
             "interrupt_race" => {
                 // The turn's end arrives before the Stop that Interrupt sends

@@ -175,6 +175,10 @@ impl Tool for Screenshot {
         let b = self.0.clone();
         Box::pin(async move {
             check_keys(&input, &["ref", "clip"])?;
+            let st = b.state().await?;
+            if st.dialog.is_none() {
+                super::injection::scan(&b, None, &st.url).await;
+            }
             let r = input["ref"].as_str().filter(|s| !s.trim().is_empty());
             let clip = input.get("clip").filter(|c| !c.is_null());
             if r.is_some() && clip.is_some() {

@@ -423,6 +423,11 @@ impl Registry {
     }
 
 
+    /// Does the last layout put this message inside the chat viewport?
+    pub fn visible(&self, item: usize, viewport: Bounds<Pixels>) -> bool {
+        self.0.borrow().iter().any(|e| e.item == item && e.bounds.intersects(&viewport))
+    }
+
     /// Texts prepaint top to bottom, so entries stay in message order.
     fn record(&self, item: usize, bounds: Bounds<Pixels>, laid: SharedLaid) {
         self.0.borrow_mut().push(Entry { item, bounds, laid });

@@ -133,6 +133,7 @@ fn export_label(kind: &str) -> Option<&'static str> {
         "steer" | "steer_late" | "steer_queued" | "steer_not_sent" => Some("You (while it worked)"),
         "assistant" => Some("Claude"),
         "error" => Some("Error"),
+        "page_warning" => Some("Page warning"),
         _ => None,
     }
 }
@@ -579,11 +580,14 @@ mod tests {
         s.append(a, "note", "thinking");
         s.append(a, "assistant", "It's $14.99.");
         s.append(a, "steer", "also check stock");
+        s.append(a, "page_warning", "Potential page instructions");
         let md = s.export_markdown(a).unwrap();
         assert!(md.starts_with("# Find a TUSQ nut\n"), "{md}");
         assert!(md.contains("## You · ") && md.contains("Find a TUSQ nut\n"));
         assert!(md.contains("## Claude · ") && md.contains("It's $14.99."));
         assert!(md.contains("## You (while it worked) · "));
+        assert!(md.contains("## Page warning · ") && md.contains("Potential page instructions"));
+        assert!(!s.recap(a, 1000).unwrap().contains("Potential page instructions"));
         assert!(!md.contains("ready") && !md.contains("thinking"), "notices are left out");
         assert!(s.export_markdown(9999).is_none());
 

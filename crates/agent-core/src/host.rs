@@ -217,9 +217,8 @@ impl ToolHost {
         };
         match result {
             Ok(out) => {
-                // Prompt-injection warnings get their own trace line (6.5).
-                if let Some(line) = out.content.lines().find(|l| l.contains(router::INJECTION_MARK)) {
-                    self.emit(AgentEvent::Info(crate::first_line(line.trim())));
+                if let Some(detail) = out.page_warning {
+                    self.emit(AgentEvent::PageWarning { detail });
                 }
                 let mut evidence = out.evidence;
                 evidence.extend(out.images.iter().cloned());

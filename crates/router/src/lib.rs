@@ -9,8 +9,8 @@ use serde_json::Value;
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
-/// Starts the page note that warns the model about instructions planted in
-/// a page (roadmap 6.5). The tool host copies such lines to the trace.
+/// Prefix for the model-facing note. Page text can imitate it, so it is
+/// never used to decide whether to display an app warning.
 pub const INJECTION_MARK: &str = "Prompt-injection warning:";
 
 /// How risky a call is. Policy decides what to do with it; tools only report it.
@@ -85,6 +85,9 @@ pub struct ToolOutput {
     pub content: String,
     /// One line for the trace pane.
     pub summary: String,
+    /// Present only on a detector hit. The diagnostic belongs in the
+    /// expanded audit entry, never in a preview or a model message.
+    pub page_warning: Option<String>,
     /// Images the model should see (e.g. a screenshot it asked for).
     pub images: Vec<ToolImage>,
     /// Images kept for the trace only (before/after screenshots).
