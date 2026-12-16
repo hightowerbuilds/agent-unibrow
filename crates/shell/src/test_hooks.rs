@@ -13,3 +13,8 @@ pub(crate) fn var(name: &str) -> Option<String> {
     std::env::var_os("UNIBROW_DATA_DIR")?;
     std::env::var(name).ok()
 }
+
+/// Local decision server, restricted to isolated eval profiles.
+pub(crate) fn decision_port() -> Option<u16> {
+    var("UNIBROW_TEST_DECISION_PORT")?.parse().ok()
+}

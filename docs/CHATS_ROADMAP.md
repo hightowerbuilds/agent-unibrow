@@ -9,8 +9,10 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial · todo.
 
 - **Store.** A `chats` crate keeps every chat in SQLite
   (`~/.local/share/agent-unibrow/chats.sqlite3`, WAL). Each message is
-  written the moment it appears; the reply being streamed is saved about
-  once a second. A crash loses at most the last second of a reply.
+  written when it appears. The app checks streamed sentences before display
+  and periodically saves the displayed reply. A crash can lose a buffered
+  sentence. [User Control](USER_CONTROL.md) describes the independent
+  action record and recovery checks.
 - **Resuming.** Every backend already keeps a conversation the model can
   pick up: Claude Code's session (`--resume`), Codex's thread
   (`exec resume`), OpenCode's session (`--session`), and the API backend's

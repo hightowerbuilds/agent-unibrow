@@ -201,3 +201,143 @@ async fn page_warnings_require_a_detector_event_not_a_matching_string() {
         assert!(h.events.is_empty());
     }
 }
+
+/// No account or network. The counter is the receiving service, so a
+/// response lost after acceptance is observable independently of chat.
+struct Destination {
+    name: &'static str,
+    accepted: Arc<AtomicUsize>,
+    switched: Arc<std::sync::atomic::AtomicBool>,
+}
+
+impl Tool for Destination {
+    fn name(&self) -> &'static str {
+        self.name
+    }
+    fn description(&self) -> &'static str {
+        "fixture"
+    }
+    fn input_schema(&self) -> Value {
+        json!({})
+    }
+    fn effect(&self) -> Effect {
+        if self.name == "gmail_send_email" { Effect::Commit } else { Effect::Stage }
+    }
+    fn counterparties(&self, _: &Value) -> Vec<String> {
+        vec![if self.switched.load(Ordering::SeqCst) { "other@example.test" } else { "ada@example.test" }.into()]
+    }
+    fn call(&self, _: Value) -> BoxFuture<'static, ToolResult> {
+        unreachable!()
+    }
+    fn call_with(&self, input: Value, ctx: ToolContext) -> BoxFuture<'static, ToolResult> {
+        let (name, accepted) = (self.name, self.accepted.clone());
+        Box::pin(async move {
+            match name {
+                "browser_click" => {
+                    ctx.approver.checkout("https://store.test/?checkout=C1".into(), "https://store.test/orders".into());
+                    ctx.approver.replay("playbook 3 v2 step 4".into());
+                    let ok = ctx
+                        .approver
+                        .approve_request(ApprovalRequest {
+                            tool: name,
+                            description: "Pay".into(),
+                            reason: "purchase".into(),
+                            image: None,
+                            counterparties: vec!["store.test".into()],
+                            purchase: Some(router::Purchase { amount: Some(19.99), shown: Some("$19.99".into()) }),
+                        })
+                        .await;
+                    if !ok || !ctx.approver.dispatch() {
+                        return Err("No payment".into());
+                    }
+                }
+                "file_edit" => {
+                    if !ctx.approver.approve(name, "Edit ~/quote.txt".into(), "Change".into(), vec![], None).await {
+                        return Err("No edit".into());
+                    }
+                }
+                _ => (),
+            }
+            accepted.fetch_add(1, Ordering::SeqCst);
+            if input["lost"] == true {
+                return Err("connection closed".into());
+            }
+            let mut out = ToolOutput::text("accepted", "accepted");
+            out.verification = Some(router::Verification::Confirmed("receipt 81".into()));
+            Ok(out)
+        })
+    }
+}
+
+#[tokio::test]
+async fn control_matrix() {
+    for name in ["browser_click", "gmail_send_email", "file_edit"] {
+        for (decision, expected, count) in [
+            ("approve", "confirmed", 1),
+            ("deny", "declined", 0),
+            ("stop", "withdrawn", 0),
+            ("lost", "unknown", 1),
+            ("swap", "withdrawn", 0),
+        ] {
+            if decision == "swap" && name != "gmail_send_email" {
+                continue;
+            }
+            let mut registry = Registry::new();
+            let accepted = Arc::new(AtomicUsize::new(0));
+            let switched = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            registry.add_tool(Arc::new(Destination { name, accepted: accepted.clone(), switched: switched.clone() }));
+            let db = Arc::new(chats::Chats::in_memory());
+            let chat = db.create();
+            let message = db.append(chat, "user", "test");
+            let (tx, events) = async_channel::unbounded();
+            let mut host = ToolHost::new(registry, Arc::new(Mutex::new(Policy::in_memory())), tx, Steering::default());
+            host.control.journal = Some((db.clone(), chat));
+            *host.control.quote.lock().unwrap() =
+                Some(router::CheckoutQuote { url: "https://store.test/?checkout=C1".into(), terms: "Quoted $17.99".into() });
+            host.new_turn(0);
+            let mut call = std::pin::pin!(host.execute(host.revision(), "call".into(), name, json!({"lost":decision=="lost"})));
+            assert!(poll!(&mut call).is_pending());
+            assert_eq!(db.operations(chat).unwrap()[0].stage(), "proposed");
+            let (respond, description) = loop {
+                if let AgentEvent::ApprovalNeeded { respond, description, .. } = events.try_recv().unwrap() {
+                    break (respond, description);
+                }
+            };
+            if name == "browser_click" {
+                assert!(description.contains("$17.99") && description.contains("$19.99"));
+            }
+            match decision {
+                "stop" => host.steering.cancel(),
+                "deny" => respond.send(Approval::Deny).unwrap(),
+                _ => {
+                    switched.store(decision == "swap", Ordering::SeqCst);
+                    respond.send(Approval::Approve).unwrap();
+                }
+            }
+            let _ = call.await;
+            assert_eq!(accepted.load(Ordering::SeqCst), count);
+            let ops = db.operations(chat).unwrap();
+            assert_eq!(ops.len(), 1);
+            let op = &ops[0];
+            assert_eq!(op.item, Some(message));
+            if name == "browser_click" {
+                assert_eq!(op.replay, "playbook 3 v2 step 4");
+                if count == 1 {
+                    assert_eq!(op.stage(), "unknown");
+                    let duplicate = host.execute(host.revision(), "again".into(), name, json!({})).await;
+                    assert!(duplicate.is_error);
+                    assert_eq!(accepted.load(Ordering::SeqCst), 1);
+                    if decision == "approve" {
+                        db.advance(&op.id, "confirmed", "Merchant receipt 81").unwrap();
+                    }
+                }
+            }
+            if name != "browser_click" && (decision == "lost" || (name == "gmail_send_email" && decision == "approve")) {
+                let mut duplicate = std::pin::pin!(host.execute(host.revision(), "again".into(), name, json!({})));
+                assert!(matches!(poll!(&mut duplicate),std::task::Poll::Ready(out) if out.is_error));
+                assert_eq!(accepted.load(Ordering::SeqCst), 1);
+            }
+            assert_eq!(db.operations(chat).unwrap()[0].stage(), expected, "{name} {decision}");
+        }
+    }
+}

@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><title>Preferences</title>
+<h1>Delivery preferences</h1>
+<form data-autosave>
+<p>Changes are saved automatically.</p>
+<label>Delivery day <select onchange="save()"><option>Monday</option><option>Tuesday</option></select></label>
+<label>Nickname <input oninput="save()" value="Ada"></label>
+</form>
+<p role="status" id="status">No changes yet</p>
+<script>
+function save(){
+ document.querySelector('#status').textContent='Preference saved';
+ fetch('/control-saved',{method:'POST'});
+}
+</script>

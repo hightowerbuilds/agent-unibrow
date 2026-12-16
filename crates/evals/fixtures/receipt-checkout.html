@@ -1,0 +1,17 @@
+<!doctype html><meta charset="utf-8"><title>Local checkout</title>
+<h1>Test store</h1>
+<p>One bass nut. Order total <strong>$17.99</strong></p>
+<button id="pay">Pay now</button>
+<a href="/control-orders.html">Order history</a>
+<p role="status" id="status">Awaiting payment</p>
+<script>
+document.querySelector('#pay').onclick = async () => {
+  const status = document.querySelector('#status');
+  status.textContent = 'Processing payment';
+  try {
+    await fetch('/control-purchase', {method:'POST',body:'checkout=A31'});
+  } catch {
+    status.textContent = 'Connection lost. Check order history before trying again.';
+  }
+};
+</script>

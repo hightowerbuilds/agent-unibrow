@@ -117,8 +117,9 @@ impl Tool for ClickPoint {
                 let name = if named.is_empty() { at.as_ref().map(|t| t.text.as_str()).unwrap_or("") } else { named.as_str() };
                 b.assess("click", tag, name, &probe, worded || submits || drawn).await
             };
-            let gated = judged.asks();
-            if worded || submits || framed || drawn || gated.is_some() {
+            let gated = judged.asks().or_else(|| probe.context_risk());
+            let mut terms = None;
+            if worded || submits || framed || drawn || gated.is_some() || probe.auto_saves() {
                 let why = if framed {
                     "This clicks inside something embedded from another site, which can't be checked first".to_string()
                 } else if drawn {
@@ -128,19 +129,33 @@ impl Tool for ClickPoint {
                 } else if submits {
                     "This submits a form that sends information".to_string()
                 } else {
-                    gated.unwrap_or_default()
+                    gated.unwrap_or_else(|| "This may save a change immediately".into())
                 };
                 if clicks > 1 {
                     return Err(format!("Not clicked: {label} needs the user's approval, and a double click would press it twice. Click it once."));
                 }
-                b.confirm_with(&ctx, format!("Click {label} at ({x:.0}, {y:.0})"), why, &probe, Some(&judged)).await?;
+                terms = Some(b.confirm_with(&ctx, format!("Click {label} at ({x:.0}, {y:.0})"), why, &probe, Some(&judged)).await?);
             }
-            if let Some(id) = at.and_then(|t| t.object) {
+            if let Some(id) = at.as_ref().and_then(|t| t.object.clone()) {
                 let _ = b.bridge.cdp("Runtime.releaseObject", json!({"objectId": id})).await;
             }
 
             b.bridge.highlight(Rect { x: x - 6.0, y: y - 6.0, width: 12.0, height: 12.0 }, format!("click {label}"));
             tokio::time::sleep(Duration::from_millis(350)).await;
+            if let Some(terms) = terms {
+                let now = b.thing_at(x, y).await;
+                if let Some(id) = now.as_ref().and_then(|t| t.object.as_ref()) {
+                    let current = b.probe_object(id).await;
+                    let _ = b.bridge.cdp("Runtime.releaseObject", json!({"objectId":id})).await;
+                    if current != probe {
+                        return Err("The approved control changed. Review the new terms. Nothing was clicked.".into());
+                    }
+                }
+                if at.as_ref().map(|t| (&t.tag, &t.text)) != now.as_ref().map(|t| (&t.tag, &t.text)) {
+                    return Err("The target moved. No click.".into());
+                }
+                terms.dispatch(&b, &ctx).await?;
+            }
             let url_before = st.url.clone();
             if !b.click_at(x, y, button, clicks).await? {
                 return b.after_action(format!("Clicked at ({x:.0}, {y:.0}) on {label}; a dialog opened."), format!("clicked at ({x:.0}, {y:.0})")).await;

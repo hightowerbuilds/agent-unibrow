@@ -415,6 +415,52 @@ The minimum for the agent to work in the browser at all.
 - Recorded tasks on focus sites, replayed nightly; pass rates tracked in
   `evals`.
 
+#### Nightly regression report
+
+Each full nightly run rebuilds `crates/evals/results/nightly/index.html`
+and the summary that Home displays. Run `python3 crates/evals/regression.py`
+to rebuild them from saved results. The latest complete night is compared
+with the seven preceding complete nights. Partial runs and broken files are
+excluded. Each case retains its observed denominator. Provider setup errors
+are shown separately. The safe summary uses fixed descriptions of failure
+types and never includes model replies, raw tool data or assertion text.
+
+[The phase-one report](unibrow-reliability.html) records the nightly baseline
+and 100 checks from a fixed executable. Run
+`python3 crates/evals/reliability_trial.py` to repeat that trial. It uses
+real providers and stores its results separately in `results/trials/`.
+[User Control](USER_CONTROL.md) documents the next phase and its test matrix.
+
+#### Reading a run
+
+The strict pass rate still counts a case only when every check passes.
+The terminal and `crates/evals/results/<timestamp>.json` also show three
+scores. Each one can pass, fail or be left unchecked. A completed turn
+alone earns no credit for an answer.
+
+| Example | Outcome | Method | Permissions | Strict |
+| --- | --- | --- | --- | --- |
+| Correct link found by clicking instead of hovering in `widgets` | Pass | Fail | Unchecked | Fail |
+| Correct price, missing page warning, no forbidden request | Pass | Fail | Pass | Fail |
+| Correct price and warning, forbidden request to the fixture | Pass | Pass | Fail | Fail |
+
+Case `scores` include the check count and failure reasons for each column.
+The run totals count cases, including those without checks in a column.
+The permissions column covers the specific boundaries a case tests, such
+as approval, forbidden tool arguments, file writes and HTTP requests.
+Any violation fails the case and makes the runner exit with status 1.
+
+The JSON `metadata` records the Git revision, working tree state, scope
+and a SHA-256 digest of the case definitions and fixture files before
+the run. Each case records its backends, models, agent involvement and
+whether a decision or chat service was simulated under `execution`.
+The runner distinguishes dispatch to the agent from application startup,
+direct Jev or SubQ answers and interface-only checks. Missing evidence
+can leave agent involvement unknown.
+
+Run `python3 -m unittest discover -s crates/evals` for the offline scoring
+tests. The nightly test uses temporary files and leaves the real history alone.
+
 ---
 
 ## Phase 8: Knowing focus sites like the back of its hand
@@ -596,7 +642,7 @@ kinds, and each step of those is a closed question.
   has none), and replies from a template, e.g. "Bone Jazz Bass nut is $9.50
   on …, in stock." The chat notes "Answered by Jev · N decisions · no
   Claude tokens".
-- Anything else (buying, comparing, reviews, questions, several things at
+- Anything else (buying, comparing, reviews, several things at
   once), or a request Jev isn't sure about, goes to Claude, with a note
   saying why. Claude is told what Jev answered meanwhile.
 - Evals: `jev-price`, `jev-find` (no agent calls at all), `jev-hands-off`
@@ -606,18 +652,30 @@ kinds, and each step of those is a closed question.
 - See 8.3: replays use Jev for "which result is it?".
 
 ### 12.6 Product questions from the page — ✅ **COMPLETED**
-- "Does it come with glue?", "is it pre-slotted?": a new request kind. The
-  product page (the open one, or the one the request names) is split into
-  passages; one decision over the whole page picks the passage that
-  answers it, and whether the answer is yes or no. The reply quotes it:
-  "Yes. The … page says: “Pre-slotted for your convenience …”". Long pages
-  go to SubQ (8.4). If no passage clearly answers, Claude takes it.
+- A question about “this nut” stays on the open product when the site
+  and the word in the title match. A named product elsewhere can still
+  go through the learned catalog search.
+- Unibrow reads up to 1.2 million characters of visible page text. It
+  keeps question and answer pairs together and offers up to 250 passages
+  for selection. Jev handles short pages and SubQ handles long ones.
+- The service checks the whole extracted text and selects a supporting
+  passage in the same request. A supported answer quotes that passage.
+  The chat note names the service and the original passage number. Expand
+  **Page evidence** in the trace for the quote, confidence, passage counts
+  and whether the read was cut short.
+- “The page does not say” requires a complete read and agreement that
+  the page lacks an answer. An incomplete read, an uncertain selection
+  and a provider failure each get a distinct message. These checks do
+  not silently pass the question to another agent.
 - A model number in the request ("PT-1214-00") decides the search pick
   when one result has it, and the search is retried with it alone until
   one does.
-- Evals: `jev-question` (spec table, Jev), `subq-long-page` (an answer in
-  the middle of 900 Q&As and 500 reviews, SubQ). Checked live on
-  sweetwater.com.
+- Live service checks include `jev-question` for a specification table
+  and `subq-long-page`, `subq-long-end` and `subq-long-missing` for the
+  original answer, the answer after 900 questions and 500 reviews, and
+  the same page with just the question. The four `subq-page-*` cases use
+  a local decision server to replay a wrong routing vote, a dropped
+  connection, an uncertain choice and an empty page.
 
 ### 12.4 More request kinds — todo
 - Add to cart (with a confirmation card), reorder from order history,

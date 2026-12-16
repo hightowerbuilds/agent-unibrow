@@ -381,7 +381,7 @@ impl Tool for FillForm {
     fn call(&self, _input: Value) -> BoxFuture<'static, ToolResult> {
         Box::pin(async { Err("browser_fill_form needs the tool context".to_string()) })
     }
-    fn call_with(&self, input: Value, _ctx: ToolContext) -> BoxFuture<'static, ToolResult> {
+    fn call_with(&self, input: Value, ctx: ToolContext) -> BoxFuture<'static, ToolResult> {
         let b = self.0.clone();
         Box::pin(async move {
             check_keys(&input, &["fields", "expect"])?;
@@ -417,6 +417,7 @@ impl Tool for FillForm {
                     Value::String(s) => format!("“{}”", shorten(s, 60)),
                     other => other.to_string(),
                 };
+                b.check_edit(&ctx, el, &shown).await?;
                 match b.fill_any(el, value).await {
                     Ok(note) => {
                         report.push(format!("• [{r}] {} ← {shown}.{note}", el.label()));

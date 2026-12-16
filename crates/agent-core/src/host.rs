@@ -3,6 +3,8 @@
 //! as an [`AgentEvent`]. The API backend calls this directly; the CLI
 //! backends reach it through the local MCP server.
 
+use crate::control::{Action, Control};
+use chats::operations::Operation;
 use crate::steering::{Revision, Steering};
 use crate::{AgentEvent, Approval};
 use futures::channel::oneshot;
@@ -21,6 +23,7 @@ const UNCAPPED: &[&str] = &["task_progress"];
 
 #[derive(Clone)]
 pub struct ToolHost {
+    pub(crate) control: Control,
     registry: Registry,
     policy: Arc<Mutex<Policy>>,
     events: async_channel::Sender<AgentEvent>,
@@ -41,13 +44,17 @@ pub struct Outcome {
 }
 
 impl ToolHost {
-    pub fn new(
-        registry: Registry,
-        policy: Arc<Mutex<Policy>>,
-        events: async_channel::Sender<AgentEvent>,
-        steering: Steering,
-    ) -> Self {
-        Self { registry, policy, events, next_id: Arc::new(AtomicU64::new(1)), steering, dispatch: Arc::default(), budget: Arc::default() }
+    pub fn new(registry: Registry, policy: Arc<Mutex<Policy>>, events: async_channel::Sender<AgentEvent>, steering: Steering) -> Self {
+        Self {
+            control: Default::default(),
+            registry,
+            policy,
+            events,
+            next_id: Arc::new(AtomicU64::new(1)),
+            steering,
+            dispatch: Arc::default(),
+            budget: Arc::default(),
+        }
     }
 
     /// A new user turn: the per-turn caps start over.
@@ -110,7 +117,6 @@ impl ToolHost {
 
     async fn execute_call(&self, revision: Revision, id: String, name: &str, input: Value, dispatched: &mut bool) -> Outcome {
         let name = name.to_string();
-        self.emit(AgentEvent::ToolCall { id: id.clone(), name: name.clone(), input: input.clone() });
 
         let fail = |content: String| {
             self.emit(AgentEvent::ToolResult {
@@ -126,9 +132,15 @@ impl ToolHost {
         };
 
         let Some(tool) = self.registry.get(&name) else {
+            self.emit(AgentEvent::ToolCall { id: id.clone(), name: name.clone(), input: input.clone() });
             return fail(format!("No tool named {name}."));
         };
 
+        let plan = self.control.plan.lock().unwrap().clone();
+        if !plan.steps.is_empty() && plan.omitted(&name, "") && (tool.effect() != Effect::Read || name.starts_with("gmail_")) {
+            return fail("The user omitted this step. Do not perform it by any route.".into());
+        }
+        self.emit(AgentEvent::ToolCall { id: id.clone(), name: name.clone(), input: input.clone() });
         // Per-turn caps (6.6). The task checklist stays usable after the
         // call cap, so the agent can note where it stopped (7.4).
         let limits = self.policy.lock().expect("policy lock").limits();
@@ -157,12 +169,34 @@ impl ToolHost {
             site.as_deref().and_then(|s| self.policy.lock().expect("policy lock").scope_check(&name, s));
 
         let decision = self.policy.lock().expect("policy lock").decide(tool.as_ref(), &input);
-        let reason = match (decision, &scope_reason) {
+        let mut reason = match (decision, &scope_reason) {
             (Decision::Ask { reason }, Some(scope)) => Some(format!("{reason}; also {scope}")),
             (Decision::Ask { reason }, None) => Some(reason),
             (Decision::Allow, Some(scope)) => Some(scope.clone()),
             (Decision::Allow, None) => None,
         };
+        if plan.expanded(&name, site.as_deref(), &input) {
+            reason = Some(format!("Beyond the reviewed plan · {} ", reason.unwrap_or_else(|| "new destination".into())));
+        }
+        let mut direct = None;
+        if commits {
+            if !plan.steps.is_empty() && name == "gmail_send_email" {
+                reason = Some("Review recipients and message before sending".into());
+            }
+            if self.control.unresolved(&name) {
+                reason = Some("An earlier submission is unresolved. Check the destination before authorizing another attempt.".into());
+            }
+            let target = if name == "gmail_send_email" {
+                format!("To {} · no attachments", tool.counterparties(&input).join(", "))
+            } else {
+                name.clone()
+            };
+            direct = match self.control.begin(Operation { tool: name.clone(), target, ..Default::default() }, &self.events) {
+                Ok(a) => a,
+                Err(e) => return fail(e),
+            };
+        }
+        let approved_parties = tool.counterparties(&input);
         if let Some(reason) = reason {
             let (tx, rx) = oneshot::channel();
             self.emit(AgentEvent::ApprovalNeeded {
@@ -177,11 +211,16 @@ impl ToolHost {
                 return fail(SUPERSEDED.into());
             };
             match approval {
-                Approval::Deny => return fail("The user declined this action.".into()),
+                Approval::Deny => {
+                    if let Some(action) = &mut direct {
+                        let _ = action.record("declined", "User declined");
+                    }
+                    return fail("The user declined this action.".into());
+                }
                 Approval::AlwaysAllow => {
                     let mut policy = self.policy.lock().expect("policy lock");
                     if tool.effect() == Effect::Commit {
-                        policy.always_allow(&name, tool.counterparties(&input));
+                        policy.always_allow(&name, approved_parties.clone());
                     }
                     if let (Some(site), Some(_)) = (&site, &scope_reason) {
                         policy.allow_site(site);
@@ -194,10 +233,20 @@ impl ToolHost {
             return fail(SUPERSEDED.into());
         }
         if commits {
+            if tool.counterparties(&input) != approved_parties {
+                return fail("Recipients changed. A new decision is required.".into());
+            }
+            if let Some(action) = &mut direct {
+                if let Err(e) =
+                    action.record("approved", "Policy or explicit approval").and_then(|_| action.record("submitted", "Dispatch started"))
+                {
+                    return fail(e);
+                }
+            }
             self.budget().record_commit();
         }
 
-        let approver = Arc::new(CallApprover { host: self.clone(), revision, withdrawn: Default::default() });
+        let approver = Arc::new(CallApprover { state: Default::default(), host: self.clone(), revision, withdrawn: Default::default() });
         let ctx = ToolContext { approver: approver.clone() };
         // The wait has no side effects. Never imply that dropping an
         // already dispatched write could undo it.
@@ -215,8 +264,20 @@ impl ToolHost {
             *dispatched = true;
             result
         };
+        if let Some(a) = &mut direct {
+            a.finish(&result);
+        }
+        let operation = approver.state.lock().unwrap().action.as_ref().map(|a| a.id.clone());
+        approver.finish_step(&result);
+        if let Some(mut run) = approver.state.lock().unwrap().run.take() {
+            run.finish(&result);
+        }
         match result {
             Ok(out) => {
+                if let Some(quote) = out.quote {
+                    *self.control.quote.lock().unwrap() = Some(quote);
+                }
+                let id = operation.unwrap_or(id);
                 if let Some(detail) = out.page_warning {
                     self.emit(AgentEvent::PageWarning { detail });
                 }
@@ -264,13 +325,71 @@ impl ToolHost {
 
 // Keep the originating revision even if a tool discovers it needs
 // approval only after it has inspected the page.
+#[derive(Default)]
+struct CallState {
+    run: Option<Action>,
+    action: Option<Action>,
+    replay: String,
+    checkout: String,
+    history: String,
+}
 struct CallApprover {
+    state: Arc<Mutex<CallState>>,
     host: ToolHost,
     revision: Revision,
     withdrawn: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Approver for CallApprover {
+    fn checkout(&self, url: String, history: String) {
+        let mut state = self.state.lock().unwrap();
+        state.checkout = url;
+        state.history = history;
+    }
+    fn begin_replay(&self, version: String) -> bool {
+        if !self.host.steering.current(self.revision) {
+            return false;
+        }
+        let op = Operation { tool: "playbook_run".into(), target: "Playbook replay".into(), replay: version, ..Default::default() };
+        let Ok(mut run) = self.host.control.begin(op, &self.host.events) else {
+            return false;
+        };
+        if let Some(a) = &mut run
+            && a.record("approved", "Each action checked separately").and_then(|_| a.record("submitted", "Replay started")).is_err()
+        {
+            return false;
+        }
+        self.state.lock().unwrap().run = run;
+        true
+    }
+    fn replay(&self, version: String) {
+        self.state.lock().unwrap().replay = version;
+    }
+    fn finish_step(&self, result: &router::ToolResult) {
+        if let Some(mut action) = self.state.lock().unwrap().action.take() {
+            action.finish(result);
+        }
+    }
+    fn dispatch(&self) -> bool {
+        if !self.host.steering.current(self.revision) {
+            return false;
+        }
+        self.state.lock().unwrap().action.as_mut().is_none_or(|a| a.record("submitted", "Dispatch started").is_ok())
+    }
+    fn permitted_local(&self, tool: &str, description: &str) -> bool {
+        if !self.host.steering.current(self.revision) {
+            return false;
+        }
+        let op = Operation { tool: tool.into(), target: description.lines().next().unwrap_or_default().to_owned(), ..Default::default() };
+        let Ok(mut action) = self.host.control.begin(op, &self.host.events) else { return false };
+        if let Some(a) = &mut action
+            && a.record("approved", "Local policy").is_err()
+        {
+            return false;
+        }
+        self.state.lock().unwrap().action = action;
+        self.dispatch()
+    }
     fn approve(
         &self,
         tool: &'static str,
@@ -279,7 +398,11 @@ impl Approver for CallApprover {
         counterparties: Vec<String>,
         image: Option<ToolImage>,
     ) -> BoxFuture<'static, bool> {
-        self.approve_request(ApprovalRequest { tool, description, reason, counterparties, image, purchase: None })
+        let approval = self.approve_request(ApprovalRequest { tool, description, reason, counterparties, image, purchase: None });
+        let state = self.state.clone();
+        Box::pin(async move {
+            approval.await && state.lock().unwrap().action.as_mut().is_none_or(|a| a.record("submitted", "Dispatch started").is_ok())
+        })
     }
 
     /// Mid-call approvals: these are committing actions (a click on "Place
@@ -289,6 +412,7 @@ impl Approver for CallApprover {
         let host = self.host.clone();
         let revision = self.revision;
         let withdrawn = self.withdrawn.clone();
+        let state = self.state.clone();
         Box::pin(async move {
             if !host.steering.current(revision) {
                 withdrawn.store(true, Ordering::Relaxed);
@@ -313,7 +437,61 @@ impl Approver for CallApprover {
                     reason.push_str(&format!(" (over your {limit} limit for approving purchases automatically)"));
                 }
             }
-            if allowed && !over_limit {
+            let plan = host.control.plan.lock().unwrap().clone();
+            if !plan.steps.is_empty() && plan.omitted(tool, if purchase.is_some() { "Pay" } else { &description }) {
+                return false;
+            }
+            let (replay, checkout, history) = {
+                let s = state.lock().unwrap();
+                (s.replay.clone(), s.checkout.clone(), s.history.clone())
+            };
+            let effect = if purchase.is_some() { "payment" } else { tool };
+            let retry = host.control.unresolved(effect);
+            if purchase.is_some()
+                && let Some((db, chat)) = &host.control.journal
+            {
+                let Ok(ops) = db.operations(*chat) else { return false };
+                let item = db.items(*chat).into_iter().rev().find(|i| i.kind == "user").map(|i| i.id);
+                if ops.iter().any(|o| {
+                    o.tool == "payment"
+                        && (o.unresolved() || o.stage() == "confirmed")
+                        && (o.item == item || (o.stage() == "confirmed" && !checkout.is_empty() && checkout == o.checkout))
+                }) {
+                    host.emit(AgentEvent::Info("Duplicate checkout blocked. Check order history.".into()));
+                    return false;
+                }
+            }
+            if retry {
+                reason.push_str(" · Previous result unresolved. Check before submitting again.");
+            }
+            if purchase.is_some() {
+                if let Some(quote) = host.control.quote.lock().unwrap().as_ref() {
+                    let note = if quote.url == checkout { "Quoted checkout" } else { "Different checkout · verify merchant and terms" };
+                    description = format!("{note}\n{}\nCurrent {description}", quote.terms);
+                }
+            }
+            let target = if purchase.is_some() {
+                format!(
+                    "{} · {}",
+                    counterparties.join(", "),
+                    purchase.as_ref().and_then(|p| p.shown.clone()).unwrap_or_else(|| "amount unknown".into())
+                )
+            } else {
+                description.lines().next().unwrap_or(tool).chars().take(180).collect()
+            };
+            let Ok(mut action) = host
+                .control
+                .begin(Operation { tool: effect.into(), target, replay, checkout, history, ..Default::default() }, &host.events)
+            else {
+                return false;
+            };
+            if allowed && !over_limit && purchase.is_none() && !retry && plan.steps.is_empty() {
+                if let Some(a) = &mut action
+                    && a.record("approved", "Policy").is_err()
+                {
+                    return false;
+                }
+                state.lock().unwrap().action = action;
                 host.budget().record_commit();
                 return true;
             }
@@ -339,6 +517,12 @@ impl Approver for CallApprover {
                     true
                 }
             };
+            if let Some(a) = &mut action
+                && a.record(if ok { "approved" } else { "declined" }, "User decision").is_err()
+            {
+                return false;
+            }
+            state.lock().unwrap().action = action;
             if ok {
                 host.budget().record_commit();
             }

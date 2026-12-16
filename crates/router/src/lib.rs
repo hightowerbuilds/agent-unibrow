@@ -81,6 +81,9 @@ impl FileChange {
 /// What a tool hands back to the model.
 #[derive(Clone, Debug, Default)]
 pub struct ToolOutput {
+    /// Typed evidence from the rail, separate from page or model prose.
+    pub verification: Option<Verification>,
+    pub quote: Option<CheckoutQuote>,
     /// Text returned to the model as the tool_result.
     pub content: String,
     /// One line for the trace pane.
@@ -106,6 +109,20 @@ impl ToolOutput {
 /// running (for example, that the button it was asked to click says
 /// "Place order"). Implemented by the agent's tool host.
 pub trait Approver: Send + Sync {
+    fn permitted_local(&self, _tool: &str, _description: &str) -> bool {
+        true
+    }
+    /// Bind an approval to one immutable replay step.
+    fn begin_replay(&self, _version: String) -> bool {
+        true
+    }
+    fn replay(&self, _version: String) {}
+    fn finish_step(&self, _result: &ToolResult) {}
+    /// Browser approval is provisional until the target is checked again.
+    fn dispatch(&self) -> bool {
+        true
+    }
+    fn checkout(&self, _url: String, _history: String) {}
     /// Resolves to true if the user approves (or has pre-approved this tool
     /// for these counterparties).
     /// `image` is shown on the approval card (e.g. a screenshot of the form
@@ -263,4 +280,17 @@ impl Registry {
     pub fn is_empty(&self) -> bool {
         self.tools.is_empty()
     }
+}
+
+#[derive(Clone, Debug)]
+pub enum Verification {
+    Confirmed(String),
+    Failed(String),
+    Pending,
+}
+
+#[derive(Clone, Debug)]
+pub struct CheckoutQuote {
+    pub url: String,
+    pub terms: String,
 }

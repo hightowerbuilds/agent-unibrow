@@ -14,6 +14,20 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::{Duration, Instant};
 
+async fn isolated_page_read(bridge: &BrowserBridge, expression: &str) -> Result<Value, String> {
+    let tree = bridge.cdp("Page.getFrameTree", json!({})).await?;
+    let frame = tree["frameTree"]["frame"]["id"].as_str().ok_or("No main frame to read.")?;
+    let world = bridge.cdp("Page.createIsolatedWorld", json!({"frameId": frame, "worldName": "unibrow"})).await?;
+    let ctx = world["executionContextId"].as_i64().ok_or("Couldn't isolate the page read.")?;
+    let params = json!({"expression": expression, "contextId": ctx, "returnByValue": true, "timeout": 3000});
+    let mut r = bridge.cdp("Runtime.evaluate", params).await?;
+    if r.get("exceptionDetails").is_some() || r["result"]["value"].is_null() {
+        return Err("Couldn't read the page text. Check that the page has finished loading.".into());
+    }
+
+    Ok(r["result"]["value"].take())
+}
+
 /// Characters of page outline returned after an action.
 const AFTER_ACTION_CHARS: usize = 6_000;
 /// Characters returned by `browser_read` unless asked otherwise.
@@ -113,7 +127,9 @@ const PROBE_FN: &str = r#"function(sel){
     if (t.length >= 40) { context = t.slice(0, 600); break; }
     if (a.tagName === 'BODY') break;
   }
-  return { tag, type, sensitive: isSensitive(el), isSubmit, inForm: !!form, pressable, name, link, submitName, nearby,
+  const automatic = !!el.closest?.('[data-autosave]:not([data-autosave=false]),[data-auto-save]') ||
+    /submit\s*\(|requestSubmit|fetch\s*\(|save|sendBeacon/i.test((el.getAttribute('onchange')||'')+' '+(el.getAttribute('oninput')||''));
+  return { automatic, tag, type, sensitive: isSensitive(el), isSubmit, inForm: !!form, pressable, name, link, submitName, nearby,
            multiline, rich: !!el.isContentEditable, href, disabled, context,
            method: form ? String(form.method || 'get').toLowerCase() : '',
            isSearch, hasSensitive: fields.some(isSensitive), values };
@@ -136,8 +152,9 @@ const FOCUSED_JS: &str = r#"(() => {
 })()"#;
 
 /// What the probe found out about an element and its form.
-#[derive(Default)]
+#[derive(Default, PartialEq)]
 struct Probe {
+    automatic: bool,
     tag: String,
     /// A box for several lines (textarea, rich editor), and whether rich.
     multiline: bool,
@@ -168,6 +185,7 @@ struct Probe {
 impl Probe {
     fn from(v: &Value) -> Self {
         Self {
+            automatic: v["automatic"].as_bool().unwrap_or(false),
             tag: v["tag"].as_str().unwrap_or("").to_string(),
             href: v["href"].as_str().unwrap_or("").to_string(),
             disabled: v["disabled"].as_bool().unwrap_or(false),
@@ -250,13 +268,15 @@ mod scrolling;
 mod session;
 mod spend;
 mod tabs;
+mod terms;
 mod verify;
+pub use verify::order_receipt;
 mod visual;
 
 pub use extract::watch_value;
+pub use jev_sites::{Handled, PageAnswer, PageStatus, handle as jev_handle, learn as jev_learn, site_words as jev_site_words};
 
 pub use playbooks::{Decider, Decision, WordMatch};
-pub use jev_sites::{Handled, handle as jev_handle, learn as jev_learn, site_words as jev_site_words};
 
 /// The browser tools. Page-changing ones on focus sites are recorded in
 /// `store` for site maps and playbooks (Phase 8).
@@ -710,6 +730,7 @@ impl Browser {
         let changes = Self::changes_since(before.as_ref(), after.as_ref());
         // Verify (6.9): Jev reads the page after an approved action and says
         // whether it took effect, failed, or can't be told yet.
+        let mut verification = None;
         if let Some((action, expected, url_before)) = verify.judge.filter(|_| self.gate.available()) {
             let st = self.state().await.unwrap_or_default();
             let evidence = if changes.is_empty() { page.clone() } else { changes.clone() };
@@ -726,6 +747,13 @@ impl Browser {
                 })
                 .await;
             if outcome.answered() {
+                verification = Some(match outcome.verdict() {
+                    gate::Verdict::Failed => router::Verification::Failed("The page reported a failure".into()),
+                    gate::Verdict::Succeeded if !changes.is_empty() => {
+                        router::Verification::Confirmed("Page change and positive verification".into())
+                    }
+                    _ => router::Verification::Pending,
+                });
                 lines.push(outcome.line(&action));
             }
         }
@@ -734,7 +762,7 @@ impl Browser {
         // A frozen page can't produce a screenshot.
         let evidence = if dialog_open { Vec::new() } else { self.screenshot(55, 0.5).await.into_iter().collect() };
         let changes = if changes.is_empty() { String::new() } else { format!("\n\n{changes}") };
-        Ok(ToolOutput { content: format!("{what}{changes}\n\n{page}"), summary, evidence, ..Default::default() })
+        Ok(ToolOutput { verification, content: format!("{what}{changes}\n\n{page}"), summary, evidence, ..Default::default() })
     }
 
     async fn element(&self, r: &str) -> Result<Element, String> {
@@ -1004,12 +1032,6 @@ impl Browser {
 
     /// Asks the user before an action that commits, showing the form's
     /// values and a screenshot. Returns an error if they decline. (6.2)
-    async fn confirm(&self, ctx: &ToolContext, action: String, why: String, probe: &Probe) -> Result<(), String> {
-        self.confirm_with(ctx, action, why, probe, None).await
-    }
-
-    /// [`Self::confirm`], with the gate's judgment (6.8) when there is
-    /// one: it goes on the card, and a likely purchase gets its amount.
     async fn confirm_with(
         &self,
         ctx: &ToolContext,
@@ -1017,7 +1039,8 @@ impl Browser {
         why: String,
         probe: &Probe,
         judged: Option<&gate::Assessment>,
-    ) -> Result<(), String> {
+    ) -> Result<terms::Terms, String> {
+        let terms = terms::Terms::read(self).await?;
         let st = self.state().await?;
         let place = site(&st.url);
         let shot = self.screenshot(70, 1.0).await.ok();
@@ -1028,7 +1051,8 @@ impl Browser {
             format!("{action} on {place}\n{}\n\n{values}", st.url)
         };
         // Spending guard (6.6): purchases carry their amount to the card.
-        let buys = spend::is_purchase(&action, probe) || judged.is_some_and(|j| j.purchase());
+        let buys = spend::is_purchase(&action, probe) || probe.charges() || judged.is_some_and(|j| j.purchase());
+        ctx.approver.checkout(if buys { st.url.clone() } else { String::new() }, if buys { terms.history() } else { String::new() });
         let purchase = if buys { Some(spend::detect(self, &action, probe).await) } else { None };
         let reason = match judged.filter(|j| j.answered()) {
             Some(j) => format!("{why} on {place} · {}", j.note()),
@@ -1045,7 +1069,7 @@ impl Browser {
                 purchase,
             })
             .await;
-        if ok { Ok(()) } else { Err(format!("The user declined: {action}.")) }
+        if ok { Ok(terms) } else { Err(format!("The user declined: {action}.")) }
     }
 
     async fn key(&self, key: &KeySpec, modifiers: i64) -> Result<(), String> {
@@ -1328,8 +1352,9 @@ impl Tool for Click {
             } else {
                 b.assess("click", &el.role, &el.name, &probe, worded || submits).await
             };
-            let gated = judged.asks();
-            let commits = worded || submits || gated.is_some();
+            let gated = judged.asks().or_else(|| probe.context_risk());
+            let commits = worded || submits || gated.is_some() || (probe.auto_saves() && !info.field);
+            let mut terms = None;
             // What the action was expected to do, for the verify step (6.9).
             let mut expected: Option<String> = None;
             if commits {
@@ -1338,7 +1363,7 @@ impl Tool for Click {
                 } else if submits {
                     "This submits a form that sends information".to_string()
                 } else {
-                    gated.clone().unwrap_or_default()
+                    gated.clone().unwrap_or_else(|| "This control may save changes immediately".into())
                 };
                 if clicks > 1 {
                     return Err(format!(
@@ -1346,8 +1371,8 @@ impl Tool for Click {
                         el.label()
                     ));
                 }
-                b.confirm_with(&ctx, format!("Click {}", el.label()), why, &probe, Some(&judged)).await?;
-                if !worded && !submits {
+                terms = Some(b.confirm_with(&ctx, format!("Click {}", el.label()), why, &probe, Some(&judged)).await?);
+                if !worded && !submits && gated.is_some() {
                     notes.push(format!("Asked the user first: {}.", gated.unwrap_or_default()));
                 }
                 expected = Some(judged.expectation().unwrap_or_else(|| {
@@ -1368,6 +1393,7 @@ impl Tool for Click {
                 let rect = match b.rect(&el).await {
                     Ok(rect) => rect,
                     // Re-rendered again since it was found: once more by role and name.
+                    Err(e) if commits => return Err(e),
                     Err(e) => match b.resolve(r).await {
                         Ok((fresh, Some(n), rr)) => {
                             let rect = b.rect(&fresh).await.map_err(|_| e)?;
@@ -1385,6 +1411,12 @@ impl Tool for Click {
                 // Clicks into text fields only focus them; nothing to watch.
                 let base = if info.field { None } else { Some(b.watch(&el).await) };
                 let (x, y) = (rect.x + rect.width * info.point.0, rect.y + rect.height * info.point.1);
+                if let Some(terms) = terms.take() {
+                    if b.probe(&el).await != probe || b.target_info(&el).await.covered.is_some() {
+                        return Err("The approved control changed. Review the new terms. Nothing was clicked.".into());
+                    }
+                    terms.dispatch(&b, &ctx).await?;
+                }
                 if !b.click_at(x, y, button, clicks).await? {
                     break None; // a dialog opened: its notice says what happened
                 }
@@ -1505,6 +1537,7 @@ impl Tool for Type {
             b.bridge.highlight(rect, format!("type into {}", el.label()));
             // Text fields get the text typed; date, time and similar inputs
             // get their value set; rich text editors get it line by line.
+            b.check_edit(&ctx, &el, &text).await?;
             let note = b.type_into(&el, &text, clear).await?;
             let url_before = b.state().await.map(|s| s.url).unwrap_or_default();
             // Why the user was asked, for the verify step (6.9).
@@ -1536,9 +1569,18 @@ impl Tool for Type {
                 };
                 // The gate (6.8): what Enter here would do, by Jev.
                 let judged = b.assess("press Enter in", &el.role, &el.name, &probe, ask.is_some()).await;
-                let ask = ask.or_else(|| judged.asks().map(|why| (format!("Press Enter in {}{}", el.label(), probe.pressing()), why)));
+                let ask = ask.or_else(|| {
+                    judged
+                        .asks()
+                        .or_else(|| probe.context_risk())
+                        .map(|why| (format!("Press Enter in {}{}", el.label(), probe.pressing()), why))
+                });
                 if let Some((action, why)) = ask {
-                    b.confirm_with(&ctx, action, why, &probe, Some(&judged)).await?;
+                    let terms = b.confirm_with(&ctx, action, why, &probe, Some(&judged)).await?;
+                    if b.probe_focused().await != probe {
+                        return Err("The focused control changed. No key sent.".into());
+                    }
+                    terms.dispatch(&b, &ctx).await?;
                     approved = Some(judged.expectation().unwrap_or_else(|| {
                         format!("Enter in {} submitted or sent what was typed, and the page accepted it without an error", el.label())
                     }));
@@ -1677,12 +1719,18 @@ impl Tool for Press {
                     let action = format!("press {combo} {}", if probe.pressable { "on" } else { "in a field whose form button is" });
                     b.assess(&action, role, name, &probe, ask.is_some()).await
                 };
-                let ask = ask.or_else(|| judged.asks().map(|why| (format!("Press {combo}{}", probe.pressing()), why)));
+                let ask = ask.or_else(|| {
+                    judged.asks().or_else(|| probe.context_risk()).map(|why| (format!("Press {combo}{}", probe.pressing()), why))
+                });
                 if let Some((action, why)) = ask {
                     if times > 1 {
                         return Err(format!("{action} needs the user's approval; press it once, not {times} times."));
                     }
-                    b.confirm_with(&ctx, action.clone(), why, &probe, Some(&judged)).await?;
+                    let terms = b.confirm_with(&ctx, action.clone(), why, &probe, Some(&judged)).await?;
+                    if b.probe_focused().await != probe {
+                        return Err("The focused control changed. No key sent.".into());
+                    }
+                    terms.dispatch(&b, &ctx).await?;
                     approved = Some(judged.expectation().unwrap_or_else(|| {
                         format!("{action} did what the button or form says, and the page accepted it without an error")
                     }));
@@ -2047,7 +2095,10 @@ impl Tool for Select {
     fn describe_call(&self, input: &Value) -> String {
         format!("Select “{}” in {}", input["option"].as_str().unwrap_or(""), input["ref"].as_str().unwrap_or(""))
     }
-    fn call(&self, input: Value) -> BoxFuture<'static, ToolResult> {
+    fn call(&self, _: Value) -> BoxFuture<'static, ToolResult> {
+        Box::pin(async { Err("Selection requires an approval context".into()) })
+    }
+    fn call_with(&self, input: Value, ctx: ToolContext) -> BoxFuture<'static, ToolResult> {
         let b = self.0.clone();
         Box::pin(async move {
             check_keys(&input, &["ref", "option"])?;
@@ -2057,6 +2108,7 @@ impl Tool for Select {
             let r = r.as_str();
             let rect = b.rect(&el).await?;
             b.bridge.highlight(rect, format!("select “{option}”"));
+            b.check_edit(&ctx, &el, &option).await?;
             let f = format!(
                 r#"function(){{
   if (this.tagName !== 'SELECT') return {{ok:false, error:'not a <select>'}};
@@ -2175,16 +2227,7 @@ impl Browser {
     /// If navigation invalidates the context, fail rather than running in
     /// the page's default world or reporting a misleading zero matches.
     async fn isolated_read(&self, expression: &str) -> Result<Value, String> {
-        let tree = self.bridge.cdp("Page.getFrameTree", json!({})).await?;
-        let frame = tree["frameTree"]["frame"]["id"].as_str().ok_or("No main frame to read.")?;
-        let world = self.bridge.cdp("Page.createIsolatedWorld", json!({"frameId": frame, "worldName": "unibrow"})).await?;
-        let ctx = world["executionContextId"].as_i64().ok_or("Couldn't isolate the page read.")?;
-        let params = json!({"expression": expression, "contextId": ctx, "returnByValue": true, "timeout": 3000});
-        let mut r = self.bridge.cdp("Runtime.evaluate", params).await?;
-        if r.get("exceptionDetails").is_some() || r["result"]["value"].is_null() {
-            return Err("Couldn't read the page text. Check that the page has finished loading.".into());
-        }
-        Ok(r["result"]["value"].take())
+        isolated_page_read(&self.bridge, expression).await
     }
 
     async fn find_text(&self, text: &str, copy: bool) -> Result<Value, String> {

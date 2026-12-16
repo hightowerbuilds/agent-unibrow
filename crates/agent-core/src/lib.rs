@@ -17,6 +17,7 @@
 mod backends;
 mod client;
 mod host;
+pub mod control;
 mod mcp;
 pub mod models;
 mod prompt;
@@ -154,6 +155,11 @@ pub enum Approval {
 pub type ApprovalSender = oneshot::Sender<Approval>;
 
 pub enum AgentEvent {
+    Operation {
+        id: String,
+        phase: &'static str,
+        detail: String,
+    },
     /// Backend status worth recording (session started, which account).
     Info(String),
     /// A browser scan detected instructions addressed to the agent.
@@ -204,14 +210,17 @@ pub enum AgentEvent {
 }
 
 pub struct AgentHandle {
-    tx: async_channel::Sender<(String, u64)>,
+    tx: async_channel::Sender<(String, u64, control::Plan)>,
     steering: Steering,
 }
 
 impl AgentHandle {
     /// Queues a user message. Returns false if the agent thread has exited.
     pub fn send(&self, text: String) -> bool {
-        self.tx.try_send((text, self.steering.stops())).is_ok()
+        self.send_reviewed(text, Default::default())
+    }
+    pub fn send_reviewed(&self, text: String, plan: control::Plan) -> bool {
+        self.tx.try_send((text, self.steering.stops(), plan)).is_ok()
     }
 
     /// Adds to the turn in progress (chats roadmap C3): the message reaches
@@ -238,9 +247,20 @@ pub fn spawn(
     policy: Arc<Mutex<Policy>>,
     resume: Option<Value>,
 ) -> (AgentHandle, async_channel::Receiver<AgentEvent>) {
+    spawn_in_chat(settings, api_key, registry, policy, resume, None)
+}
+
+pub fn spawn_in_chat(
+    settings: Settings,
+    api_key: Option<String>,
+    registry: Registry,
+    policy: Arc<Mutex<Policy>>,
+    resume: Option<Value>,
+    journal: Option<(Arc<chats::Chats>, chats::ChatId)>,
+) -> (AgentHandle, async_channel::Receiver<AgentEvent>) {
     let steering = Steering::default();
     let steering_for_agent = steering.clone();
-    let (in_tx, in_rx) = async_channel::unbounded::<(String, u64)>();
+    let (in_tx, in_rx) = async_channel::unbounded::<(String, u64, control::Plan)>();
     let (ev_tx, ev_rx) = async_channel::unbounded::<AgentEvent>();
     std::thread::Builder::new()
         .name("agent-core".into())
@@ -252,7 +272,8 @@ pub fn spawn(
                 .expect("tokio runtime");
             rt.block_on(async move {
                 let steering = steering_for_agent;
-                let host = host::ToolHost::new(registry, policy, ev_tx.clone(), steering.clone());
+                let mut host = host::ToolHost::new(registry, policy, ev_tx.clone(), steering.clone());
+                host.control.journal = journal;
                 let turns = host.clone();
                 let mut backend = match backends::Backend::start(&settings, api_key, host, ev_tx.clone(), resume).await {
                     Ok(b) => b,
@@ -262,7 +283,7 @@ pub fn spawn(
                     }
                 };
                 loop {
-                    let (text, stops) = tokio::select! {
+                    let (text, stops, plan) = tokio::select! {
                         biased;
                         t = in_rx.recv() => match t {
                             Ok(t) => t,
@@ -276,9 +297,10 @@ pub fn spawn(
                                 continue;
                             }
                             let _ = ev_tx.try_send(AgentEvent::Steered { count: queued.len(), late: true });
-                            (prompt::steer_turn(&queued), stops)
+                            (prompt::steer_turn(&queued), stops, turns.control.plan.lock().unwrap().clone())
                         }
                     };
+                    *turns.control.plan.lock().unwrap() = plan;
                     let mut next = Some(text);
                     while let Some(text) = next.take() {
                         // Each user message gets fresh per-turn caps (6.6).

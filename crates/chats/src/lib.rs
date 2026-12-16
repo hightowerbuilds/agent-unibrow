@@ -23,6 +23,7 @@ use std::path::PathBuf;
 use std::sync::Mutex;
 
 pub mod changes;
+pub mod operations;
 pub mod progress;
 pub use changes::{ChangeRecord, OpId};
 pub use progress::{TaskPlan, TaskProgress, TaskStep};
@@ -63,6 +64,7 @@ pub struct StoredItem {
 }
 
 pub struct Chats {
+    record_actions: bool,
     conn: Mutex<Connection>,
 }
 
@@ -179,6 +181,14 @@ impl Chats {
         Self::open(Connection::open_in_memory().expect("in-memory sqlite")).expect("schema")
     }
 
+    /// The UI can still display a temporary chat if the on-disk store
+    /// failed. Never dispatch a write with a volatile recovery record.
+    pub fn read_only_fallback() -> Self {
+        let mut db = Self::in_memory();
+        db.record_actions = false;
+        db
+    }
+
     fn open(conn: Connection) -> Result<Self, String> {
         conn.execute_batch(
             "PRAGMA journal_mode=WAL;
@@ -215,12 +225,13 @@ impl Chats {
         )
         .map_err(|e| format!("can't set up the chat database: {e}"))?;
         conn.execute_batch(changes::SCHEMA).map_err(|e| format!("can't set up the change log: {e}"))?;
+        conn.execute_batch(operations::SCHEMA).map_err(|e| format!("cannot open action history: {e}"))?;
         // Operation ids on items (the change log's clock); older databases
         // gain the columns, which then fail as duplicates.
         for col in ["replica TEXT", "lamport INTEGER"] {
             let _ = conn.execute(&format!("ALTER TABLE items ADD COLUMN {col}"), []);
         }
-        Ok(Self { conn: Mutex::new(conn) })
+        Ok(Self { record_actions: true, conn: Mutex::new(conn) })
     }
 
     fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {

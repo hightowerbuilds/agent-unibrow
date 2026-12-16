@@ -25,7 +25,18 @@ pub enum Event {
     /// Learning finished: what the site can do now, or why it failed.
     Learned { site: String, result: Result<Vec<&'static str>, String> },
     /// A request handled by Jev; `subq_calls` of the `calls` went to SubQ.
-    Answer { id: u64, text: String, calls: u64, subq_calls: u64, secs: f32 },
+    Answer {
+        id: u64,
+        text: String,
+        calls: u64,
+        subq_calls: u64,
+        secs: f32,
+    },
+    Page {
+        id: u64,
+        answer: rail_browser::tools::PageAnswer,
+        secs: f32,
+    },
     /// A request Jev couldn't handle; it goes to Claude.
     Fallback { id: u64, reason: String },
 }
@@ -54,7 +65,8 @@ pub fn spawn(store: Arc<Browsing>, bridge: BrowserBridge) -> (async_channel::Sen
                             Job::Learn { site, start } => learn(&store, &bridge, &tx, site, start).await,
                             Job::Handle { id, site, text } => {
                                 let started = Instant::now();
-                                let ev = match Jev::from_saved_key() {
+                                let client = crate::test_hooks::decision_port().map(Jev::local_fixture).or_else(Jev::from_saved_key);
+                                let ev = match client {
                                     None => Event::Fallback { id, reason: "no Jev or SubQ key is saved".into() },
                                     Some(jev) => match jev_handle(&bridge, &jev, &site, &text).await {
                                         Ok(Handled::Answer { text }) => {
@@ -66,6 +78,7 @@ pub fn spawn(store: Arc<Browsing>, bridge: BrowserBridge) -> (async_channel::Sen
                                                 secs: started.elapsed().as_secs_f32(),
                                             }
                                         }
+                                        Ok(Handled::Page(answer)) => Event::Page { id, answer, secs: started.elapsed().as_secs_f32() },
                                         Ok(Handled::NotForJev(reason)) => Event::Fallback { id, reason },
                                         Err(e) => Event::Fallback { id, reason: format!("Jev ran into a problem ({e})") },
                                     },

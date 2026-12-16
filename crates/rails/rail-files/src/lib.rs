@@ -112,6 +112,9 @@ fn run_plan(
         if plan.ask && !ctx.approver.approve(tool, plan.card.clone(), plan.reason.clone(), Vec::new(), None).await {
             return Err("The user declined this action. Nothing was changed.".into());
         }
+        if !plan.ask && !ctx.approver.permitted_local(tool, &plan.card) {
+            return Err("Local change stopped.".into());
+        }
         let mut out = blocking(plan.apply).await?;
         if !plan.ask {
             out.content.push_str("\n(New items in the workspace's Files folder don't need the user's approval.)");

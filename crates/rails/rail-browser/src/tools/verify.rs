@@ -609,3 +609,41 @@ mod tests {
         assert!(typed_line("e1", "x", "abc", &json!(null)).is_none());
     }
 }
+
+/// A read-only receipt check. No navigation, clicking or page-supplied
+/// scripts. Require an order identifier for the original checkout, at the
+/// same origin and on the linked order history or the original checkout.
+pub async fn order_receipt(bridge: &crate::bridge::BrowserBridge, checkout: &str, history: &str) -> Option<String> {
+    let original = url::Url::parse(checkout).ok()?;
+    let key = original.query_pairs().find(|(k, v)| k == "checkout" && !v.is_empty())?.1.to_string();
+    let current = bridge.state().await.ok()?.url;
+    if (current != history && current != checkout) || url::Url::parse(&current).ok()?.origin() != original.origin() {
+        return None;
+    }
+    let value = super::isolated_page_read(
+        bridge,
+        r#"({url:location.href,orders:Array.from(document.querySelectorAll('[data-checkout][data-order-id]'))
+           .filter(e=>e.getClientRects().length && e.innerText.trim())
+           .map(e=>[e.dataset.checkout,e.dataset.orderId,e.dataset.paymentState,e.innerText])})"#,
+    )
+    .await
+    .ok()?;
+    if value["url"] != current {
+        return None;
+    }
+    let mut matches = value["orders"].as_array()?.iter().filter(|r| r[0] == key);
+    let row = matches.next()?;
+    let id = row[1].as_str()?;
+    let visible = row[3].as_str()?.to_lowercase();
+    if matches.next().is_some()
+        || row[2] != "paid"
+        || id.is_empty()
+        || id.len() > 80
+        || !visible.contains(&id.to_lowercase())
+        || !visible.contains("paid")
+        || ["unpaid", "not paid", "pending", "failed", "refunded", "cancelled"].iter().any(|s| visible.contains(s))
+    {
+        return None;
+    }
+    Some(format!("Merchant receipt {id}"))
+}

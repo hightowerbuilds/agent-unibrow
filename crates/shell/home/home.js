@@ -279,7 +279,15 @@ function drawActivity(trace, evals) {
     kids.push(el('p', { class: 'hint' }, 'Nothing yet this session.'));
   }
   kids.push(el('p', { class: 'buttons' }, button('Open the full trace', { cmd: 'show', tab: 'trace' })));
-  if (evals) {
+  if (evals?.issues) {
+    const line = `Nightly · ${evals.run.slice(0, 10)} · ${evals.available_passes}/${evals.total} passed · ${evals.missing} unavailable · ${evals.passed}/${evals.total} strict`;
+    kids.push(el('p', { class: 'hint', id: 'evals' }, line));
+    for (const item of evals.issues) {
+      const score = item.axes.length ? ' · ' + item.axes.join(', ') : '';
+      kids.push(el('p', { class: 'hint' },
+        `${item.name} · ${item.status} · missed ${item.prior_failures} of ${item.prior_seen} prior runs${score} · ${item.example}`));
+    }
+  } else if (evals) {
     const line = `Latest eval run (${evals.run}): ${evals.passed} of ${evals.total} passed` + (evals.failed.length ? `; failed: ${evals.failed.join(', ')}` : '');
     kids.push(el('p', { class: 'hint', id: 'evals' }, line));
   }

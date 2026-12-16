@@ -512,6 +512,9 @@ impl Tool for PlaybookRun {
             if pb.steps.len() > MAX_STEPS {
                 return Err(format!("Playbook “{}” has more than {MAX_STEPS} steps; it won't be replayed.", pb.name));
             }
+            if !ctx.approver.begin_replay(format!("{} · playbook {} v{}", pb.name, pb.id, pb.version)) {
+                return Err("Replay stopped before dispatch".into());
+            }
             let decider = crate::jev::decider();
             let mut log: Vec<String> = Vec::new();
             let mut last: Option<ToolOutput> = None;
@@ -584,7 +587,10 @@ impl Tool for PlaybookRun {
                         return Self::fell_off(&b, &store, &pb, &log, why).await;
                     }
                 };
-                match tool.call_with(args, ctx.clone()).await {
+                ctx.approver.replay(format!("playbook {} v{} step {n}", pb.id, pb.version));
+                let result = tool.call_with(args, ctx.clone()).await;
+                ctx.approver.finish_step(&result);
+                match result {
                     Ok(out) => last = Some(out),
                     Err(e) => {
                         let why = format!("step {n} ({}) failed: {e}", step.describe());
@@ -623,6 +629,9 @@ impl Tool for PlaybookRun {
                     last.content
                 ),
                 summary: format!("ran “{}” v{} ({} steps)", pb.name, pb.version, pb.steps.len()),
+                verification: Some(router::Verification::Confirmed(
+                    "Replay reached its last step. Check individual actions separately.".into(),
+                )),
                 evidence: last.evidence,
                 ..Default::default()
             })

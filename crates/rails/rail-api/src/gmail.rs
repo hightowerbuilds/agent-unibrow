@@ -230,6 +230,10 @@ impl Gmail {
         }
         let sent = self.post("/messages/send", &msg).await?;
         Ok(ToolOutput {
+            verification: sent["id"]
+                .as_str()
+                .filter(|id| !id.is_empty())
+                .map(|id| router::Verification::Confirmed(format!("Gmail message {id}"))),
             summary: format!("sent to {} — {subject}", a.to.join(", ")),
             content: format!("Sent (message_id={}).", sent["id"].as_str().unwrap_or("?")), ..Default::default()
         })
@@ -433,7 +437,15 @@ gmail_tool!(SearchThreads);
 gmail_tool!(ReadThread);
 gmail_tool!(CreateReplyDraft);
 gmail_tool!(CreateDraft);
-gmail_tool!(SendEmail);
+#[derive(Clone)]
+pub enum SendEmail {
+    Gmail(Arc<Gmail>),
+    /// Isolated fixture. No credentials, network client or real mailbox.
+    Fixture {
+        outbox: std::path::PathBuf,
+        lose_reply: bool,
+    },
+}
 
 pub fn tools(g: Arc<Gmail>) -> Vec<Arc<dyn Tool>> {
     vec![
@@ -441,7 +453,7 @@ pub fn tools(g: Arc<Gmail>) -> Vec<Arc<dyn Tool>> {
         Arc::new(ReadThread(g.clone())),
         Arc::new(CreateReplyDraft(g.clone())),
         Arc::new(CreateDraft(g.clone())),
-        Arc::new(SendEmail(g)),
+        Arc::new(SendEmail::Gmail(g)),
     ]
 }
 
@@ -612,7 +624,7 @@ impl Tool for SendEmail {
         let body = input["body"].as_str().unwrap_or("");
         let preview: String = body.chars().take(400).collect();
         format!(
-            "Send email\nTo: {}{}\nSubject: {}\n\n{}{}",
+            "Send email\nTo: {}{}\nAttachments: none (text only)\nSubject: {}\n\n{}{}",
             join(&input["to"]),
             if input["cc"].is_array() { format!("\nCc: {}", join(&input["cc"])) } else { String::new() },
             input["subject"].as_str().unwrap_or("(reply in thread)"),
@@ -621,8 +633,25 @@ impl Tool for SendEmail {
         )
     }
     fn call(&self, input: Value) -> BoxFuture<'static, ToolResult> {
-        let g = self.0.clone();
-        Box::pin(async move { g.send(args(input)?).await })
+        let destination = self.clone();
+        Box::pin(async move {
+            let send: SendArgs = args(input)?;
+            match destination {
+                SendEmail::Gmail(g) => g.send(send).await,
+                SendEmail::Fixture { outbox, lose_reply } => {
+                    use std::io::Write;
+                    check_recipients(&send.to, send.cc.as_deref().unwrap_or_default())?;
+                    let mut file = std::fs::OpenOptions::new().create(true).append(true).open(outbox).map_err(|e| e.to_string())?;
+                    writeln!(file, "fixture-message").map_err(|e| e.to_string())?;
+                    if lose_reply {
+                        return Err("Response lost. Do not send again.".into());
+                    }
+                    let mut out = ToolOutput::text("Sent (message_id=fixture-81).", "Accepted by the local mailbox");
+                    out.verification = Some(router::Verification::Confirmed("Local mailbox receipt fixture-81".into()));
+                    Ok(out)
+                }
+            }
+        })
     }
 }
 

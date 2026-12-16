@@ -25,11 +25,14 @@
     const answers = ['It depends on the neck, but most owners had no trouble.', 'A light sanding of the base usually does it.',
       'Several buyers report it works well; measure your slot first.', 'Not without a little filing by a tech.',
       'Yes, owners say it holds tune better than the stock plastic nut.'];
+    const evidence = new URLSearchParams(location.search).get('evidence') || 'middle';
+    const question = '<b>Q: Does this nut come with glue?</b>';
+    const answer = '<br>A: Yes. Every nut ships with a small tube of nut glue in the box, enough for one install.';
     const qa = document.getElementById('qa');
     let html = '';
     for (let i = 0; i < 900; i++) {
-      if (i === 517) {
-        html += '<div class="qa"><b>Q: Does this nut come with glue?</b><br>A: Yes. Every nut ships with a small tube of nut glue in the box, enough for one install.</div>';
+      if (i === 517 && evidence === 'middle') {
+        html += `<div class="qa">${question}${answer}</div>`;
       }
       html += `<div class="qa"><b>Q: How does it do with ${topics[i % topics.length]} (question ${i + 1})?</b><br>A: ${answers[(i * 7) % answers.length]}</div>`;
     }
@@ -40,5 +43,11 @@
       rev += `<div class="review">★★★★★ ${words[i % words.length]}. ${words[(i + 2) % words.length]}, and ${words[(i + 4) % words.length].toLowerCase()}. Review ${i + 1}.</div>`;
     }
     document.getElementById('reviews').innerHTML = rev;
+    if (evidence === 'end' || evidence === 'missing') {
+      // The negative control keeps the exact question but no answer.
+      document.querySelector('main').insertAdjacentHTML('beforeend',
+        `<div class="qa">${question}${evidence === 'end' ? answer : ''}</div>`);
+    }
+    if (evidence === 'empty') document.body.replaceChildren();
   </script>
 </body></html>

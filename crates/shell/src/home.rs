@@ -402,9 +402,15 @@ pub fn settings_state(status: &Status) -> Value {
     })
 }
 
-/// The newest eval run's result, in a source checkout.
+/// Prefer full nightly history over one-off local probes.
 fn latest_evals() -> Option<Value> {
     let dir = std::path::Path::new(EVAL_RESULTS);
+    if let Ok(summary) = std::fs::read_to_string(dir.join("nightly/summary.json"))
+        && let Ok(report) = serde_json::from_str::<Value>(&summary)
+        && report["issues"].is_array()
+    {
+        return Some(report);
+    }
     let newest = std::fs::read_dir(dir).ok()?.filter_map(Result::ok).map(|e| e.path()).filter(|p| p.extension().is_some_and(|x| x == "json")).max()?;
     let v: Value = serde_json::from_str(&std::fs::read_to_string(&newest).ok()?).ok()?;
     let failed: Vec<&str> = v["cases"].as_array()?.iter().filter(|c| c["passed"] == false).filter_map(|c| c["name"].as_str()).collect();

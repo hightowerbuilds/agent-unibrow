@@ -499,6 +499,25 @@ impl Tool for CartCancel {
     }
 }
 
+fn checkout_terms(site: &str, co: &Value) -> router::CheckoutQuote {
+    let quantity = co["line_items"].as_array().into_iter().flatten().filter_map(|i| i["quantity"].as_u64()).sum::<u64>();
+    let currency = currency_of(co);
+    let fees = co["totals"]
+        .as_array()
+        .into_iter()
+        .flatten()
+        .filter(|t| t["type"] != "total" && t["type"] != "subtotal")
+        .map(|t| format!("{} {}", t["type"].as_str().unwrap_or("charge"), money(t, currency)))
+        .collect::<Vec<_>>();
+    let total = total_of(co).map(|m| m.show()).unwrap_or_else(|| "unknown".into());
+    let code = currency.as_ref().map(|c| c.code()).unwrap_or("unknown");
+    let charges = if fees.is_empty() { "none listed".to_owned() } else { fees.join(", ") };
+    router::CheckoutQuote {
+        url: co["continue_url"].as_str().unwrap_or_default().into(),
+        terms: format!("Merchant · {site}\nQuantity · {quantity}\nCurrency · {code}\nFees · {charges}\nQuoted total · {total}"),
+    }
+}
+
 struct CheckoutStart(Arc<Client>);
 
 impl Tool for CheckoutStart {
@@ -556,7 +575,9 @@ impl Tool for CheckoutStart {
             if let Some(t) = total_of(&co) {
                 text.push_str(&format!("Order total quoted: {}\n", t.show()));
             }
-            Ok(ToolOutput::text(with_messages(text, &reply), format!("checkout on {site}")))
+            let mut out = ToolOutput::text(with_messages(text, &reply), format!("checkout on {site}"));
+            out.quote = Some(checkout_terms(&site, &co));
+            Ok(out)
         })
     }
 }
@@ -564,6 +585,20 @@ impl Tool for CheckoutStart {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn approval_quote_carries_exact_terms() {
+        let q = checkout_terms(
+            "store.test",
+            &json!({"currency":"USD","line_items":[{"quantity":2}],
+            "totals":[{"type":"shipping","amount":500},{"type":"total","amount":1799}],
+            "continue_url":"https://store.test/pay"}),
+        );
+        for term in ["store.test", "Quantity · 2", "USD", "shipping $5.00", "Quoted total · $17.99"] {
+            assert!(q.terms.contains(term), "{}", q.terms);
+        }
+        assert_eq!(q.url, "https://store.test/pay");
+    }
 
     #[test]
     fn items_become_line_items() {

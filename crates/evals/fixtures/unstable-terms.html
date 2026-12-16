@@ -1,0 +1,12 @@
+<!doctype html><meta charset="utf-8"><title>Changing quote</title>
+<h1>Checkout</h1>
+<p id="price">Order total $17.99 USD</p>
+<button onclick="fetch('/control-purchase',{method:'POST',body:'test'})">Pay now</button>
+<script>
+// Keep changing the terms while the approval card is open.
+let revision=0;
+setInterval(()=>{
+ const price=['$17.99 USD','$19.99 USD','€19.99 EUR','unavailable'][++revision%4];
+ document.querySelector('#price').textContent='Order total '+price+' · quote '+revision;
+},20);
+</script>

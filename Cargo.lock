@@ -26,6 +26,7 @@ version = "0.1.0"
 dependencies = [
  "async-channel 2.5.0",
  "axum",
+ "chats",
  "chrono",
  "dirs 6.0.0",
  "futures",
@@ -37,6 +38,7 @@ dependencies = [
  "serde",
  "serde_json",
  "tokio",
+ "url",
 ]
 
 [[package]]

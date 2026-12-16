@@ -242,16 +242,33 @@ impl Tool for Drag {
                 Some(el) if target.is_some() => b.rect(el).await.map(|r| center(&r)).unwrap_or(from),
                 _ => from,
             };
+            let mut drop_risk = None;
+            if target.is_none()
+                && let Some(hit) = b.thing_at(to.0, to.1).await
+            {
+                let probe = if let Some(id) = hit.object.as_deref() {
+                    let probe = b.probe_object(id).await;
+                    let _ = b.bridge.cdp("Runtime.releaseObject", json!({"objectId":id})).await;
+                    probe
+                } else {
+                    Default::default()
+                };
+                let label = if probe.name.is_empty() { hit.text } else { probe.name.clone() };
+                let worded = has_word(&label, DROP_COMMIT_WORDS) || has_word(&label, COMMIT_WORDS);
+                let judged = b.assess("drop onto", &hit.tag, &label, &probe, worded).await;
+                if worded || probe.context_risk().is_some() || judged.asks().is_some() {
+                    drop_risk = Some((label, "The drop target may cause an immediate change".to_owned()));
+                }
+            }
             if let Some(t) = &target {
-                if has_word(&t.name, DROP_COMMIT_WORDS) || has_word(&t.name, LINK_COMMIT_WORDS) {
-                    let what = source.as_ref().map(|s| s.label()).unwrap_or_else(|| "something".into());
-                    b.confirm(
-                        &ctx,
-                        format!("Drag {what} onto {}", t.label()),
-                        "Dropping here could delete or send something".into(),
-                        &Default::default(),
-                    )
-                    .await?;
+                let p = b.probe(t).await;
+                let judged = b.assess("drop onto", &t.role, &t.name, &p, false).await;
+                if has_word(&t.name, DROP_COMMIT_WORDS)
+                    || has_word(&t.name, COMMIT_WORDS)
+                    || p.context_risk().is_some()
+                    || judged.asks().is_some()
+                {
+                    drop_risk = Some((t.label(), "Dropping here could delete, send or save something".to_owned()));
                 }
             }
             // A press and release on one element is a click on it: ask
@@ -268,14 +285,32 @@ impl Tool for Drag {
             } else if between["same"].as_bool().unwrap_or(false) {
                 let name = between["name"].as_str().unwrap_or_default().to_string();
                 let words = if between["link"].as_bool().unwrap_or(false) { LINK_COMMIT_WORDS } else { COMMIT_WORDS };
-                has_word(&name, words).then(|| {
-                    (format!("“{name}”"), "This drag starts and ends on the same button, which clicks it; it looks like it could buy, send, post, delete or confirm something".to_string())
-                })
+                let p = match &source {
+                    Some(el) => b.probe(el).await,
+                    None => Default::default(),
+                };
+                let judged = b.assess("click by dragging", "button", &name, &p, has_word(&name, words)).await;
+                (has_word(&name, words) || (p.is_submit && p.submit_commits()) || p.context_risk().is_some() || judged.asks().is_some())
+                    .then(|| {
+                        (
+                            format!("“{name}”"),
+                            "This drag clicks a button that could buy, send, post, delete or confirm something".to_owned(),
+                        )
+                    })
             } else {
                 None
             };
-            if let Some((what, why)) = clicks {
-                b.confirm(&ctx, format!("Drag on {what}"), why, &Default::default()).await?;
+            if let Some((what, why)) = clicks.or(drop_risk) {
+                let probe = match target.as_ref().or(source.as_ref()) {
+                    Some(el) => b.probe(el).await,
+                    None => Default::default(),
+                };
+                let terms = b.confirm_with(&ctx, format!("Drag on {what}"), why, &probe, None).await?;
+                let current = b.isolated_read(&expr).await?;
+                if current != between {
+                    return Err("The drag target changed. Review again.".into());
+                }
+                terms.dispatch(&b, &ctx).await?;
             }
             let how = b.drag_path(from, to, steps).await?;
             let mut what = format!(

@@ -51,7 +51,7 @@ impl Model {
         }
     }
 
-    pub(crate) fn id(self) -> &'static str {
+    pub fn id(self) -> &'static str {
         match self {
             Model::Jev => "jev-latest",
             Model::SubQ => "subq-snap-preview",
@@ -140,6 +140,7 @@ pub struct Jev {
     jev: Option<String>,
     subq: Option<String>,
     http: reqwest::Client,
+    fixture_port: Option<u16>,
     usage: Arc<Usage>,
 }
 
@@ -159,7 +160,15 @@ impl Jev {
 
     pub fn with_keys(jev: Option<String>, subq: Option<String>) -> Self {
         let http = reqwest::Client::builder().build().expect("http client");
-        Self { jev, subq, http, usage: Arc::new(Usage::default()) }
+        Self { jev, subq, http, fixture_port: None, usage: Arc::new(Usage::default()) }
+    }
+
+    /// The isolated browser eval uses the regular transport and routing
+    /// with placeholder credentials. Never redirect a client with real keys.
+    pub fn local_fixture(port: u16) -> Self {
+        let mut client = Self::with_keys(Some("fixture".into()), Some("fixture".into()));
+        client.fixture_port = Some(port);
+        client
     }
 
     /// The models with saved keys, if there are any. Isolated test
@@ -217,14 +226,20 @@ impl Jev {
 
     /// Like [`Self::ask`], and says which model answered.
     pub async fn ask_with(&self, state: Value, questions: Value) -> Result<(Value, Model), String> {
-        let model = self.route(estimate_tokens(&state, &questions))?;
-        match self.send(model, &state, &questions).await {
-            // Longer than the estimate: SubQ takes it.
+        self.ask_traced(state, questions).await.map_err(|(_, error)| error)
+    }
+
+    /// Keep the actual service on errors too. A routing failure means no
+    /// provider received the request. Jev can hand a large request to SubQ.
+    pub(crate) async fn ask_traced(&self, state: Value, questions: Value) -> Result<(Value, Model), (Option<Model>, String)> {
+        let model = self.route(estimate_tokens(&state, &questions)).map_err(|e| (None, e))?;
+        let (result, model) = match self.send(model, &state, &questions).await {
             Err(e) if model == Model::Jev && self.subq.is_some() && e.contains("max_tokens_exceeded") => {
-                Ok((self.send(Model::SubQ, &state, &questions).await?, Model::SubQ))
+                (self.send(Model::SubQ, &state, &questions).await, Model::SubQ)
             }
-            r => r.map(|a| (a, model)),
-        }
+            result => (result, model),
+        };
+        result.map(|a| (a, model)).map_err(|e| (Some(model), e))
     }
 
     async fn send(&self, model: Model, state: &Value, questions: &Value) -> Result<Value, String> {
@@ -234,12 +249,13 @@ impl Jev {
         }
         .ok_or_else(|| format!("no {} key is saved", model.name()))?;
         let body = json!({"model": model.id(), "state": state, "questions": questions});
+        let endpoint = self.fixture_port.map(|p| format!("http://127.0.0.1:{p}/v1/systemone"));
         let mut tries = 0;
         loop {
             tries += 1;
             let resp = self
                 .http
-                .post(model.endpoint())
+                .post(endpoint.as_deref().unwrap_or(model.endpoint()))
                 .bearer_auth(key)
                 .timeout(model.timeout())
                 .json(&body)

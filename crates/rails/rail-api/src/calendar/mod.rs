@@ -421,9 +421,14 @@ impl Tool for CreateEvent {
                     return Err("The user declined this action. Nothing was added.".into());
                 }
             }
+            if !notify && !ctx.approver.permitted_local("calendar_create_event", &format!("Add {title} to {cal}")) {
+                return Err("Stopped".into());
+            }
             let made = b.insert(&cal, event, notify).await?;
             let sent = if notify { format!(" Invitations were emailed to {}.", guests.join(", ")) } else { String::new() };
-            Ok(ToolOutput::text(format!("Added: {}.{sent}", describe(&made)), format!("added “{title}” {}", span(start, end))))
+            let mut out = ToolOutput::text(format!("Added: {}.{sent}", describe(&made)), format!("added “{title}” {}", span(start, end)));
+            out.verification = made["id"].as_str().map(|id| router::Verification::Confirmed(format!("Calendar event {id}")));
+            Ok(out)
         })
     }
 }
@@ -494,12 +499,17 @@ impl Tool for UpdateEvent {
                     return Err("The user declined this action. Nothing was changed.".into());
                 }
             }
+            if !notify && !ctx.approver.permitted_local("calendar_update_event", &format!("Change event on {cal}")) {
+                return Err("Stopped".into());
+            }
             let new = b.patch(&cal, id, patch, notify).await?;
             let sent = if notify { format!(" The update was emailed to {}.", told.join(", ")) } else { String::new() };
-            Ok(ToolOutput::text(
+            let mut out = ToolOutput::text(
                 format!("Changed ({}). Now: {}.{sent}", changes.join("; "), describe(&new)),
                 format!("changed “{}”", new["summary"].as_str().unwrap_or("event")),
-            ))
+            );
+            out.verification = Some(router::Verification::Confirmed(format!("Calendar event {id} updated")));
+            Ok(out)
         })
     }
 }
@@ -628,10 +638,12 @@ impl Tool for DeleteEvent {
             }
             b.delete(&cal, id, notify).await?;
             let sent = if notify { format!(" A cancellation was emailed to {}.", told.join(", ")) } else { String::new() };
-            Ok(ToolOutput::text(
+            let mut out = ToolOutput::text(
                 format!("Deleted “{}”.{sent}", old["summary"].as_str().unwrap_or("(no title)")),
                 format!("deleted “{}”", old["summary"].as_str().unwrap_or("event")),
-            ))
+            );
+            out.verification = Some(router::Verification::Confirmed(format!("Calendar event {id} deleted")));
+            Ok(out)
         })
     }
 }

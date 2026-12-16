@@ -9,7 +9,7 @@
 #     crates/evals/nightly/run-nightly.sh
 #     EVAL_CASES="checkout-form widgets" crates/evals/nightly/run-nightly.sh
 #
-# Each case is a real agent turn on the configured backend, so a full run
+# Cases that submit agent turns use the configured backend. A full run
 # uses your Claude subscription or API quota. The instances are isolated
 # (own data folder, hidden window class agent-unibrow-eval) and never touch
 # your own profile, but they need your graphical session: run it while
@@ -45,5 +45,5 @@ set +e
 } >"$log" 2>&1
 status=$?
 set -e
-tail -n 3 "$log"
+tail -n 5 "$log"
 exit $status
