@@ -38,6 +38,8 @@ struct Stored {
     /// "Only act on focus sites" (6.3).
     #[serde(default)]
     focus_only: bool,
+    #[serde(default)]
+    strict_reads: bool,
     /// Purchases over this amount always ask, even when always-allowed
     /// (6.6). `None`: no limit.
     #[serde(default)]
@@ -68,11 +70,17 @@ impl Policy {
     /// Loads [`Policy::default_path`], or starts empty.
     pub fn load() -> Self {
         let path = Self::default_path();
-        let stored = path
-            .as_ref()
-            .and_then(|p| std::fs::read_to_string(p).ok())
-            .and_then(|s| serde_json::from_str(&s).ok())
-            .unwrap_or_default();
+        // A missing policy is a fresh profile. A damaged or unreadable
+        // policy must not silently expand a user's read permissions.
+        let stored = match path.as_ref().map(std::fs::read_to_string) {
+            None => Stored::default(),
+            Some(Err(e)) if e.kind() == std::io::ErrorKind::NotFound => Stored::default(),
+            Some(result) => result.ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_else(|| Stored {
+                strict_reads: true,
+                focus_only: true,
+                ..Default::default()
+            }),
+        };
         Self { stored, path, focus: None }
     }
 
@@ -107,6 +115,20 @@ impl Policy {
     }
 
     // ------------------------------------------------------------ scope
+
+    pub fn strict_reads(&self) -> bool {
+        self.stored.strict_reads
+    }
+
+    pub fn set_strict_reads(&mut self, enabled: bool) -> Result<(), String> {
+        let old = self.stored.strict_reads;
+        self.stored.strict_reads = enabled;
+        if let Err(e) = self.persist() {
+            self.stored.strict_reads = old;
+            return Err(format!("Could not save privacy settings ({e})"));
+        }
+        Ok(())
+    }
 
     pub fn focus_only(&self) -> bool {
         self.stored.focus_only
@@ -184,13 +206,29 @@ impl Policy {
     }
 
     fn save(&self) {
-        let Some(path) = &self.path else { return };
+        if let Err(e) = self.persist() {
+            eprintln!("Could not save policy ({e})");
+        }
+    }
+
+    fn persist(&self) -> std::io::Result<()> {
+        let Some(path) = &self.path else { return Ok(()) };
         if let Some(dir) = path.parent() {
-            let _ = std::fs::create_dir_all(dir);
+            std::fs::create_dir_all(dir)?;
         }
-        if let Ok(s) = serde_json::to_string_pretty(&self.stored) {
-            let _ = std::fs::write(path, s);
+        let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
+        use std::io::Write;
+        use std::os::unix::fs::OpenOptionsExt;
+        let mut file = std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(&tmp)?;
+        let result = (|| {
+            file.write_all(&serde_json::to_vec_pretty(&self.stored)?)?;
+            file.sync_all()?;
+            std::fs::rename(&tmp, path)
+        })();
+        if result.is_err() {
+            let _ = std::fs::remove_file(tmp);
         }
+        result
     }
 }
 

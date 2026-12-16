@@ -85,36 +85,51 @@ fn marks_js() -> String {
     for (let n = w.currentNode; n; n = w.nextNode()) {{ if (n.shadowRoot) visit(n.shadowRoot); }}
   }};
   visit(document);
-  return [...sens.slice(0, 200), '|', ...drag.slice(0, 60)];
+  if (sens.length > 200) throw new Error("Too many private fields");
+  return [...sens, '|', ...drag.slice(0, 60)];
 }})()"#,
         sel = serde_json::to_string(SENSITIVE_SELECTOR).unwrap_or_default()
     )
 }
 
-/// Most frames looked into for masking and the injection scan.
+/// Most frames inspected during the injection scan.
 const MASK_FRAMES: usize = 40;
 
-/// Adds (`true`) or removes the style that shows sensitive fields as dots,
-/// in a document and its open shadow roots.
-fn mask_fn() -> String {
-    let css = format!("{SENSITIVE_SELECTOR} {{ -webkit-text-security: disc !important; }}");
+/// Mask the embedding element itself so a late or unreachable cross-site
+/// renderer cannot expose its pixels. Verify the computed result in every
+/// open shadow root. The token also binds capture to one document.
+fn mask_js(mode: &str) -> String {
+    let selector = format!("{SENSITIVE_SELECTOR}, iframe, frame, object, embed");
     format!(
-        r#"(on) => {{
-  const id = '__unibrow_mask', css = {css};
-  const visit = (root) => {{
-    let s = root.getElementById(id);
-    if (on && !s) {{
-      s = document.createElement('style');
-      s.id = id;
-      (root === document ? (document.head || document.documentElement) : root).appendChild(s);
-    }}
-    if (s) {{ if (on) s.textContent = css; else s.remove(); }}
-    const w = document.createTreeWalker(root, NodeFilter.SHOW_ELEMENT);
-    for (let n = w.currentNode; n; n = w.nextNode()) {{ if (n.shadowRoot) visit(n.shadowRoot); }}
-  }};
-  visit(document);
-}}"#,
-        css = serde_json::to_string(&css).unwrap_or_default()
+        r#"(() => {{
+      const mode={mode:?}, sel={selector:?};
+      const key='__unibrow_capture_mask';
+      const rootWindow=globalThis;
+      if (mode==='apply') rootWindow[key]={{id:crypto.getRandomValues(new Uint32Array(4)).join('-'),styles:[]}};
+      const state=rootWindow[key];
+      if (!state) return null;
+      if (mode==='clear') {{
+        state.styles.forEach(s=>s.remove());
+        delete rootWindow[key];
+        return true;
+      }}
+      function visit(root) {{
+        if (mode==='apply') {{
+          const style=document.createElement('style');
+          style.textContent=sel+' {{ opacity: 0 !important; transition: none !important; animation: none !important; }}';
+          (root===document ? document.documentElement : root).appendChild(style);
+          state.styles.push(style);
+        }}
+        for (const el of root.querySelectorAll(sel)) {{
+          if (getComputedStyle(el).opacity!=='0') return false;
+        }}
+        for (const el of root.querySelectorAll('*')) {{
+          if (el.shadowRoot && !visit(el.shadowRoot)) return false;
+        }}
+        return true;
+      }}
+      return visit(document) ? state.id : null;
+    }})()"#
     )
 }
 
@@ -213,11 +228,8 @@ impl Browser {
         }
     }
 
-    /// Shows sensitive fields as dots (or stops), in every frame the page
-    /// has, in or out of its process, and in their open shadow roots: for
-    /// screenshots, which see what the outline hides (6.4).
-    pub(super) async fn mask_sensitive(&self, on: bool) {
-        self.eval_in_frames(&format!("({})({on})", mask_fn()), on).await;
+    pub(super) async fn mask_sensitive(&self, mode: &str) -> Option<String> {
+        self.isolated_read(&mask_js(mode)).await.ok()?.as_str().map(str::to_owned)
     }
 
     /// Runs `expr` in a private script world in every frame the page has
@@ -331,7 +343,7 @@ impl Browser {
     /// Backend ids of sensitive fields, and of draggable elements, in one
     /// document (`frame_id` for a frame in the page's process; None for the
     /// page or a frame session's own document).
-    async fn marks_in(&self, session: Option<&str>, frame_id: Option<&str>) -> (HashSet<i64>, HashSet<i64>) {
+    async fn marks_in(&self, session: Option<&str>, frame_id: Option<&str>) -> Option<(HashSet<i64>, HashSet<i64>)> {
         let mut out = (HashSet::new(), HashSet::new());
         let mut params = json!({"expression": marks_js()});
         if let Some(f) = frame_id {
@@ -339,16 +351,16 @@ impl Browser {
             // can't see or tamper with what runs there.
             let Ok(w) = self.cdp_in(session, "Page.createIsolatedWorld", json!({"frameId": f, "worldName": "unibrow"})).await
             else {
-                return out;
+                return None;
             };
-            let Some(ctx) = w["executionContextId"].as_i64() else { return out };
+            let Some(ctx) = w["executionContextId"].as_i64() else { return None };
             params["contextId"] = json!(ctx);
         }
-        let Ok(r) = self.cdp_in(session, "Runtime.evaluate", params).await else { return out };
-        let Some(array) = r["result"]["objectId"].as_str() else { return out };
+        let Ok(r) = self.cdp_in(session, "Runtime.evaluate", params).await else { return None };
+        let Some(array) = r["result"]["objectId"].as_str() else { return None };
         let Ok(props) = self.cdp_in(session, "Runtime.getProperties", json!({"objectId": array, "ownProperties": true})).await
         else {
-            return out;
+            return None;
         };
         let mut entries: Vec<(u32, &Value)> = props["result"]
             .as_array()
@@ -363,15 +375,17 @@ impl Browser {
                 past_separator = true;
                 continue;
             }
-            let Some(obj) = v["objectId"].as_str() else { continue };
-            if let Ok(d) = self.cdp_in(session, "DOM.describeNode", json!({"objectId": obj})).await {
-                if let Some(b) = d["node"]["backendNodeId"].as_i64() {
-                    if past_separator { out.1.insert(b) } else { out.0.insert(b) };
-                }
-            }
+            let obj = v["objectId"].as_str()?;
+            let d = self.cdp_in(session, "DOM.describeNode", json!({"objectId": obj})).await.ok()?;
+            let b = d["node"]["backendNodeId"].as_i64()?;
+            if past_separator {
+                out.1.insert(b)
+            } else {
+                out.0.insert(b)
+            };
         }
         let _ = self.cdp_in(session, "Runtime.releaseObject", json!({"objectId": array})).await;
-        out
+        past_separator.then_some(out)
     }
 
 
@@ -405,7 +419,7 @@ impl Browser {
         let _ = self.bridge.cdp("Accessibility.enable", json!({})).await;
         let tree = self.bridge.cdp("Accessibility.getFullAXTree", json!({})).await?;
         let nodes = tree["nodes"].as_array().cloned().unwrap_or_default();
-        let (hidden, draggable) = self.marks_in(None, None).await;
+        let (hidden, draggable) = self.marks_in(None, None).await.ok_or("Unable to verify private fields. Read the page again.")?;
         let has_frames = nodes.iter().any(|n| matches!(n["role"]["value"].as_str(), Some("Iframe" | "IframePresentational")));
         let mut inputs = vec![FrameInput { nodes, hidden, draggable, ..Default::default() }];
         if !has_frames {
@@ -439,7 +453,7 @@ impl Browser {
                     .filter(|n| !n.is_empty());
                 let slot = inputs.len();
                 if let Some(nodes) = same {
-                    let (hidden, draggable) = self.marks_in(doc.session.as_deref(), Some(&frame_id)).await;
+                    let Some((hidden, draggable)) = self.marks_in(doc.session.as_deref(), Some(&frame_id)).await else { continue };
                     let prefix = doc.oopif.map(|f| format!("f{f}")).unwrap_or_default();
                     inputs.push(FrameInput { nodes, hidden, draggable, ref_prefix: prefix, ..Default::default() });
                     inputs[doc.slot].children.insert(owner, slot);
@@ -454,7 +468,7 @@ impl Browser {
                 let nodes = t["nodes"].as_array().cloned().unwrap_or_default();
                 let index = self.frames.lock().map(|mut r| r.index_for(&frame_id)).unwrap_or(0);
                 routes.insert(index, FrameRoute { session: session.clone(), owner: (doc.oopif, owner) });
-                let (hidden, draggable) = self.marks_in(Some(&session), None).await;
+                let Some((hidden, draggable)) = self.marks_in(Some(&session), None).await else { continue };
                 let host = host_of(&url);
                 inputs.push(FrameInput {
                     nodes,

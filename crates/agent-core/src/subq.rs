@@ -20,7 +20,10 @@ pub async fn stream(
     question: &str,
     mut emit: impl FnMut(String),
 ) -> Result<(), String> {
+    let mut sources = sources;
+    router::privacy::scrub(&mut sources);
     let context = sources.to_string();
+    let question = router::privacy::redact(question);
     let body = json!({
         "model": MODEL, "stream": true, "max_tokens": 8192, "reasoning_effort": "low",
         "messages": [
@@ -46,10 +49,7 @@ pub async fn stream(
         return Err(match status.as_u16() {
             401 => "SubQ rejected the saved API key.".into(),
             403 => "This SubQ key lacks Savant chat access. Request Savant access for your SubQ organization.".into(),
-            _ => {
-                let error = response.json::<Value>().await.unwrap_or_default();
-                format!("SubQ returned HTTP {status} ({}).", error["error"]["code"].as_str().unwrap_or("request failed"))
-            }
+            _ => format!("SubQ returned HTTP {status}."),
         });
     }
     let mut decoder = SseDecoder::default();
@@ -69,11 +69,8 @@ pub async fn stream(
             }
             let v: Value = serde_json::from_str(&event.data)
                 .map_err(|e| format!("Invalid SubQ stream: {e}"))?;
-            if let Some(error) = v.get("error") {
-                return Err(format!(
-                    "SubQ stream error: {}",
-                    error["code"].as_str().unwrap_or("unknown")
-                ));
+            if v.get("error").is_some() {
+                return Err("SubQ reported a stream error.".into());
             }
             let choice = &v["choices"][0];
             if let Some(text) = choice["delta"]["content"]

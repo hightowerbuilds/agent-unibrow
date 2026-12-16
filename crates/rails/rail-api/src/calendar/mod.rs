@@ -17,6 +17,16 @@ use router::{Effect, Tool, ToolContext, ToolOutput, ToolResult};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
+async fn account(b: &dyn Backend) -> Result<String, String> {
+    b.calendars()
+        .await?
+        .iter()
+        .find(|c| c["primary"] == true)
+        .and_then(|c| c["id"].as_str())
+        .map(String::from)
+        .ok_or_else(|| "Cannot verify the primary calendar account.".to_string())
+}
+
 /// Most events listed in one call.
 const MAX_EVENTS: u64 = 100;
 /// The range listed when none is given.
@@ -417,8 +427,13 @@ impl Tool for CreateEvent {
                 event["attendees"] = json!(guests.iter().map(|g| json!({"email": g})).collect::<Vec<_>>());
                 let card = format!("Add “{title}” to calendar {cal}: {}\nInvitations will be emailed to: {}", span(start, end), guests.join(", "));
                 let reason = format!("calendar_create_event emails invitations to {}", guests.join(", "));
+                let owner = account(b.as_ref()).await?;
+                let card = format!("Calendar account {owner} · {cal}\n{card}");
                 if !ctx.approver.approve("calendar_create_event", card, reason, guests.clone(), None).await {
                     return Err("The user declined this action. Nothing was added.".into());
+                }
+                if account(b.as_ref()).await? != owner {
+                    return Err("Calendar account changed. No update sent.".into());
                 }
             }
             if !notify && !ctx.approver.permitted_local("calendar_create_event", &format!("Add {title} to {cal}")) {
@@ -495,8 +510,13 @@ impl Tool for UpdateEvent {
             if notify {
                 let card = format!("Change {}\n{}\nAn update will be emailed to: {}", describe(&old), changes.join("\n"), told.join(", "));
                 let reason = format!("calendar_update_event emails an update to {}", told.join(", "));
+                let owner = account(b.as_ref()).await?;
+                let card = format!("Calendar account {owner} · {cal}\n{card}");
                 if !ctx.approver.approve("calendar_update_event", card, reason, told.clone(), None).await {
                     return Err("The user declined this action. Nothing was changed.".into());
+                }
+                if account(b.as_ref()).await? != owner {
+                    return Err("Calendar account changed. No update sent.".into());
                 }
             }
             if !notify && !ctx.approver.permitted_local("calendar_update_event", &format!("Change event on {cal}")) {
@@ -632,9 +652,14 @@ impl Tool for DeleteEvent {
                 card.push_str(&format!("\nA cancellation will be emailed to: {}", told.join(", ")));
             }
             // Always asks: an empty list of recipients can't be pre-allowed.
+            let owner = account(b.as_ref()).await?;
+            let card = format!("Calendar account {owner} · {cal}\n{card}");
             if !ctx.approver.approve("calendar_delete_event", card, "calendar_delete_event deletes an event".into(), Vec::new(), None).await
             {
                 return Err("The user declined this action. Nothing was deleted.".into());
+            }
+            if account(b.as_ref()).await? != owner {
+                return Err("Calendar account changed. No update sent.".into());
             }
             b.delete(&cal, id, notify).await?;
             let sent = if notify { format!(" A cancellation was emailed to {}.", told.join(", ")) } else { String::new() };

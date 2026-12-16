@@ -485,7 +485,7 @@ fn refers_to_current(text: &str, title: &str) -> bool {
 }
 
 /// Handles `text`, a request about `site`, in the user's tab.
-pub async fn handle(bridge: &BrowserBridge, jev: &Jev, site: &JevSite, text: &str) -> Result<Handled, String> {
+pub async fn handle(bridge: &BrowserBridge, jev: &Jev, site: &JevSite, text: &str, reviewed_url: &str) -> Result<Handled, String> {
     let b = Browser::new(bridge.clone());
     let abilities = site.skills.abilities();
     let spans = candidate_spans(text, &site_words(&site.site));
@@ -525,7 +525,7 @@ pub async fn handle(bridge: &BrowserBridge, jev: &Jev, site: &JevSite, text: &st
     if intent == "question" {
         let current = bridge.state().await?;
         if browsing::site_of(&current.url).as_deref() == Some(site.site.as_str()) && (here || refers_to_current(text, &current.title)) {
-            return Ok(Handled::Page(answer_from_page(&b, jev, text, &site.site).await));
+            return Ok(Handled::Page(answer_from_page(&b, jev, text, &site.site, Some(reviewed_url)).await));
         }
     }
     let ability = if intent == "question" { "open" } else { intent.as_str() };
@@ -648,7 +648,7 @@ pub async fn handle(bridge: &BrowserBridge, jev: &Jev, site: &JevSite, text: &st
         go(results[i].url.clone()).await?;
     }
     if intent == "question" {
-        return Ok(Handled::Page(answer_from_page(&b, jev, text, name_of).await));
+        return Ok(Handled::Page(answer_from_page(&b, jev, text, name_of, query.is_none().then_some(reviewed_url)).await));
     }
     let v = run_js(bridge, None, json!({"mode": "summary", "max_specs": 10, "excerpt_chars": 2500})).await?;
     let product = &v["product"];
@@ -838,11 +838,11 @@ fn extraction_gap(reason: &str) -> PageAnswer {
     }
 }
 
-async fn answer_from_page(b: &Browser, jev: &Jev, question: &str, site: &str) -> PageAnswer {
+async fn answer_from_page(b: &Browser, jev: &Jev, question: &str, site: &str, expected: Option<&str>) -> PageAnswer {
     let Ok(page) = b.isolated_read(PAGE_TEXT_JS).await else {
         return extraction_gap("page read failed");
     };
-    if browsing::site_of(s(&page, "url")).as_deref() != Some(site) {
+    if expected.is_some_and(|url| url != s(&page, "url")) || browsing::site_of(s(&page, "url")).as_deref() != Some(site) {
         return extraction_gap("the active site changed");
     }
     let (title, text) = (s(&page, "title"), s(&page, "text"));

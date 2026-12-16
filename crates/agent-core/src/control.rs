@@ -6,6 +6,8 @@ use std::sync::{Arc, Mutex};
 
 #[derive(Clone, Default, Debug)]
 pub struct Plan {
+    /// Set only from the local UI, never from model arguments.
+    pub read_exception: bool,
     pub steps: Vec<(String, bool)>,
     pub site: String,
     original: String,
@@ -87,6 +89,7 @@ impl Plan {
             return None;
         }
         Some(Self {
+            read_exception: false,
             steps,
             site,
             original: text.into(),

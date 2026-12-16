@@ -2094,24 +2094,7 @@ impl BrowserPane {
     /// Snapshot static, rendered text from the selected tab. Read the URL and
     /// text together so a navigation cannot misattribute a different document.
     pub(super) fn subq_snapshot(&self) -> Option<futures::channel::oneshot::Receiver<Result<serde_json::Value, String>>> {
-        Some(self.view()?.evaluate(r#"(() => {
-            const walker = document.createTreeWalker(document.body, NodeFilter.SHOW_TEXT);
-            const parts = [];
-            const range = document.createRange();
-            let size = 0;
-            while (walker.nextNode()) {
-                const node = walker.currentNode, el = node.parentElement;
-                const text = node.textContent.trim();
-                if (!text || !el || el.isContentEditable ||
-                    el.closest('input, textarea, select, script, style, [hidden], [aria-hidden="true"]')) continue;
-                range.selectNodeContents(node);
-                if (!range.getClientRects().length || getComputedStyle(el).visibility !== 'visible') continue;
-                size += text.length + 1;
-                if (size > 4000000) return {url: location.href, tooLarge: true};
-                parts.push(text);
-            }
-            return {url: location.href, title: document.title, text: parts.join('\n')};
-        })()"#))
+        Some(self.view()?.evaluate(rail_browser::tools::PAGE_TEXT))
     }
 
     /// The page's current URL and title.
@@ -3115,7 +3098,12 @@ impl BrowserPane {
                     .border_1()
                     .border_color(rgb(theme::WARN))
                     .shadow_lg()
-                    .child(div().text_xs().text_color(rgb(theme::WARN)).child("Permission request"))
+                    .child(
+                        div()
+                            .text_xs()
+                            .text_color(rgb(theme::WARN))
+                            .child(format!("Permission request · {} profile", crate::profile_label())),
+                    )
                     .child(
                         div()
                             .text_sm()

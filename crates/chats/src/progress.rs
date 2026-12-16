@@ -346,7 +346,7 @@ mod tests {
         let (a, b) = (s.create(), s.create());
         call(&s, a, json!({"action": "plan", "steps": ["One"]})).unwrap();
         assert!(s.plan(b).is_none());
-        s.delete(a);
+        s.delete(a).unwrap();
         assert!(s.plan(a).is_none());
     }
 }

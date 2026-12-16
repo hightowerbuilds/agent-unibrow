@@ -25,6 +25,7 @@ use std::sync::Mutex;
 pub mod changes;
 pub mod operations;
 pub mod progress;
+mod retention;
 pub use changes::{ChangeRecord, OpId};
 pub use progress::{TaskPlan, TaskProgress, TaskStep};
 
@@ -194,6 +195,8 @@ impl Chats {
             "PRAGMA journal_mode=WAL;
              PRAGMA synchronous=NORMAL;
              PRAGMA foreign_keys=ON;
+             PRAGMA secure_delete=ON;
+             CREATE TABLE IF NOT EXISTS erased_traces(chat_id INTEGER NOT NULL,file_key TEXT PRIMARY KEY);
              CREATE TABLE IF NOT EXISTS chats (
                  id INTEGER PRIMARY KEY,
                  title TEXT NOT NULL DEFAULT 'New chat',
@@ -373,7 +376,7 @@ impl Chats {
             let Some(label) = export_label(&item.kind) else { continue };
             out.push_str(&format!("\n## {label} · {}\n\n{}\n", item.at.format("%-I:%M %p"), item.text.trim_end()));
         }
-        Some(out)
+        Some(router::privacy::redact(&out))
     }
 
     /// Writes the chat as Markdown to a free file in `dir` (created if
@@ -382,14 +385,9 @@ impl Chats {
         let chat = self.get(id).ok_or("That chat no longer exists.")?;
         let text = self.export_markdown(id).ok_or("That chat no longer exists.")?;
         std::fs::create_dir_all(dir).map_err(|e| format!("can't create {}: {e}", dir.display()))?;
-        let path = free_path(dir, &export_file_name(&chat.title));
+        let path = free_path(dir, &export_file_name(&router::privacy::redact(&chat.title)));
         std::fs::write(&path, text).map_err(|e| format!("can't write {}: {e}", path.display()))?;
         Ok(path)
-    }
-
-    /// Deletes the chat and everything in it.
-    pub fn delete(&self, id: ChatId) {
-        let _ = self.conn().execute("DELETE FROM chats WHERE id = ?1", params![id]);
     }
 
     pub fn set_resume(&self, id: ChatId, backend: &str, resume: Option<&Value>) {
@@ -478,7 +476,7 @@ mod tests {
         let id = chats.create();
         let original = chats.trace_key(id).unwrap();
         assert_eq!(chats.trace_key(id), Some(original));
-        chats.delete(id);
+        chats.delete(id).unwrap();
         assert!(chats.trace_key(id).is_none());
         assert_ne!(chats.trace_key(chats.create()).unwrap(), original);
     }
@@ -516,7 +514,7 @@ mod tests {
         assert_eq!(s.open_chats().len(), 1);
         assert_eq!(s.all().len(), 2);
 
-        s.delete(a);
+        s.delete(a).unwrap();
         assert!(s.items(a).is_empty());
         assert_eq!(s.all().len(), 1);
     }

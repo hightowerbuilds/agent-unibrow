@@ -156,7 +156,7 @@ mod tests {
         assert_ne!(id, other);
         open().advance(&other, "declined", "").unwrap();
         assert!(open().advance(&other, "submitted", "").is_err());
-        open().delete(chat);
+        open().delete(chat).unwrap();
         assert!(open().operations(chat).unwrap().is_empty());
         let _ = std::fs::remove_file(path);
     }

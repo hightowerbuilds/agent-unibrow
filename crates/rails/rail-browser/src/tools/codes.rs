@@ -37,7 +37,7 @@ fn describe(c: &CodeEmail, now: i64) -> String {
     let mins = (now - c.received).max(0) / 60;
     let age = if mins == 0 { "just now".to_string() } else { format!("{mins} min ago") };
     let subject = c.subject.replace(&c.code, "••••••");
-    format!("{} (“{subject}”, received {age})", sender_name(&c.from))
+    format!("{} (“{subject}”, received {age})", sender_name(&c.from).replace(&c.code, "••••••"))
 }
 
 impl Tool for EmailCode {
@@ -115,7 +115,7 @@ impl Tool for EmailCode {
             };
             let now = chrono::Utc::now().timestamp();
             let about = describe(&code, now);
-            let sender = sender_name(&code.from);
+            let sender = sender_name(&code.from).replace(&code.code, "••••••");
             b.bridge.show_code(CodeCard { code: code.code.clone(), from: code.from.clone(), received: code.received });
             let message = format!(
                 "Your code from {sender} is on screen. Copy it or press Fill, submit the form, then press Done."

@@ -323,3 +323,40 @@ async fn undo_keeps_to_the_allowed_folders() {
     let trashed = FileChange::Trashed { path: "/etc/x".into(), trashed_as: Some("/tmp/files/x".into()) };
     assert!(undo::undo(&cfg, &trashed).is_err());
 }
+
+#[test]
+fn approval_rechecks_identity_even_with_identical_bytes_and_rejects_pipes() {
+    let (dir, cfg) = sandbox("identity");
+    let path = cfg.base.join("notes");
+    std::fs::write(&path, "same").unwrap();
+    let cfg = Arc::new(cfg);
+    let edit = EditFile::plan(cfg.clone(), json!({"path":"notes","old_text":"same","new_text":"new"})).unwrap();
+    let replace = WriteFile::plan(cfg.clone(), json!({"path":"notes","overwrite":true,"content":"new"})).unwrap();
+    std::fs::rename(&path, cfg.base.join("old")).unwrap();
+    std::fs::write(&path, "same").unwrap();
+    assert!((edit.apply)().is_err());
+    assert!((replace.apply)().is_err());
+    let meta = std::fs::metadata(&path).unwrap();
+    let delete = DeleteFile::plan(cfg.clone(), json!({"path":"notes"})).unwrap();
+    std::fs::remove_file(&path).unwrap();
+    assert!(std::process::Command::new("mkfifo").arg(&path).status().unwrap().success());
+    assert!(paths::regular(&path, &meta).is_err());
+    assert!((delete.apply)().is_err());
+    assert!(undo::undo(&cfg, &FileChange::Replaced { path, before: Some(vec![]), hash: String::new() }).is_err());
+    let create = WriteFile::plan(cfg.clone(), json!({"path":"next/file","content":"new"})).unwrap();
+    std::os::unix::fs::symlink(&dir, cfg.base.join("next")).unwrap();
+    assert!((create.apply)().is_err());
+    assert!(!dir.join("file").exists());
+}
+
+#[test]
+fn refuse_creation_in_replaced_directory() {
+    let (_, cfg) = sandbox("new-parent");
+    let parent = cfg.base.join("notes");
+    std::fs::create_dir(&parent).unwrap();
+    let plan = WriteFile::plan(Arc::new(cfg), json!({"path":"notes/new","content":"new"})).unwrap();
+    std::fs::rename(&parent, parent.with_file_name("old")).unwrap();
+    std::fs::create_dir(&parent).unwrap();
+    assert!((plan.apply)().is_err());
+    assert!(!parent.join("new").exists());
+}

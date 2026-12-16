@@ -61,12 +61,14 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial · todo.
 
 ### C2.2 All chats — ✅ **COMPLETED**
 - A list of every chat, newest first, to reopen one; delete with a
-  confirm click. Deleting removes its messages from disk.
+  confirm click. Deletion also removes linked traces, decision records,
+  screenshots, resume handles and undo history. See [Privacy](PRIVACY.md)
+  for inactivity limits and the data that remains.
 
 ### C2.3 Switching — ✅ **COMPLETED**
 - Switching stops nothing: it's blocked while the agent is working, with
   a note saying why. Idle, it restarts the agent on that chat's handle.
-- Backend switches keep the chat; the next message carries a recap.
+- Backend switches keep the chat; review any recap before sending it. Strict reads start fresh.
 
 ## Phase C3: Steering
 

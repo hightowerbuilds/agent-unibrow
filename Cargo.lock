@@ -4668,6 +4668,7 @@ dependencies = [
  "dirs 6.0.0",
  "futures",
  "keyring",
+ "libc",
  "page-model",
  "reqwest",
  "router",
@@ -4698,6 +4699,7 @@ dependencies = [
  "chrono",
  "dirs 6.0.0",
  "futures",
+ "libc",
  "router",
  "serde_json",
  "sha2 0.10.9",
@@ -5080,6 +5082,7 @@ name = "router"
 version = "0.1.0"
 dependencies = [
  "futures",
+ "regex",
  "serde_json",
 ]
 
@@ -6504,6 +6507,7 @@ version = "0.1.0"
 dependencies = [
  "chrono",
  "dirs 6.0.0",
+ "router",
  "serde",
  "serde_json",
 ]

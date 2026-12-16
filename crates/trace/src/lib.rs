@@ -1,13 +1,14 @@
 //! Append-only record of every tool call, approval, and decision.
 //!
 //! Entries are kept in memory for the UI and appended to a JSONL file so a
-//! session can be audited after the app closes. Nothing is ever edited or
-//! removed; a correction is a new entry.
+//! session can be audited after the app closes. Corrections append entries.
+//! Chat deletion and expiry erase the trace and its image directory.
 
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
 use std::io::{BufRead, BufReader, Write};
+use std::os::unix::fs::{DirBuilderExt, OpenOptionsExt};
 use std::path::PathBuf;
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
@@ -61,7 +62,7 @@ impl Trace {
             .map(PathBuf::from)
             .or_else(|| dirs::data_local_dir().map(|d| d.join("agent-unibrow")));
         let Some(dir) = root.map(|d| d.join("traces")) else { return Self::in_memory() };
-        if std::fs::create_dir_all(&dir).is_err() {
+        if std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).is_err() {
             return Self::in_memory();
         }
         Self::open_file(dir.join(format!("chat-{id}-{key:032x}.jsonl")))
@@ -72,7 +73,7 @@ impl Trace {
             BufReader::new(file).lines().map_while(Result::ok)
                 .filter_map(|line| serde_json::from_str(&line).ok()).collect()
         }).unwrap_or_default();
-        let mut file = OpenOptions::new().create(true).append(true).read(true).open(&path).ok();
+        let mut file = OpenOptions::new().create(true).mode(0o600).append(true).read(true).open(&path).ok();
         // Separate a partial last record left by an interrupted write.
         if let Some(f) = file.as_mut() {
             use std::io::{Read, Seek, SeekFrom};
@@ -104,16 +105,25 @@ impl Trace {
     ) -> &Entry {
         let mut paths = Vec::new();
         if let Some(dir) = self.path.as_ref().map(|p| p.with_extension("")) {
-            if !images.is_empty() && std::fs::create_dir_all(&dir).is_ok() {
+            if !images.is_empty() && std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).is_ok() {
                 for (i, bytes) in images.iter().enumerate() {
                     let file = dir.join(format!("{}-{}-{i}.jpg", Local::now().format("%s%9f"), self.entries.len()));
-                    if std::fs::write(&file, bytes).is_ok() {
+                    if OpenOptions::new().write(true).create_new(true).mode(0o600).open(&file).and_then(|mut f| f.write_all(bytes)).is_ok()
+                    {
                         paths.push(file.to_string_lossy().into_owned());
                     }
                 }
             }
         }
-        let entry = Entry { at: Local::now(), kind, summary: summary.into(), detail, images: paths };
+        let detail = detail.map(|s| {
+            if let Ok(mut data @ (serde_json::Value::Object(_) | serde_json::Value::Array(_))) = serde_json::from_str(&s) {
+                router::privacy::scrub(&mut data);
+                serde_json::to_string_pretty(&data).unwrap_or_default()
+            } else {
+                router::privacy::redact(&s)
+            }
+        });
+        let entry = Entry { at: Local::now(), kind, summary: router::privacy::redact(&summary.into()), detail, images: paths };
         if let Some(f) = self.file.as_mut() {
             if let Ok(line) = serde_json::to_string(&entry) {
                 let _ = writeln!(f, "{line}");
@@ -157,4 +167,26 @@ mod tests {
         let kinds: Vec<_> = t.entries().iter().map(|e| e.kind).collect();
         assert_eq!(kinds, vec![Kind::User, Kind::ToolCall]);
     }
+}
+
+#[cfg(test)]
+#[test]
+fn redacts_diagnostics_before_they_reach_memory_or_disk() {
+    let path = std::env::temp_dir().join(format!("ub-trace-{}-{}.jsonl", std::process::id(), Local::now().format("%s%9f")));
+    let mut trace = Trace::open_file(path.clone());
+    let detail = serde_json::json!({"client_name":"CedarPebble","cardNumber":"4916523456789123",
+        "error":"Password: NIGHTJAR-cloud","verification_code":"337190"})
+    .to_string();
+    trace.push(Kind::Error, "Client name: CedarPebble", Some(detail));
+    trace.push(Kind::Info, "Handoff completed", None);
+    let memory = serde_json::to_string(trace.entries()).unwrap();
+    drop(trace);
+    let disk = std::fs::read_to_string(&path).unwrap();
+    for destination in [memory, disk] {
+        for marker in ["CedarPebble", "491652", "NIGHTJAR", "337190"] {
+            assert!(!destination.contains(marker));
+        }
+        assert!(destination.contains("Handoff completed"));
+    }
+    std::fs::remove_file(path).unwrap();
 }

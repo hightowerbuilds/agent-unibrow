@@ -248,7 +248,8 @@ impl Jev {
             Model::SubQ => self.subq.as_deref(),
         }
         .ok_or_else(|| format!("no {} key is saved", model.name()))?;
-        let body = json!({"model": model.id(), "state": state, "questions": questions});
+        let mut body = json!({"model": model.id(), "state": state, "questions": questions});
+        router::privacy::scrub(&mut body);
         let endpoint = self.fixture_port.map(|p| format!("http://127.0.0.1:{p}/v1/systemone"));
         let mut tries = 0;
         loop {
@@ -270,7 +271,8 @@ impl Jev {
             }
             let v: Value = resp.json().await.map_err(|e| format!("{}: {e}", model.name()))?;
             if !status.is_success() {
-                return Err(format!("{}: HTTP {status}: {v}", model.name()));
+                let reason = if v.to_string().contains("max_tokens_exceeded") { "max_tokens_exceeded" } else { "request failed" };
+                return Err(format!("{}: HTTP {status} ({reason})", model.name()));
             }
             self.usage.calls.fetch_add(1, Ordering::Relaxed);
             if model == Model::SubQ {

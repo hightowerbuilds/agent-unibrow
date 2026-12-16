@@ -8,7 +8,7 @@
 //! with the longest side capped at what the model takes in. The image can't
 //! be bigger than the page view itself: Chromium copies the capture out of
 //! the view's surface, and a bigger one comes back tiled. Sensitive
-//! fields are masked as dots in every capture, as for the page screenshot
+//! fields and embedded frames are hidden in every capture, as for the page screenshot
 //! (roadmap 6.4).
 
 use super::{Browser, SaveScreenshot, Screenshot, check_keys, site};
@@ -77,12 +77,19 @@ pub(super) fn jpeg_size(bytes: &[u8]) -> Option<(u32, u32)> {
 }
 
 impl Browser {
-    /// `Page.captureScreenshot` with `params`, sensitive fields masked as
-    /// dots while it's taken (6.4). Returns the base64 image data.
+    /// `Page.captureScreenshot` with `params`, sensitive fields hidden while it's taken (6.4). Returns the base64 image data.
     pub(super) async fn capture_masked(&self, params: Value) -> Result<String, String> {
-        self.mask_sensitive(true).await;
+        let before = self.mask_sensitive("apply").await;
+        if before.is_none() {
+            self.mask_sensitive("clear").await;
+            return Err("Screenshot withheld because private fields could not be hidden.".into());
+        }
         let r = self.bridge.cdp("Page.captureScreenshot", params).await;
-        self.mask_sensitive(false).await;
+        let after = self.mask_sensitive("verify").await;
+        self.mask_sensitive("clear").await;
+        if before != after {
+            return Err("Screenshot withheld because the page or masking changed.".into());
+        }
         Ok(r?["data"].as_str().ok_or("no screenshot data")?.to_string())
     }
 
@@ -235,7 +242,7 @@ impl Tool for SaveScreenshot {
         "Save a screenshot as a PNG file in the Screenshots folder of the user's workspace \
          (~/Desktop/unibrow-workspace/Screenshots), for the user to keep or share. It captures what's visible \
          in the app's browser, or one element (`ref` from browser_read) or region (`clip`, viewport CSS \
-         pixels), as browser_screenshot does. Sensitive fields (passwords, card numbers) are masked as dots, \
+         pixels), as browser_screenshot does. Sensitive fields and embedded frames are hidden, \
          as in every screenshot. Returns the file's path, not the image: use browser_screenshot first if you \
          need to check what's on screen."
     }

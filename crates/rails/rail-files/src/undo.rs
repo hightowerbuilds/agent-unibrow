@@ -25,7 +25,7 @@ fn file_hash(path: &Path) -> Option<String> {
     if !meta.is_file() {
         return None;
     }
-    std::fs::read(path).ok().map(|b| hash(&b))
+    paths::read(path, &meta, crate::MAX_TEXT).ok().map(|b| hash(&b))
 }
 
 /// The highest folder that creating `path` (a folder) would make.
@@ -59,7 +59,7 @@ pub fn undo(cfg: &Config, change: &FileChange) -> Result<(FileChange, String), S
             let Some(before) = before else {
                 return Err(format!("{}'s old contents were too big to keep, so this can't be undone.", cfg.show(path)));
             };
-            let now = std::fs::read(path).ok().filter(|_| std::fs::symlink_metadata(path).is_ok_and(|m| m.is_file()));
+            let now = std::fs::symlink_metadata(path).ok().and_then(|m| paths::read(path, &m, crate::MAX_TEXT).ok());
             let Some(now) = now else { return Err(format!("{} isn't there any more.", cfg.show(path))) };
             if hash(&now) != *h {
                 return Err(changed_since(path));

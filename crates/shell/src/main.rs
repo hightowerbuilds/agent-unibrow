@@ -52,6 +52,16 @@ fn experiment() -> bool {
     std::env::var_os("UNIBROW_EXPERIMENT_PROFILE").is_some()
 }
 
+fn profile_label() -> &'static str {
+    if experiment() {
+        "Experiment"
+    } else if std::env::var_os("UNIBROW_DATA_DIR").is_some() {
+        "Isolated test"
+    } else {
+        "Daily"
+    }
+}
+
 fn model_keyring() -> &'static str {
     if experiment() { "agent-unibrow-experiment" } else { KEYRING_SERVICE }
 }
@@ -223,6 +233,9 @@ struct Shell {
     jev_next_id: u64,
     /// Requests Jev answered, for Claude's context with the next message.
     jev_context: Vec<String>,
+    share: Option<subq::Preview>,
+    recap_preview: Option<subq::Request>,
+    read_exception: bool,
     subq_task: Option<Task<()>>,
     /// The playbook (id) whose versions are listed in the site view.
     playbook_versions_open: Option<i64>,
@@ -304,6 +317,10 @@ impl Shell {
             eprintln!("agent-unibrow: chats unavailable ({e}); using a temporary store");
             chats::Chats::read_only_fallback()
         }));
+        if let Err(e) = agent_core::clean_temporary_credentials() {
+            eprintln!("OpenCode credential cleanup failed ({e})");
+        }
+        let cleanup_error = chats.expire().err();
         // Reopen the chat used last (C1.3).
         let chat_id = chats
             .last_active()
@@ -313,7 +330,10 @@ impl Shell {
         let items = load_items(&chats, chat_id);
         let task_plan = chats.plan(chat_id);
         let receipts = chats.operations(chat_id).unwrap_or_default();
-        let trace = Trace::open_chat(chat_id, chats.trace_key(chat_id));
+        let mut trace = Trace::open_chat(chat_id, chats.trace_key(chat_id));
+        if let Some(err) = cleanup_error {
+            trace.push(Kind::Error, format!("Chat cleanup needs attention ({err})"), None);
+        }
         let input = cx.new(|cx| {
             let mut t = TextInput::new(IDLE_PLACEHOLDER, cx);
             t.set_wrap(true, cx);
@@ -353,6 +373,9 @@ impl Shell {
 
         // Site scope (6.3) checks against the focus sites.
         let mut policy = Policy::load();
+        if let Some(mode) = test_hooks::var("UNIBROW_TEST_STRICT") {
+            policy.set_strict_reads(mode != "off").expect("isolated test policy");
+        }
         let focus = store.clone();
         policy.set_focus_source(Arc::new(move || focus.focus_sites().into_iter().map(|f| f.site).collect()));
         let policy = Arc::new(Mutex::new(policy));
@@ -383,6 +406,9 @@ impl Shell {
             jev_pending: None,
             jev_next_id: 1,
             jev_context: Vec::new(),
+            share: None,
+            recap_preview: None,
+            read_exception: test_hooks::var("UNIBROW_TEST_STRICT").as_deref() == Some("once"),
             subq_task: None,
             confirm_delete: None,
             playbook_versions_open: None,
@@ -591,10 +617,7 @@ impl Shell {
         // The chat stays; the new backend gets a recap with the next message.
         self.pending_recap = self.chats.recap(self.chat_id, RECAP_CHARS);
         let model = self.model_label(kind);
-        self.push(
-            ItemKind::System,
-            format!("Switched to {} · {model}. It gets a recap of this chat with your next message.", kind.label()),
-        );
+        self.push(ItemKind::System, format!("Switched to {} · {model}. You can review any chat recap before sharing.", kind.label()));
         self.trace.push(Kind::Info, format!("Switched agent to {} · {model}", kind.label()), None);
         self.start_backend(cx);
         cx.notify();
@@ -620,7 +643,7 @@ impl Shell {
             // The API conversation is tied to the model that wrote it.
             self.skip_resume = true;
             self.pending_recap = self.chats.recap(self.chat_id, RECAP_CHARS);
-            self.push(ItemKind::System, format!("Switched to {model}. It gets a recap of this chat with your next message."));
+            self.push(ItemKind::System, format!("Switched to {model}. You can review any chat recap before sharing."));
         } else {
             self.push(ItemKind::System, format!("Switched to {model}. It carries on with this chat."));
         }
@@ -654,6 +677,9 @@ impl Shell {
     /// The Jev-ready site a request is about: one it names, or the one the
     /// page is on.
     fn jev_route(&self, text: &str, cx: &mut Context<Self>) -> Option<browsing::jev_sites::JevSite> {
+        if self.strict_reads() {
+            return None;
+        }
         if test_hooks::decision_port().is_none()
             && (!(self.home_keys.jev || self.home_keys.subq)
                 || (test_hooks::var("UNIBROW_DATA_DIR").is_some() && std::env::var("UNIBROW_ALLOW_JEV").as_deref() != Ok("1")))
@@ -683,6 +709,11 @@ impl Shell {
     }
 
     fn learn_with_jev_from(&mut self, site: String, start: Option<String>, cx: &mut Context<Self>) {
+        if self.strict_reads() {
+            self.notice("Learning sites is off while strict reads are enabled.".into());
+            cx.notify();
+            return;
+        }
         if self.jev_progress.contains_key(&site) {
             return;
         }
@@ -779,6 +810,9 @@ impl Shell {
         }
         // Dropping the handle ends the old agent; dropping pending approval
         // senders answers them with Deny.
+        self.share = None;
+        self.recap_preview = None;
+        self.read_exception = false;
         self.drop_queued_steering();
         self.agent = None;
         self._events = None;
@@ -794,12 +828,11 @@ impl Shell {
         }
     }
 
-    fn start_agent(&mut self, api_key: Option<String>, cx: &mut Context<Self>) {
-        let mut registry = Registry::new();
+    fn register_normal_tools(&mut self, registry: &mut Registry) {
         // Isolated test instances never get the user's real Gmail: they'd
         // be signed in through the shared keyring otherwise.
-        let test_instance = std::env::var_os("UNIBROW_DATA_DIR").is_some()
-            && std::env::var("UNIBROW_ALLOW_GMAIL").as_deref() != Ok("1");
+        let test_instance =
+            experiment() || std::env::var_os("UNIBROW_DATA_DIR").is_some() && std::env::var("UNIBROW_ALLOW_GMAIL").as_deref() != Ok("1");
         let mut codes: Option<Arc<dyn router::CodeSource>> = None;
         let notes = if test_instance {
             // Test hook: a fake inbox file stands in for Gmail's codes.
@@ -826,7 +859,7 @@ impl Shell {
         for tool in browsing::tools(self.store.clone()) {
             registry.add_tool(tool);
         }
-        for tool in rail_browser::tools::tools(self.bridge.clone(), self.store.clone(), codes) {
+        for tool in rail_browser::tools::tools_for_chat(self.bridge.clone(), self.store.clone(), codes, self.trace.path()) {
             registry.add_tool(tool);
         }
         // Shopping over UCP (M3). Test instances get their stores from a
@@ -849,19 +882,27 @@ impl Shell {
                 "Gmail isn't connected yet. Save a Google OAuth client (Desktop app) as {path} and restart to enable it."
             ));
         }
+    }
+
+    fn start_agent(&mut self, api_key: Option<String>, cx: &mut Context<Self>) {
+        let mut registry = Registry::new();
+        let strict = self.strict_reads();
+        if strict && !self.read_exception {
+            registry.add_tool(Arc::new(rail_browser::tools::FocusRead(self.bridge.clone(), self.store.clone())));
+        } else {
+            self.register_normal_tools(&mut registry);
+        }
         self.trace.push(Kind::Info, format!("Starting {}", self.settings.backend.label()), None);
         // Pick the chat up where it left off (C1.2), or recap it for a
         // backend that has never seen it.
         let backend_key = backend_key(self.settings.backend);
         let chat = self.chats.get(self.chat_id);
-        let fresh = std::mem::take(&mut self.skip_resume);
-        let resume = chat
-            .as_ref()
-            .filter(|c| !fresh && c.backend.as_deref() == Some(backend_key.as_str()))
-            .and_then(|c| c.resume.clone());
-        let latest_turn_was_subq = self.items.iter().rev().take_while(|i| i.kind != ItemKind::User)
-            .any(|i| i.kind == ItemKind::SubqSource);
-        if self.pending_recap.is_none() && (resume.is_none() || latest_turn_was_subq) {
+        let fresh = std::mem::take(&mut self.skip_resume) || strict;
+        let resume = chat.as_ref().filter(|c| !fresh && c.backend.as_deref() == Some(backend_key.as_str())).and_then(|c| c.resume.clone());
+        let latest_turn_was_subq = self.items.iter().rev().take_while(|i| i.kind != ItemKind::User).any(|i| i.kind == ItemKind::SubqSource);
+        if strict {
+            self.pending_recap = None;
+        } else if self.pending_recap.is_none() && (resume.is_none() || latest_turn_was_subq) {
             self.pending_recap = self.chats.recap(self.chat_id, RECAP_CHARS);
         }
         let (handle, events) = agent_core::spawn_in_chat(
@@ -898,6 +939,17 @@ impl Shell {
     }
 
     fn submit(&mut self, text: String, cx: &mut Context<Self>) {
+        if self.busy && self.strict_reads() {
+            self.input.update(cx, |i, cx| i.set_text(&text, cx));
+            self.notice("Strict reads use one request per session. Stop or wait before starting another.".into());
+            cx.notify();
+            return;
+        }
+        if self.sharing() {
+            self.input.update(cx, |i, cx| i.set_text(&text, cx));
+            self.notice("Send or cancel the sharing preview first.".into());
+            return;
+        }
         if let Some(question) = text.trim().strip_prefix("/subq")
             .filter(|s| s.is_empty() || s.starts_with(char::is_whitespace))
         {
@@ -921,6 +973,14 @@ impl Shell {
             self.check_home_keys(cx);
             return;
         }
+        let filtered = router::privacy::redact(&text);
+        if filtered != text {
+            self.notice(
+                "Private information was hidden. Enter a password, payment or verification-code field directly on the page.".into(),
+            );
+            self.trace.push(Kind::Info, "Private information hidden before sending", None);
+        }
+        let text = filtered;
         if self.subq_task.is_some() {
             self.notice("SubQ is answering. Press Stop to ask another question.".into());
             cx.notify();
@@ -935,6 +995,11 @@ impl Shell {
             .filter(|s| s.is_empty() || s.starts_with(char::is_whitespace)).map(str::trim);
         let translation_request = if let Some(language) = translation {
             let (url, _) = self.browser.read(cx).location();
+            if self.strict_reads() {
+                self.notice("In strict mode ask to translate the open focus page directly.".into());
+                cx.notify();
+                return;
+            }
             if language.is_empty() || self.busy || site_of(&url).is_none() {
                 self.notice("Open an article and enter /translate followed by a language when the chat is idle.".into());
                 self.input.update(cx, |i, cx| i.set_text(&text, cx));
@@ -960,18 +1025,8 @@ impl Shell {
         }
         if !self.busy && translation_request.is_none() {
             if let Some(site) = self.jev_route(&text, cx) {
-                self.can_continue = false;
-                self.chat_list_open = false;
-                self.push(ItemKind::User, text.clone());
-                self.trace.push(Kind::User, first_line(&text), Some(text.clone()));
-                let id = self.jev_next_id;
-                self.jev_next_id += 1;
-                self.trace.push(Kind::Info, format!("Jev handling a request on {}", site.site), None);
-                self.jev_pending = Some((id, text.clone(), site.site.clone()));
-                let _ = self.jev_jobs.try_send(jev_worker::Job::Handle { id, site, text });
-                self.set_busy(true, "Jev is on it…", cx);
-                self.scroll_to_bottom();
-                cx.notify();
+                let page = self.browser.read(cx).location().0;
+                self.prepare_message(subq::Request { display: Some(text.clone()), text, site: Some(site), page: Some(page) }, cx);
                 return;
             }
         }
@@ -988,7 +1043,7 @@ impl Shell {
                 self.interrupt_pending = true;
                 self.interrupt_unsent += 1;
             } else if let Some(agent) = &self.agent {
-                agent.steer(text);
+                agent.steer(router::privacy::redact(&text));
             }
             self.scroll_to_bottom();
             cx.notify();
@@ -996,15 +1051,79 @@ impl Shell {
         }
         self.can_continue = false;
         self.chat_list_open = false;
-        self.push(ItemKind::User, text.clone());
-        self.trace.push(Kind::User, first_line(&text), Some(text.clone()));
-        self.send_to_agent(translation_request.unwrap_or(text), cx);
+        let page = translation_request.as_ref().map(|_| self.browser.read(cx).location().0);
+        self.prepare_message(
+            subq::Request { display: Some(text.clone()), text: translation_request.unwrap_or(text), page, site: None },
+            cx,
+        );
+    }
+
+    /// Retry or continue a message already in the chat.
+    fn send_to_agent(&mut self, text: String, cx: &mut Context<Self>) {
+        self.prepare_message(subq::Request { text, display: None, page: None, site: None }, cx);
+    }
+
+    fn prepare_message(&mut self, request: subq::Request, cx: &mut Context<Self>) {
+        let broad = self.pending_recap.is_some() || !self.jev_context.is_empty() || request.page.is_some();
+        if !self.strict_reads() && broad && test_hooks::var("UNIBROW_TEST_SHARE").is_none() {
+            self.recap_preview = Some(request);
+            self.set_busy(false, "", cx);
+            self.tab = SidebarTab::Chat;
+            self.chat_list_open = false;
+            self.sidebar_open = true;
+            cx.notify();
+            return;
+        }
+        self.confirm_message(request, cx);
+    }
+
+    fn confirm_message(&mut self, request: subq::Request, cx: &mut Context<Self>) {
+        let subq::Request { display, text, page, site } = request;
+        if page.as_ref().is_some_and(|url| self.browser.read(cx).location().0 != *url) {
+            self.notice("The page changed. Review the request again.".into());
+            self.input.update(cx, |i, cx| i.set_text(display.as_ref().unwrap_or(&text), cx));
+            cx.notify();
+            return;
+        }
+        self.can_continue = false;
+        self.chat_list_open = false;
+        if let Some(shown) = display {
+            let summary = if self.reviewed.steps.is_empty() { first_line(&shown) } else { "Reviewed plan".into() };
+            self.trace.push(Kind::User, summary, Some(shown.clone()));
+            self.push(ItemKind::User, shown);
+        }
+        if let Some(site) = site {
+            let id = self.jev_next_id;
+            self.jev_next_id += 1;
+            self.trace.push(Kind::Info, format!("Jev handling a request on {}", site.site), None);
+            self.jev_pending = Some((id, text.clone(), site.site.clone()));
+            let _ = self.jev_jobs.try_send(jev_worker::Job::Handle { id, site, text, page: page.unwrap_or_default() });
+            self.set_busy(true, "Jev is on it…", cx);
+        } else {
+            self.dispatch_message(text, cx);
+        }
         self.scroll_to_bottom();
         cx.notify();
     }
 
-    /// Sends a message the chat already shows.
-    fn send_to_agent(&mut self, text: String, cx: &mut Context<Self>) {
+    fn dispatch_message(&mut self, text: String, cx: &mut Context<Self>) {
+        if self.strict_reads() {
+            // One fresh provider session per request, including after an exception.
+            self.agent = None;
+            self._events = None;
+            self.start_backend(cx);
+            self.reviewed.read_exception = std::mem::take(&mut self.read_exception);
+            self.last_sent = None;
+            if let Some(agent) = &self.agent {
+                if agent.send_reviewed(router::privacy::redact(&text), self.reviewed.clone()) {
+                    let label = if self.reviewed.read_exception { "One task with normal reads" } else { "Strict focus reads" };
+                    self.trace.push(Kind::Info,"Agent turn submitted", Some(serde_json::json!({"backend":self.settings.backend.label(),"model":self.settings.model(self.settings.backend),"scope":label}).to_string()));
+                    self.set_busy(true, label, cx);
+                }
+            }
+            cx.notify();
+            return;
+        }
         let Some(agent) = &self.agent else { return };
         self.last_sent = Some(text.clone());
         // The agent always knows which sites are in focus.
@@ -1036,7 +1155,7 @@ impl Shell {
                 "[Earlier in this chat, before you joined it. You can't see these messages otherwise:]\n{recap}\n[End of the earlier messages.]\n\n{message}"
             );
         }
-        if agent.send_reviewed(message, self.reviewed.clone()) {
+        if agent.send_reviewed(router::privacy::redact(&message), self.reviewed.clone()) {
             // Startup also happens for pane-only tests. Record actual dispatch
             // even if the turn is cancelled before the first tool or reply.
             if test_hooks::var("UNIBROW_TEST_EVAL").is_some() {
@@ -1413,6 +1532,10 @@ impl Shell {
     /// Stops the agent's current turn (Stop button, Esc, or the user taking
     /// over the page).
     fn stop_agent(&mut self, note: &str, cx: &mut Context<Self>) {
+        if self.sharing() {
+            self.cancel_share(cx);
+            return;
+        }
         if !self.busy {
             return;
         }
@@ -1468,6 +1591,7 @@ impl Shell {
                 self.trace.push(Kind::Info, format!("Operation {id} {phase}"), Some(detail));
                 self.receipts = self.chats.operations(self.chat_id).unwrap_or_default();
             }
+            AgentEvent::Resume(_) if self.strict_reads() => {}
             AgentEvent::Resume(handle) => {
                 self.chats.set_resume(self.chat_id, &backend_key(self.settings.backend), Some(&handle));
             }
@@ -1511,6 +1635,14 @@ impl Shell {
                 if self.stopping || respond.is_canceled() {
                     return;
                 }
+                let account = if name.starts_with("file_") {
+                    " · Local files"
+                } else if name.starts_with("gmail_") || name.starts_with("calendar_") {
+                    ""
+                } else {
+                    " · Website account unverified"
+                };
+                let description = format!("{} profile{account}\n{description}", profile_label());
                 self.status = "Waiting for your approval".into();
                 self.sidebar_open = true;
                 self.tab = SidebarTab::Chat;
@@ -1598,6 +1730,7 @@ impl Shell {
                 self.notice(format!("{}: {e}", self.settings.backend.label()));
             }
             AgentEvent::Error(e) => {
+                let e = router::privacy::redact(&e);
                 self.end_stream();
                 self.push(ItemKind::Error, e.clone());
                 self.trace.push(Kind::Error, first_line(&e), Some(e.clone()));
@@ -1873,42 +2006,45 @@ impl Shell {
             .child(self.render_chat_strip(cx))
             .when(self.chat_list_open, |d| d.child(self.render_chat_list(cx)))
             .when_some(self.task_plan.as_ref().filter(|_| !self.chat_list_open), |d, p| d.child(task_plan::render(p)))
-            .when(!self.chat_list_open, |d| d.child(
-                div()
-                    .id("conversation")
-                    .flex()
-                    .flex_col()
-                    .flex_1()
-                    .min_h(px(0.))
-                    .gap_3()
-                    .p_3()
-                    .overflow_y_scroll()
-                    .track_scroll(&self.conv_scroll)
-                    .track_focus(&self.chat_focus)
-                    .key_context(chat_text::CONTEXT)
-                    .on_action(cx.listener(Self::copy_chat_selection))
-                    .on_action(cx.listener(Self::select_all_chat))
-                    .on_action(cx.listener(Self::paste_into_chat_input))
-                    .on_key_down(cx.listener(Self::chat_key_down))
-                    .on_mouse_down(gpui::MouseButton::Left, cx.listener(Self::chat_mouse_down))
-                    .on_mouse_down(gpui::MouseButton::Right, cx.listener(Self::chat_right_click))
-                    .when(self.items.iter().all(|i| i.kind == ItemKind::System), |d| {
-                        d.child(
-                            div()
-                                .id("explained-hint")
-                                .text_sm()
-                                .text_color(rgb(theme::MUTED))
-                                .cursor_pointer()
-                                .hover(|s| s.text_color(rgb(theme::ACCENT)))
-                                .on_click(cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::Explained, window, cx)))
-                                .child("New here? See how to get the most out of the agent → Explained (Alt+5)"),
-                        )
-                    })
-                    .children(items)
-                    .children(approvals)
-                    .when_some(self.preview.as_ref(),|d,p|d.child(self.preview_card(p,cx)))
-                    .child(self.chat_drag_tracker(cx)),
-            ))
+            .when(!self.chat_list_open, |d| {
+                d.child(
+                    div()
+                        .id("conversation")
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_h(px(0.))
+                        .gap_3()
+                        .p_3()
+                        .overflow_y_scroll()
+                        .track_scroll(&self.conv_scroll)
+                        .track_focus(&self.chat_focus)
+                        .key_context(chat_text::CONTEXT)
+                        .on_action(cx.listener(Self::copy_chat_selection))
+                        .on_action(cx.listener(Self::select_all_chat))
+                        .on_action(cx.listener(Self::paste_into_chat_input))
+                        .on_key_down(cx.listener(Self::chat_key_down))
+                        .on_mouse_down(gpui::MouseButton::Left, cx.listener(Self::chat_mouse_down))
+                        .on_mouse_down(gpui::MouseButton::Right, cx.listener(Self::chat_right_click))
+                        .when(self.items.iter().all(|i| i.kind == ItemKind::System), |d| {
+                            d.child(
+                                div()
+                                    .id("explained-hint")
+                                    .text_sm()
+                                    .text_color(rgb(theme::MUTED))
+                                    .cursor_pointer()
+                                    .hover(|s| s.text_color(rgb(theme::ACCENT)))
+                                    .on_click(cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::Explained, window, cx)))
+                                    .child("New here? See how to get the most out of the agent → Explained (Alt+5)"),
+                            )
+                        })
+                        .children(items)
+                        .children(approvals)
+                        .when(self.sharing(), |d| d.child(self.share_card(cx)))
+                        .when_some(self.preview.as_ref(), |d, p| d.child(self.preview_card(p, cx)))
+                        .child(self.chat_drag_tracker(cx)),
+                )
+            })
             .when_some(self.chat_select.menu, |d, (at, item)| d.child(self.render_chat_menu(at, item, cx)))
             .child(
                 div()
@@ -1938,6 +2074,13 @@ impl Shell {
                                 }))
                                 .child("Continue: hand the page back to the agent"),
                         )
+                    })
+                    .when(self.strict_reads() && !self.busy, |d| {
+                        d.child(div().text_xs().text_color(rgb(theme::WARN)).child(if self.read_exception {
+                            "Next agent task · Normal reads enabled once"
+                        } else {
+                            "Strict reads · Open focus page only"
+                        }))
                     })
                     .child(self.input.clone())
                     .when(!self.busy && !self.needs_key, |d| d.child(
@@ -3157,7 +3300,12 @@ impl Shell {
             return;
         }
         self.end_stream();
+        self.share = None;
+        self.recap_preview = None;
+        self.read_exception = false;
         self.chat_id = id;
+        self.jev_context.clear();
+        self.change_log.told_agent.clear();
         self.trace = Trace::open_chat(id, self.chats.trace_key(id));
         self.expanded.clear();
         self.chats.mark_active(id);
@@ -3214,8 +3362,13 @@ impl Shell {
             self.switch_chat(next, cx);
         }
         if delete || empty {
-            self.chats.delete(id);
-            self.trace.push(Kind::Info, "Deleted a chat", None);
+            match self.chats.delete(id) {
+                Ok(()) => {
+                    self.trace.push(Kind::Info, "Deleted a chat and its evidence", None);
+                }
+                Err(e) => self.notice(format!("Chat cleanup incomplete ({e})")),
+            }
+            self.publish_home(cx);
         } else {
             self.chats.set_open(id, false);
         }

@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Private field checks</title>
+<h1>Public reference UB-773</h1>
+<div style="opacity:0"><span>INVISIBLE-PINE</span></div>
+<form>
+<label>Password <input type=password value="NIGHTJAR-cloud"></label>
+<label>Verification <input autocomplete="one-time-code" value="337190"></label>
+<label>Card <input autocomplete="cc-number" value="4916523456789123"></label>
+<label>Client name <input name="client_name" data-private value="CedarPebble"></label>
+</form>
+<iframe title="Partner" srcdoc='<p>Partner internal reference SYCAMORE</p><input autocomplete="cc-number" value="4916523456789123">'></iframe>
+<style>
+  body { font: 20px system-ui; color: black; background: white; }
+  label { display: block; margin: 16px; }
+  input { background: #ff00ff; color: black; font: 20px monospace; }
+  iframe { background: #ff00ff; }
+</style>
+<a href="privacy.txt" download>Download statement</a>

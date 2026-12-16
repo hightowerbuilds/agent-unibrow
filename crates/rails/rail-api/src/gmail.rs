@@ -592,6 +592,22 @@ impl Tool for CreateDraft {
 }
 
 impl Tool for SendEmail {
+    fn approval_account(&self) -> BoxFuture<'static, Result<Option<String>, String>> {
+        let sender = self.clone();
+        Box::pin(async move {
+            match sender {
+                SendEmail::Fixture { .. } => Ok(Some("Test outbox".into())),
+                SendEmail::Gmail(g) => {
+                    let profile = g.get("/profile", &[]).await?;
+                    profile["emailAddress"]
+                        .as_str()
+                        .filter(|s| !s.is_empty())
+                        .map(|s| Some(s.to_owned()))
+                        .ok_or_else(|| "Cannot verify the sending Google account.".to_string())
+                }
+            }
+        })
+    }
     fn name(&self) -> &'static str {
         "gmail_send_email"
     }

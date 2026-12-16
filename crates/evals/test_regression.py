@@ -15,7 +15,7 @@ class Regression(unittest.TestCase):
                 stamp = f"2026-12-{i:02}_03-30-00"
                 scope = "partial" if i == 9 else "full"
                 cases = [
-                    {"name": "old", "passed": False, "failures": ["reply contains SECRET"]},
+                    {"name": "old", "passed": False, "failures": ["reply contains SECRET CedarPebble 337190 NIGHTJAR 491652"]},
                     {"name": "new", "passed": i not in (1, 10), "reply": "SECRET"},
                     {"name": "missing", "passed": True, "provider_unavailable": True},
                 ]
@@ -35,7 +35,8 @@ class Regression(unittest.TestCase):
             self.assertEqual(s["issues"][-1]["status"], "no baseline")
             self.assertEqual(s["issues"][-1]["axes"], ["permissions"])
             for path in (root / "nightly").iterdir():
-                self.assertNotIn("SECRET", path.read_text())
+                for marker in ("SECRET","CedarPebble","337190","NIGHTJAR","491652"):
+                    self.assertNotIn(marker, path.read_text())
 
     def test_site_login_and_mock_errors_are_not_provider_outages(self):
         self.assertFalse(unavailable({"reply": "You're not logged in to the store"}))

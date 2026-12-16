@@ -10,7 +10,7 @@
 //! The pattern is Tiny-Axe's: atomic questions with explicit criteria,
 //! bounded evidence the agent can't reword, thresholds by consequence, an
 //! unknown answer that is never a yes, and a record of every decision
-//! (`decisions.jsonl` in the app's data folder) so thresholds can be
+//! (`decisions.jsonl` beside the chat trace) so thresholds can be
 //! checked against what happened.
 
 use super::Probe;
@@ -129,6 +129,7 @@ pub struct Target<'a> {
 /// The decision model and a short memory of its answers.
 #[derive(Default)]
 pub struct Gate {
+    pub(super) log: Option<Mutex<std::fs::File>>,
     jev: OnceLock<Option<Jev>>,
     cache: Mutex<HashMap<String, (Instant, Assessment)>>,
 }
@@ -168,7 +169,7 @@ impl Gate {
         if a.answered() {
             self.remember(key, a.clone());
         }
-        record(&target, &a, worded);
+        record(self, &a, worded);
         a
     }
 
@@ -445,7 +446,7 @@ impl Gate {
             Ok(Err(e)) => Outcome { ms, ..Outcome::none(e) },
             Err(_) => Outcome { ms, ..Outcome::none(format!("no answer within {} s", ANSWER_WITHIN.as_secs())) },
         };
-        record_outcome(&check, &o);
+        record_outcome(self, &o);
         o
     }
 }
@@ -616,51 +617,45 @@ fn outcome_numbers(o: &Outcome) -> String {
     format!("supported {}, contradicted {}, still pending {} · {}, {} ms", show(o.happened), show(o.failed), show(o.pending), o.by, o.ms)
 }
 
-fn record_outcome(c: &Check<'_>, o: &Outcome) {
-    append_record(json!({
-        "at": chrono::Local::now().to_rfc3339(),
-        "kind": "verify",
-        "url": without_query(c.url_after),
-        "action": cut(c.action, 200),
-        "expected": cut(c.expected, 300),
-        "happened": o.happened,
-        "failed": o.failed,
-        "pending": o.pending,
-        "by": o.by,
-        "ms": o.ms,
-        "verdict": format!("{:?}", o.verdict()).to_lowercase(),
-    }));
+fn record_outcome(gate: &Gate, o: &Outcome) {
+    append_record(
+        gate,
+        json!({
+            "at": chrono::Local::now().to_rfc3339(),
+            "kind": "verify",
+            "happened": o.happened,
+            "failed": o.failed,
+            "pending": o.pending,
+            "answered": o.answered(),
+            "ms": o.ms,
+            "verdict": format!("{:?}", o.verdict()).to_lowercase(),
+        }),
+    );
 }
 
-fn append_record(line: Value) {
-    let path = crate::data_dir().join("decisions.jsonl");
-    if let Some(dir) = path.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    if let Ok(mut f) = std::fs::OpenOptions::new().create(true).append(true).open(&path) {
-        use std::io::Write;
-        let _ = writeln!(f, "{line}");
+fn append_record(gate: &Gate, line: Value) {
+    use std::io::Write;
+    if let Some(mut file) = gate.log.as_ref().and_then(|f| f.lock().ok()) {
+        let _ = writeln!(file, "{line}");
     }
 }
 
-/// One line per decision in `decisions.jsonl`, so thresholds can be
-/// checked later against what the user then did.
-fn record(t: &Target<'_>, a: &Assessment, worded: bool) {
-    append_record(json!({
-        "at": chrono::Local::now().to_rfc3339(),
-        "kind": "gate",
-        "url": without_query(t.url),
-        "action": t.action,
-        "role": t.role,
-        "name": cut(t.name, 200),
-        "spends": a.spends,
-        "sends": a.sends,
-        "alters": a.alters,
-        "by": a.by,
-        "ms": a.ms,
-        "worded": worded,
-        "asks": a.asks(),
-    }));
+// Keep calibration scores without page URLs, labels or form contents.
+fn record(gate: &Gate, a: &Assessment, worded: bool) {
+    append_record(
+        gate,
+        json!({
+            "at": chrono::Local::now().to_rfc3339(),
+            "kind": "gate",
+            "spends": a.spends,
+            "sends": a.sends,
+            "alters": a.alters,
+            "answered": a.answered(),
+            "ms": a.ms,
+            "worded": worded,
+            "asks": a.asks(),
+        }),
+    );
 }
 
 #[cfg(test)]

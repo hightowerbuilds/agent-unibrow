@@ -156,12 +156,8 @@ impl Client {
         if status.is_success() {
             return Ok(resp);
         }
-        let text = resp.text().await.unwrap_or_default();
-        let message = serde_json::from_str::<Value>(&text)
-            .ok()
-            .and_then(|v| v["error"]["message"].as_str().map(str::to_string))
-            .unwrap_or(text);
-        let msg = format!("API {}: {message}", status.as_u16());
+        // Upstream error bodies sometimes quote submitted messages.
+        let msg = format!("The provider rejected this request (HTTP {status}).");
         if status.as_u16() == 429 || status.as_u16() == 529 || status.is_server_error() {
             Err(ApiError::Retryable(msg))
         } else {
@@ -294,9 +290,8 @@ async fn read_stream(
                 }
                 "message_stop" => finished = true,
                 "error" => {
-                    let m = data["error"]["message"].as_str().unwrap_or("unknown stream error");
                     let kind = data["error"]["type"].as_str().unwrap_or("");
-                    let msg = format!("stream error ({kind}): {m}");
+                    let msg = "The provider stopped the stream.".to_owned();
                     return Err(if kind == "overloaded_error" || kind == "api_error" {
                         ApiError::Retryable(msg)
                     } else {

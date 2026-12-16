@@ -6,39 +6,59 @@ use gpui::{Context, IntoElement, SharedString, div, prelude::*, px, rgb};
 use rail_browser::permissions;
 
 /// Choices for "Always ask for purchases over".
-const PURCHASE_LIMITS: [(Option<f64>, &str); 5] =
-    [(None, "Off"), (Some(0.0), "$0"), (Some(50.0), "$50"), (Some(200.0), "$200"), (Some(1000.0), "$1000")];
+const PURCHASE_LIMITS: [(Option<f64>, &str); 5] = [
+    (None, "Off"),
+    (Some(0.0), "$0"),
+    (Some(50.0), "$50"),
+    (Some(200.0), "$200"),
+    (Some(1000.0), "$1000"),
+];
 
 impl Shell {
+    pub(super) fn strict_reads(&self) -> bool {
+        self.policy.lock().unwrap_or_else(|e| e.into_inner()).strict_reads()
+    }
+
     pub(crate) fn render_safety(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let (focus_only, limit, limits) = {
             let p = self.policy.lock().unwrap_or_else(|e| e.into_inner());
             (p.focus_only(), p.purchase_limit(), p.limits())
         };
+        let strict = self.strict_reads();
         let no_focus = self.store.focus_sites().is_empty();
         let perms = permissions::list();
 
-        let scope = div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .child(
-                Self::small_button("safety-focus-only".into(), if focus_only { "● Only act on focus sites" } else { "Only act on focus sites" }, focus_only)
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        let now = {
-                            let mut p = this.policy.lock().unwrap_or_else(|e| e.into_inner());
-                            p.set_focus_only(!focus_only);
-                            p.focus_only()
-                        };
-                        this.trace.push(
-                            trace::Kind::Info,
-                            if now { "Site scope: only act on focus sites" } else { "Site scope: act on any site" },
-                            None,
-                        );
-                        cx.notify();
-                    })),
-            );
-        let scope_help = if focus_only && no_focus {
+        let scope = div().flex().items_center().gap_2().child(
+            Self::small_button(
+                "safety-focus-only".into(),
+                if focus_only {
+                    "● Only act on focus sites"
+                } else {
+                    "Only act on focus sites"
+                },
+                focus_only,
+            )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                let now = {
+                    let mut p = this.policy.lock().unwrap_or_else(|e| e.into_inner());
+                    p.set_focus_only(!focus_only);
+                    p.focus_only()
+                };
+                this.trace.push(
+                    trace::Kind::Info,
+                    if now {
+                        "Site scope: only act on focus sites"
+                    } else {
+                        "Site scope: act on any site"
+                    },
+                    None,
+                );
+                cx.notify();
+            })),
+        );
+        let scope_help = if strict {
+            "Action limits also apply during a one-task exception."
+        } else if focus_only && no_focus {
             "On, but no sites are in focus yet: every click or entry asks first."
         } else if focus_only {
             "Agents can read and open any site, but clicking, typing or signing in elsewhere asks you first."
@@ -48,12 +68,18 @@ impl Shell {
 
         let chips = PURCHASE_LIMITS.iter().map(|(value, label)| {
             let value = *value;
-            Self::small_button(SharedString::from(format!("safety-limit-{label}")), label, limit == value).on_click(
-                cx.listener(move |this, _, _, cx| {
-                    this.policy.lock().unwrap_or_else(|e| e.into_inner()).set_purchase_limit(value);
-                    cx.notify();
-                }),
+            Self::small_button(
+                SharedString::from(format!("safety-limit-{label}")),
+                label,
+                limit == value,
             )
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.policy
+                    .lock()
+                    .unwrap_or_else(|e| e.into_inner())
+                    .set_purchase_limit(value);
+                cx.notify();
+            }))
         });
 
         let perm_rows = perms.into_iter().map(|(origin, kind, allowed)| {
@@ -69,14 +95,22 @@ impl Shell {
                         .truncate()
                         .text_xs()
                         .text_color(rgb(theme::FG))
-                        .child(format!("{origin} · {} · {}", kind.label(), if allowed { "allowed" } else { "denied" })),
+                        .child(format!(
+                            "{origin} · {} · {}",
+                            kind.label(),
+                            if allowed { "allowed" } else { "denied" }
+                        )),
                 )
                 .child(
-                    Self::small_button(SharedString::from(format!("perm-forget-{origin}-{}", kind.label())), "Forget", false)
-                        .on_click(cx.listener(move |_, _, _, cx| {
-                            permissions::forget(&o);
-                            cx.notify();
-                        })),
+                    Self::small_button(
+                        SharedString::from(format!("perm-forget-{origin}-{}", kind.label())),
+                        "Forget",
+                        false,
+                    )
+                    .on_click(cx.listener(move |_, _, _, cx| {
+                        permissions::forget(&o);
+                        cx.notify();
+                    })),
                 )
         });
         let no_perms = permissions::list().is_empty();
@@ -88,7 +122,32 @@ impl Shell {
             .p_3()
             .border_b_1()
             .border_color(rgb(theme::RULE))
-            .child(div().text_xs().text_color(rgb(theme::ACCENT)).child("SAFETY"))
+            .child(div().text_xs().text_color(rgb(theme::ACCENT)).child(format!("SAFETY · {} profile",crate::profile_label())))
+            .when(crate::experiment(), |d| d.child(div().text_xs().text_color(rgb(theme::MUTED)).child("Google tools are off. Claude Code, Codex and OpenCode share desktop sign-ins. Jev and SubQ share saved keys. Environment keys also apply. The saved Anthropic API key is separate.")))
+            .child(div().flex().flex_wrap().gap_1()
+                .child(Self::small_button("strict-reads".into(),if strict {"● Strict reads"} else {"Strict reads"},strict)
+                    .on_click(cx.listener(move |s,_,_,cx| {
+                        if s.busy || s.sharing() || s.preview.is_some() || !s.jev_progress.is_empty() {
+                            s.notice("Finish or cancel pending work before changing privacy settings.".into());
+                        } else {
+                            s.end_agent(cx);
+                            let saved = s.policy.lock().unwrap().set_strict_reads(!strict);
+                            if let Err(e)=saved {s.notice(e);s.tab=crate::SidebarTab::Chat;}
+                            s.pending_recap = None;
+                            s.jev_context.clear();
+                            s.change_log.told_agent.clear();
+                            s.start_backend(cx);
+                        }
+                        cx.notify();
+                    })))
+                .when(strict, |d|d.child(Self::small_button("allow-once".into(),
+                    if self.read_exception {"Cancel exception"} else {"Normal reads for next task"},self.read_exception)
+                    .on_click(cx.listener(|s,_,_,cx| {
+                        if !s.busy && !s.sharing() && s.preview.is_none() {s.read_exception = !s.read_exception;}
+                        cx.notify();
+                    })))))
+            .child(div().text_xs().text_color(rgb(theme::MUTED)).child(
+                "Strict reads start a fresh session with your request and allow visible text from the open focus site. No frames, files, account tools, history, comparisons or actions. The one-task exception restores normal tools and approval checks."))
             .child(scope)
             .child(div().text_xs().text_color(rgb(theme::MUTED)).child(scope_help))
             .child(

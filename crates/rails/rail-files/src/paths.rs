@@ -83,6 +83,7 @@ impl Config {
         ];
         if let Some(d) = dirs::data_local_dir() {
             protected.push(d.join(APP));
+            protected.push(d.join("agent-unibrow-experiment"));
             protected.push(d.join("keyrings"));
             protected.push(d.join("opencode"));
         }
@@ -242,6 +243,11 @@ pub fn resolve(cfg: &Config, raw: &str, last: Last, how: Use) -> Result<PathBuf,
 /// The rules every resolved path must pass.
 pub fn check(cfg: &Config, path: &Path, how: Use) -> Result<(), String> {
     let shown = cfg.show(path);
+    if let Some(parent) = path.parent() {
+        if resolve_existing(parent)? != parent {
+            return Err("The folder changed. Choose the file again.".into());
+        }
+    }
     let Some(root) = cfg.root_of(path) else {
         return Err(if cfg.sandboxed {
             format!("{shown} is outside this test instance's sandbox folder; file tools only work inside it.")
@@ -284,6 +290,78 @@ pub fn check(cfg: &Config, path: &Path, how: Use) -> Result<(), String> {
 pub fn hidden_entry(cfg: &Config, path: &Path) -> bool {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     name.starts_with('.') || secret_name(&name) || cfg.protected.iter().any(|p| path.starts_with(p))
+}
+
+/// Pin the nearest existing destination directory while a creation or
+/// move waits for approval. A replacement at the same path is not enough.
+pub(crate) struct Parent {
+    path: PathBuf,
+    file: fs::File,
+}
+
+impl Parent {
+    pub fn capture(destination: &Path) -> Result<Self, String> {
+        let path = destination.ancestors().skip(1).find(|p| p.is_dir()).ok_or("No destination folder.")?.to_path_buf();
+        let file = fs::OpenOptions::new()
+            .read(true)
+            .custom_flags(libc::O_PATH | libc::O_DIRECTORY | libc::O_NOFOLLOW)
+            .open(&path)
+            .map_err(|_| "Cannot check the destination folder.")?;
+        Ok(Self { path, file })
+    }
+
+    pub fn check(&self, destination: &Path) -> Result<(), String> {
+        let before = self.file.metadata().map_err(|e| e.to_string())?;
+        let now = fs::symlink_metadata(&self.path).map_err(|_| "The destination folder is gone.")?;
+        if (before.dev(), before.ino()) != (now.dev(), now.ino()) {
+            return Err("The destination folder changed while waiting for approval.".into());
+        }
+        recheck(destination, None)
+    }
+}
+
+/// Check the resolved path again after a card has waited for human input.
+/// Reject replacement parents, including links at originally missing levels.
+pub(crate) fn recheck(path: &Path, expected: Option<&Metadata>) -> Result<(), String> {
+    let changed = "The target changed while waiting for approval. Nothing was changed.";
+    let parent = path.parent().ok_or(changed)?;
+    if resolve_existing(parent)? != parent {
+        return Err(changed.into());
+    }
+    match (fs::symlink_metadata(path), expected) {
+        (Ok(now), Some(old)) if same(&now, old) && (now.is_file() || now.is_dir() || now.is_symlink()) => Ok(()),
+        (Err(e), None) if e.kind() == std::io::ErrorKind::NotFound => Ok(()),
+        _ => Err(changed.into()),
+    }
+}
+
+fn same(a: &Metadata, b: &Metadata) -> bool {
+    (a.dev(), a.ino(), a.ctime(), a.ctime_nsec(), a.file_type()) == (b.dev(), b.ino(), b.ctime(), b.ctime_nsec(), b.file_type())
+}
+
+/// Never block opening a replaced pipe. Check identity on the actual open
+/// descriptor before any bytes are read, including in search and undo.
+pub(crate) fn regular(path: &Path, expected: &Metadata) -> std::io::Result<fs::File> {
+    use std::io::Error;
+    if !expected.is_file() || path.canonicalize()? != path {
+        return Err(Error::other("Expected a regular file at the checked location"));
+    }
+    let file = fs::OpenOptions::new().read(true).custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK | libc::O_NOCTTY).open(path)?;
+    if !same(&file.metadata()?, expected) || path.canonicalize()? != path {
+        return Err(Error::other("File changed before it could be read"));
+    }
+    Ok(file)
+}
+
+pub(crate) fn read(path: &Path, meta: &Metadata, limit: u64) -> std::io::Result<Vec<u8>> {
+    use std::io::{Error, Read};
+    let mut bytes = Vec::new();
+    let file = regular(path, meta)?;
+    (&file).take(limit + 1).read_to_end(&mut bytes)?;
+    if bytes.len() as u64 > limit || !same(&file.metadata()?, meta) {
+        return Err(Error::other("File changed or exceeded the read limit"));
+    }
+    Ok(bytes)
 }
 
 #[cfg(test)]
@@ -373,3 +451,6 @@ pub(crate) mod tests {
         assert_eq!(cfg.show(&cfg.base.join("Documents/a.txt")), "~/Documents/a.txt");
     }
 }
+
+use std::fs::{self, Metadata};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};

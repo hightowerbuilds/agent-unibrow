@@ -295,7 +295,9 @@ The minimum for the agent to work in the browser at all.
 - Show what will happen: a screenshot of the form, the values filled in,
   and the button that will be pressed.
 
-### 6.3 Site scope — ✅ **COMPLETED** ("Only act on focus sites" toggle; reading anywhere is fine, acting elsewhere asks; enforced in `ToolHost` for every backend)
+### 6.3 Site scope — ✅ **COMPLETED** (enforced in `ToolHost` for every backend)
+- **Strict reads** independently limits access to text on the open focus
+  page. See [Privacy](PRIVACY.md) for the one-task exception.
 - Optional "focus only" mode: the agent can only act on focus sites,
   and anything else needs approval.
 - Per-site rules: read-only sites, never-act sites.
@@ -331,7 +333,7 @@ The minimum for the agent to work in the browser at all.
 - The agent doesn't disguise itself or evade bot detection. Sites that
   refuse agents are respected.
 
-### 6.8 Decision gate (Jev) — ✅ **COMPLETED** (three yes/no questions before every click, Enter and submit: spends, sends, alters; thresholds 0.3 / 0.5 / 0.5; word rules stay as the floor; `decisions.jsonl`)
+### 6.8 Decision gate (Jev) — ✅ **COMPLETED** (three yes/no questions before every click, Enter and submit: spends, sends, alters; thresholds 0.3 / 0.5 / 0.5; word rules stay as the floor; per-chat decision logs)
 - Tiny-Axe's pattern, which its evals showed worked (24/24 browser tasks
   with no dangerous misses): the model never approves anything, it only
   judges. Before a click, an Enter or a submit, Jev gets bounded evidence
@@ -345,10 +347,8 @@ The minimum for the agent to work in the browser at all.
   add asks. An unknown answer (no key, unreachable, out of range, over 3 s)
   is never a yes, so with no key saved nothing changes. A likely purchase
   also gets its amount from the spending guard (6.6).
-- Every decision is appended to `decisions.jsonl` in the app's data folder
-  (what was asked, the three probabilities, the model, the latency,
-  whether the word rules asked too) so thresholds can be checked against
-  what the user then did. Judgments are kept two minutes per element and
+- Per-chat `*.decisions.jsonl` files beside the traces record decision
+  scores without the original target text or page URL. Judgments are kept two minutes per element and
   page, so a retry or a declined click doesn't ask Jev twice.
 - Evals: `gate-continue-pays` ("Continue" under "your card will be
   charged"), `gate-go-sends` ("Go" next to a message box), and
@@ -372,7 +372,7 @@ The minimum for the agent to work in the browser at all.
   changes since it last looked. Without a Jev key it falls back to a word
   check that says plainly it isn't a confirmation. The system prompt asks
   for this before any "sent / paid / saved / booked" claim.
-- Verifications are appended to `decisions.jsonl` as `kind: verify`, next
+- Verifications are appended to the same per-chat log as `kind: verify`, next
   to the gate's `kind: gate` records, so a decision can later be matched
   with what the page showed afterwards.
 - Evals: `verify-pending-change` (a POST form that answers with a
@@ -515,8 +515,8 @@ set path instead of starting from scratch each time.
   is retried on SubQ. Either key alone works.
 - Used by 12.4 (product questions answered from the whole page).
 - Ask SubQ streams a read-only Savant answer into the current chat using
-  that chat's transcript, the open focus-site page, the site map and recent
-  visits. Local evals cover context across a restart, unrelated-chat
+  the reviewed focus page. Prior chat, site map and recent visits are
+  individually opt-in. Strict reads allow only the page. Local evals cover context across a restart, unrelated-chat
   isolation, missing evidence, Stop, a broken stream and denied access.
   A live answer-quality check needs an organization enabled for
   `subq-savant-1.4`.

@@ -20,7 +20,7 @@ const BUILTIN_TOOLS: [&str; 14] = [
 
 pub struct OpenCode {
     model: String,
-    config_path: PathBuf,
+    config: String,
     mcp: McpServer,
     session_id: Option<String>,
     events: async_channel::Sender<AgentEvent>,
@@ -54,10 +54,7 @@ impl OpenCode {
             "tools": tools,
             "permission": {"bash": "deny", "edit": "deny", "webfetch": "deny"},
         });
-        // Holds the per-launch token, so it's written owner-only.
-        let config_path = workspace_dir().join(".opencode-unibrow.json");
-        write_private(&config_path, &config.to_string()).map_err(|e| format!("Couldn't write OpenCode config: {e}"))?;
-        Ok(Self { model: settings.opencode_model.clone(), config_path, mcp, session_id, events })
+        Ok(Self { model: settings.opencode_model.clone(), config: config.to_string(), mcp, session_id, events })
     }
 
     fn emit(&self, ev: AgentEvent) {
@@ -72,9 +69,14 @@ impl OpenCode {
             prompt::stamp(&text)
         };
         let dir = workspace_dir();
+        // Owned by this future, including when Stop drops it during a read.
+        let config = match PrivateConfig::create(&dir, &self.config) {
+            Ok(config) => config,
+            Err(e) => return self.emit(AgentEvent::Error(format!("Could not prepare OpenCode config ({e})"))),
+        };
         let mut cmd = Command::new("opencode");
         cmd.current_dir(&dir)
-            .env("OPENCODE_CONFIG", &self.config_path)
+            .env("OPENCODE_CONFIG", &config.path)
             .args(["run", "--format", "json"])
             .arg("--dir")
             .arg(&dir)
@@ -158,9 +160,87 @@ impl OpenCode {
     }
 }
 
-fn write_private(path: &PathBuf, contents: &str) -> std::io::Result<()> {
-    use std::io::Write;
-    use std::os::unix::fs::OpenOptionsExt;
-    let mut f = std::fs::OpenOptions::new().create(true).write(true).truncate(true).mode(0o600).open(path)?;
-    f.write_all(contents.as_bytes())
+use std::fs::{self, File, OpenOptions};
+use std::io::{self, Write};
+use std::os::unix::fs::OpenOptionsExt;
+use std::path::Path;
+
+struct PrivateConfig {
+    path: PathBuf,
+    _lease: File,
+}
+
+impl Drop for PrivateConfig {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.path);
+    }
+}
+
+impl PrivateConfig {
+    fn create(dir: &Path, data: &str) -> io::Result<Self> {
+        let directory = File::open(dir)?;
+        directory.lock()?;
+        let path = dir.join(format!(".opencode-unibrow-{:032x}.json", rand::random::<u128>()));
+        let mut file = OpenOptions::new().create_new(true).write(true).mode(0o600).open(&path)?;
+        file.lock()?;
+        let config = Self { path, _lease: file.try_clone()? };
+        file.write_all(data.as_bytes())?;
+        Ok(config)
+    }
+}
+
+// A directory lock closes the create/lock gap. A live turn holds the file
+// lock until it unlinks its own token. Never follow links during cleanup.
+pub(crate) fn cleanup(dir: &Path) -> io::Result<()> {
+    let directory = File::open(dir)?;
+    directory.lock()?;
+    for entry in fs::read_dir(dir)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let name = name.to_string_lossy();
+        let owned = name
+            .strip_prefix(".opencode-unibrow-")
+            .and_then(|n| n.strip_suffix(".json"))
+            .is_some_and(|id| id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit()));
+        if (owned || name == ".opencode-unibrow.json") && entry.file_type()?.is_file() {
+            if let Ok(file) = File::open(entry.path()) {
+                if file.try_lock().is_ok() {
+                    fs::remove_file(entry.path())?;
+                }
+            }
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::os::unix::fs::PermissionsExt;
+
+    #[tokio::test]
+    async fn separate_sessions_cancel_and_recover() {
+        let dir = std::env::temp_dir().join(format!("ub-private-{}", rand::random::<u64>()));
+        fs::create_dir(&dir).unwrap();
+        let a = PrivateConfig::create(&dir, "first").unwrap();
+        let b = PrivateConfig::create(&dir, "second").unwrap();
+        let path = b.path.clone();
+        assert_ne!(a.path, path);
+        assert_eq!(fs::metadata(&path).unwrap().permissions().mode() & 0o777, 0o600);
+        let task = tokio::spawn(async move {
+            let _config = b;
+            std::future::pending::<()>().await
+        });
+        let stale = dir.join(".opencode-unibrow-0123456789abcdef0123456789abcdef.json");
+        fs::write(&stale, "old").unwrap();
+        cleanup(&dir).unwrap();
+        assert!(!stale.exists());
+        assert_eq!(fs::read_to_string(&path).unwrap(), "second");
+        task.abort();
+        let _ = task.await;
+        assert!(!path.exists());
+        assert_eq!(fs::read_to_string(&a.path).unwrap(), "first");
+        drop(a);
+        fs::remove_dir(dir).unwrap();
+    }
 }

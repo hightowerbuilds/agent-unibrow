@@ -283,9 +283,8 @@ mod tests {
         assert_eq!(item_op.replica, ops[0].replica);
         assert!(item_op.lamport < ops[0].lamport);
 
-        // Deleting the chat keeps the log (for blame), without the chat.
-        chats.delete(chat);
-        let after = chats.change(b).unwrap();
-        assert_eq!((after.chat_id, after.chat_title), (None, None));
+        // Erasing a chat also forgets its old file contents.
+        chats.delete(chat).unwrap();
+        assert!(chats.change(b).is_none());
     }
 }

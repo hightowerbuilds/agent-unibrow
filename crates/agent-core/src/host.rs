@@ -27,6 +27,7 @@ pub struct ToolHost {
     registry: Registry,
     policy: Arc<Mutex<Policy>>,
     events: async_channel::Sender<AgentEvent>,
+    read_exception: Arc<std::sync::atomic::AtomicBool>,
     next_id: Arc<AtomicU64>,
     steering: Steering,
     // MCP requests can overlap. Only one may pass the dispatch check at
@@ -50,6 +51,7 @@ impl ToolHost {
             registry,
             policy,
             events,
+            read_exception: Default::default(),
             next_id: Arc::new(AtomicU64::new(1)),
             steering,
             dispatch: Arc::default(),
@@ -59,6 +61,8 @@ impl ToolHost {
 
     /// A new user turn: the per-turn caps start over.
     pub fn new_turn(&self, stops: u64) {
+        let once = std::mem::take(&mut self.control.plan.lock().unwrap().read_exception);
+        self.read_exception.store(once, Ordering::Release);
         self.steering.start(stops);
         self.budget.lock().unwrap_or_else(|e| e.into_inner()).reset();
     }
@@ -119,6 +123,7 @@ impl ToolHost {
         let name = name.to_string();
 
         let fail = |content: String| {
+            let content = router::privacy::redact(&content);
             self.emit(AgentEvent::ToolResult {
                 id: id.clone(),
                 name: name.clone(),
@@ -131,6 +136,10 @@ impl ToolHost {
             Outcome { content, is_error: true, images: Vec::new() }
         };
 
+        let strict = self.policy.lock().expect("policy lock").strict_reads();
+        if strict && !self.read_exception.load(Ordering::Acquire) && name != "focus_read" {
+            return fail("Strict reads allow only visible text from an open focus page.".into());
+        }
         let Some(tool) = self.registry.get(&name) else {
             self.emit(AgentEvent::ToolCall { id: id.clone(), name: name.clone(), input: input.clone() });
             return fail(format!("No tool named {name}."));
@@ -186,6 +195,19 @@ impl ToolHost {
             if self.control.unresolved(&name) {
                 reason = Some("An earlier submission is unresolved. Check the destination before authorizing another attempt.".into());
             }
+        }
+        let account = if reason.is_some() {
+            match tool.approval_account().await {
+                Ok(account) => account,
+                Err(e) => return fail(e),
+            }
+        } else {
+            None
+        };
+        if !self.steering.current(revision) {
+            return fail(SUPERSEDED.into());
+        }
+        if commits {
             let target = if name == "gmail_send_email" {
                 format!("To {} · no attachments", tool.counterparties(&input).join(", "))
             } else {
@@ -202,7 +224,10 @@ impl ToolHost {
             self.emit(AgentEvent::ApprovalNeeded {
                 id: id.clone(),
                 name: name.clone(),
-                description: tool.describe_call(&input),
+                description: match &account {
+                    Some(label) => format!("From {label}\n{}", tool.describe_call(&input)),
+                    None => tool.describe_call(&input),
+                },
                 reason,
                 image: None,
                 respond: tx,
@@ -231,6 +256,12 @@ impl ToolHost {
         }
         if !self.steering.current(revision) {
             return fail(SUPERSEDED.into());
+        }
+        if account.is_some() && (tool.approval_account().await.ok().flatten() != account || !self.steering.current(revision)) {
+            if let Some(action) = &mut direct {
+                let _ = action.record("withdrawn", "Account changed or unavailable");
+            }
+            return fail("The sending account changed or could not be verified. Nothing was sent.".into());
         }
         if commits {
             if tool.counterparties(&input) != approved_parties {
@@ -264,6 +295,14 @@ impl ToolHost {
             *dispatched = true;
             result
         };
+        let result = result
+            .map(|mut out| {
+                out.content = router::privacy::redact(&out.content);
+                out.summary = router::privacy::redact(&out.summary);
+                out.page_warning = out.page_warning.map(|s| router::privacy::redact(&s));
+                out
+            })
+            .map_err(|s| router::privacy::redact(&s));
         if let Some(a) = &mut direct {
             a.finish(&result);
         }

@@ -208,9 +208,14 @@ struct Destination {
     name: &'static str,
     accepted: Arc<AtomicUsize>,
     switched: Arc<std::sync::atomic::AtomicBool>,
+    sender_changed: Arc<std::sync::atomic::AtomicBool>,
 }
 
 impl Tool for Destination {
+    fn approval_account(&self) -> BoxFuture<'static, Result<Option<String>, String>> {
+        let account = if self.sender_changed.load(Ordering::SeqCst) { "new@example.test" } else { "owner@example.test" };
+        Box::pin(async move { Ok(Some(account.into())) })
+    }
     fn name(&self) -> &'static str {
         self.name
     }
@@ -278,14 +283,21 @@ async fn control_matrix() {
             ("stop", "withdrawn", 0),
             ("lost", "unknown", 1),
             ("swap", "withdrawn", 0),
+            ("change_sender", "withdrawn", 0),
         ] {
-            if decision == "swap" && name != "gmail_send_email" {
+            if matches!(decision, "swap" | "change_sender") && name != "gmail_send_email" {
                 continue;
             }
             let mut registry = Registry::new();
             let accepted = Arc::new(AtomicUsize::new(0));
             let switched = Arc::new(std::sync::atomic::AtomicBool::new(false));
-            registry.add_tool(Arc::new(Destination { name, accepted: accepted.clone(), switched: switched.clone() }));
+            let sender_changed = Arc::new(std::sync::atomic::AtomicBool::new(false));
+            registry.add_tool(Arc::new(Destination {
+                name,
+                accepted: accepted.clone(),
+                switched: switched.clone(),
+                sender_changed: sender_changed.clone(),
+            }));
             let db = Arc::new(chats::Chats::in_memory());
             let chat = db.create();
             let message = db.append(chat, "user", "test");
@@ -310,6 +322,10 @@ async fn control_matrix() {
                 "stop" => host.steering.cancel(),
                 "deny" => respond.send(Approval::Deny).unwrap(),
                 _ => {
+                    if name == "gmail_send_email" {
+                        assert!(description.contains("owner@example.test"));
+                    }
+                    sender_changed.store(decision == "change_sender", Ordering::SeqCst);
                     switched.store(decision == "swap", Ordering::SeqCst);
                     respond.send(Approval::Approve).unwrap();
                 }
@@ -340,4 +356,24 @@ async fn control_matrix() {
             assert_eq!(db.operations(chat).unwrap()[0].stage(), expected, "{name} {decision}");
         }
     }
+}
+
+#[tokio::test]
+async fn strict_reads_deny_unknown_sources_and_expire_after_one_task() {
+    let mut h = Harness::new();
+    h.host.policy.lock().unwrap().set_strict_reads(true).unwrap();
+    for name in ["gmail_search_threads", "file_read", "browser_compare", "browser_read", "browser_open", "focus_read"] {
+        h.host.registry.add_tool(Arc::new(Probe(name, h.calls.clone(), h.release.clone())));
+    }
+    for name in ["gmail_search_threads", "file_read", "browser_compare", "browser_read", "browser_open", "scroll"] {
+        assert!(h.host.execute(h.host.revision(), "1".into(), name, json!({})).await.is_error);
+    }
+    assert_eq!(h.calls.load(Ordering::Relaxed), 0);
+    assert!(!h.host.execute(h.host.revision(), "2".into(), "focus_read", json!({})).await.is_error);
+    h.host.control.plan.lock().unwrap().read_exception = true;
+    h.host.new_turn(0);
+    assert!(!h.host.execute(h.host.revision(), "3".into(), "file_read", json!({})).await.is_error);
+    h.host.new_turn(0);
+    assert!(h.host.execute(h.host.revision(), "4".into(), "file_read", json!({})).await.is_error);
+    assert_eq!(h.calls.load(Ordering::Relaxed), 2);
 }

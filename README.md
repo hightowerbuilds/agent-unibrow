@@ -69,25 +69,24 @@ The word rules still apply on their own, so Jev can only add asks, never remove 
 After an approved action, Jev reads what changed and the result carries a "Verify (Jev)"
 line: took effect, failed, or no clear sign yet (in which case the agent is told not to
 assume and never to repeat it). Before claiming something was sent, paid or saved, the
-agent calls `browser_verify` with the claim and gets whether the page supports it. Every
-judgment is appended to `decisions.jsonl` in the app's data folder.
+agent calls `browser_verify` with the claim and gets whether the page supports it. Decision
+scores are stored alongside the chat trace in `*.decisions.jsonl`.
 
 To translate an article, open it and enter `/translate English` (or another language) in chat. The selected agent extracts the article and returns the translation in the conversation.
 
-**Ask SubQ** answers a question using the current chat, the open page on a focus
-site, and that site's map and recent visit titles and URLs. Open the page,
-type your question in the chat box, and click **Ask SubQ**, or type
-`/subq <question>` and press Enter. The answer streams into the chat with a
-link to the source page. **Stop SubQ** or Escape keeps the text received so far.
-The selected agent remains available for ordinary messages and actions.
+**Ask SubQ** starts with the open focus page and your question. Type
+`/subq <question>` or click **Ask SubQ**. Review the provider and page,
+then optionally add **Prior chat**, **Site map** or **Visits**. **Page only**
+clears the extras. Choose **Send** to stream an answer with a source link.
+**Cancel** sends nothing. **Stop SubQ** keeps text received so far.
 
 Ask SubQ uses `subq-savant-1.4`. Supply `SUBQ_API_KEY` or the existing
 `subq` keyring entry (service `agent-unibrow-models`). Savant requires
 organization-level access in addition to a valid key. The request includes
-the current page's rendered text (up to four million characters) and up to
-1,000 visits to the site. Previously visited pages contribute their titles
-and URLs; their contents are not archived. The SubQ chat evals use a local
-streaming fixture and need no provider key.
+the current page's rendered text (up to four million characters) and, if
+selected, up to 1,000 visits to that site. Visits include titles, URLs
+and timestamps. The SubQ chat evals use a local streaming fixture and
+need no provider key.
 
 **Shopping over UCP**: stores that publish a Universal Commerce Protocol manifest (most
 Shopify stores do) can be shopped without their web pages. `shop_discover` says whether a
@@ -121,6 +120,12 @@ from the daily profile. On Linux its data directory is
 `~/.local/share/agent-unibrow-experiment/`. CLI agents still use their
 configured accounts. Jev and SubQ can use their configured model keys.
 Gmail and Calendar tools are disabled in this profile.
+
+Under **Focus → Safety**, **Strict reads** limits agent requests to the
+open focus page in a fresh, read-only session. **Normal reads for next task**
+restores normal tools and approval checks once. **All chats** includes
+inactivity limits and permanent deletion. See [Privacy](docs/PRIVACY.md)
+for sharing choices, local storage, profile boundaries and test coverage.
 
 ### Agents
 
@@ -180,7 +185,8 @@ cargo run -p agent-core --example headless -- claude_code "What time is it?"
 ```
 
 Traces are written to `~/.local/share/agent-unibrow/traces/` (one JSONL file
-per chat, reopened across launches). Older timestamped session logs remain in the same folder. Send approvals marked "always allow" are kept in
+per chat, reopened across launches). Each chat also has its own decision
+log and screenshot directory. Older timestamped session logs remain in the same folder. Send approvals marked "always allow" are kept in
 `~/.config/agent-unibrow/policy.json`.
 
 ### API-key agent settings

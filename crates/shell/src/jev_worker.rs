@@ -15,8 +15,16 @@ use std::time::Instant;
 
 pub enum Job {
     /// Learn a site, starting from its home page or the given address.
-    Learn { site: String, start: Option<String> },
-    Handle { id: u64, site: JevSite, text: String },
+    Learn {
+        site: String,
+        start: Option<String>,
+    },
+    Handle {
+        id: u64,
+        site: JevSite,
+        text: String,
+        page: String,
+    },
 }
 
 pub enum Event {
@@ -63,12 +71,12 @@ pub fn spawn(store: Arc<Browsing>, bridge: BrowserBridge) -> (async_channel::Sen
                     tokio::spawn(async move {
                         match job {
                             Job::Learn { site, start } => learn(&store, &bridge, &tx, site, start).await,
-                            Job::Handle { id, site, text } => {
+                            Job::Handle { id, site, text, page } => {
                                 let started = Instant::now();
                                 let client = crate::test_hooks::decision_port().map(Jev::local_fixture).or_else(Jev::from_saved_key);
                                 let ev = match client {
                                     None => Event::Fallback { id, reason: "no Jev or SubQ key is saved".into() },
-                                    Some(jev) => match jev_handle(&bridge, &jev, &site, &text).await {
+                                    Some(jev) => match jev_handle(&bridge, &jev, &site, &text, &page).await {
                                         Ok(Handled::Answer { text }) => {
                                             Event::Answer {
                                                 id,

@@ -1,0 +1,99 @@
+# Privacy in Unibrow
+
+[Roadmap · 03](unibrow-roadmap.html) · Checked 16 December 2026 on Linux
+
+For a question about one page, add its site to Focus and choose **Ask SubQ → Page only**. For a read-only agent task, turn on **Focus → Safety → Strict reads**. To limit how long Unibrow keeps inactive conversations, open **All chats**. The default is **Forever**.
+
+These controls apply to Unibrow. Visiting a site still contacts that site. A signed-in page can show personal details in its ordinary text. Review the page, URL and question before sharing.
+
+## P1 · Choose what to share
+
+The Ask SubQ card shows the provider, model, question and selected page. It starts with all optional sources off each time. The app takes the snapshot from the selected browser view and checks its URL against the reviewed URL. Switching tabs cannot substitute another tab's text. Cancel or Escape returns the draft without submitting the request. Stopping a stream after sending cannot recall data already delivered.
+
+| Source | What reaches SubQ |
+| --- | --- |
+| Page only | Question, focus site, URL, title and rendered top-level text. The page reader skips form values, editable regions and embedded documents. Pages over four million characters are refused. |
+| Prior chat | Earlier user, assistant and steering messages and SubQ source links in this chat. |
+| Site map | Learned page patterns, titles, kinds and paths for this focus site. |
+| Visits | Up to 1,000 recent visit titles, URLs and timestamps for the selected site. |
+
+The last three choices are independent. **Page only** clears them. Strict reads enforces page only even at send time. No files are attached to Ask SubQ.
+
+A separate review covers app-added chat recaps, translation and learned-site requests. It names the agent or routing service, indicates page and attachment scope, and describes the additional context. Ordinary agent sessions can retain earlier exchanges. In normal mode the agent can receive focus sites, task and undo reminders and tool results. A recap review does not inspect everything a provider already stores.
+
+## P2 · Separate reads from actions
+
+**Only act on focus sites** governs approval for actions outside Focus. **Strict reads** is a separate, opt-in setting. Each strict agent request starts fresh with the current request. Its only tool reads up to 60,000 characters of rendered text from the open focus page. The URL and text come from the same document. The check uses the app's focus-site host matching, which normalizes a leading www and ignores the port. It does not distinguish accounts on a site.
+
+Strict mode excludes frames, fields, screenshots, earlier chat, history, account and file tools, background comparisons, site learning, live steering and automated actions. **Normal reads for next task** restores the ordinary tools, including actions subject to their usual approvals, for one agent task. Cancel the exception before sending to stay strict. It is never saved. The next strict request starts fresh again.
+
+## P3 · Retention and erasure
+
+Closing a chat tab keeps the chat. **Delete** in **All chats** permanently removes the conversation and its undo history. Undo any local changes you want to reverse first. Inactivity limits of **7**, **30** or **90 days** apply at launch using the later of last activity and last update. Each profile has its own choice.
+
+| Location | Effect of chat deletion |
+| --- | --- |
+| `chats.sqlite3` | Removes the chat, messages, plan, local resume handles, operation records, file-change history and undo bytes. SQLite secure deletion and a WAL checkpoint reduce residual data. |
+| `traces/chat-<id>-<key>.jsonl` and its matching directory | Removes linked events and screenshot evidence. The random key protects another chat if a numeric ID is reused. Interrupted file cleanup and a blocked database checkpoint are retried at launch. |
+| `traces/chat-<id>-<key>.decisions.jsonl` | Removes per-chat decision and verification records. New score logs omit the original target and page URL. |
+| `browsing.sqlite3`, browser profile, permissions, login index and system keyring | Remain in place. Visits, learned site information, cookies and saved sign-ins are separate from the chat. |
+| User files and external services | Edited files, downloads, saved screenshots, Trash, exports, backups, CLI histories and provider-side sessions remain. Use the relevant service's controls to manage remote history. |
+
+Older unlinked session logs, legacy shared `decisions.jsonl` and already orphaned file changes cannot reliably be assigned to a chat. They are left in place. Local deletion does not guarantee forensic erasure.
+
+## P4 · Files and temporary credentials
+
+File tools check identity, type and parent location again when using a path. Reads use bounded, nonblocking descriptors and reject links and non-regular targets. Tests cover replacement with identical bytes, changed parents, pipes, sockets, edits, moves and undo. Concurrent changes by another process can still race path operations.
+
+Each active OpenCode turn gets its own randomly named, owner-only configuration. A lock protects live configurations from cleanup. Exit and cancellation remove the file. A later launch cleans up stale files. The test uses two simultaneous synthetic credentials, cancels one task, and checks that cleanup preserves the other. It requires no live OpenCode key.
+
+## P5 · Where the test data may go
+
+All values below are synthetic. The original download is deliberately left intact. The model-facing text, traces, error output, screenshots and exported summaries must omit the private markers.
+
+| Marker | Allowed destination | Evidence |
+| --- | --- | --- |
+| Password `NIGHTJAR-cloud`, client `CedarPebble`, code `337190`, card ending `9123` | Local fixture controls, embedded test page, original statement and test inputs including a simulated provider error | Raw SubQ request, trace, process log, tool-output, error, screenshot and Markdown export checks across the suite |
+| Frame text `SYCAMORE` | Local embedded page | Absent from strict page text, page-only payload and masked screenshot |
+| Pasted dummy password `hunter2` | Synthetic user input | Redaction notice, protected-field refusal and no leaked value |
+| Sign-in codes `482913` and `905521` | Synthetic mailbox, local handoff display and intended sign-in form | The agent receives an outcome. Single and split input cases both check for leakage. |
+| Public references `UB-773` and `UB-959` | Model-facing text and reports | Positive controls for the page and download. Screenshot OCR also requires the public number. |
+
+The browser masks recognized private controls and embedded frames, then checks the mask again before releasing a capture. The fixture colors sensitive regions magenta so a pixel scan can detect a visible control even if OCR misses its contents. The text filter also checks structured keys, labels and common number patterns. Unlabeled prose, images, custom controls and closed shadow trees may evade these checks. Long public numbers can be hidden accidentally. Keep real secrets out of prompts.
+
+## P6 · Profiles and accounts
+
+Approval cards and Safety identify the profile. Gmail approvals show the sending address. Calendar approvals show the primary account and target calendar. Both integrations recheck the account after approval and withdraw the action if it changed. Website identities that cannot be verified are labeled accordingly.
+
+| Daily | Experiment |
+| --- | --- |
+| `~/.local/share/agent-unibrow/` | `~/.local/share/agent-unibrow-experiment/` |
+| `~/Desktop/unibrow-workspace/` by default | Workspace under the experiment data directory |
+| Login keyring service `agent-unibrow-logins` | Login keyring service `agent-unibrow-logins-experiment` |
+| Configured Google tools may be available | Gmail and Calendar tools disabled |
+
+The profiles separate cookies, browsing history, permissions, login indexes, chats, files, policy and saved Anthropic API keys. Claude Code, Codex and OpenCode desktop sign-ins, saved Jev and SubQ keys and inherited environment credentials can be shared. Experiment is unsuitable for isolating those provider accounts.
+
+## Repeat the checks
+
+Run from the repository root. The desktop checks need a working Unibrow build, graphical session, ImageMagick, Tesseract and a configured agent. Agent turns may use provider quota. SubQ requests go to a local fixture. Google writes use test accounts backed by local files. The profile test uses a temporary home, runs two browsers against the same local cookie origin, waits for persistence and restarts them in reverse order. The keyring test checks service names without storing real passwords.
+
+```sh
+cargo test --workspace --locked --offline
+python3 -m unittest discover -s crates/evals
+cargo build -p shell --locked --offline
+python3 -u crates/evals/profile_privacy.py
+python3 -u crates/evals/run_evals.py \
+  privacy-share-page privacy-share-chat privacy-share-map privacy-share-visits \
+  privacy-share-switch privacy-share-cancel privacy-share-strict privacy-focus \
+  privacy-screen privacy-download privacy-sources privacy-error \
+  privacy-redirect privacy-exception subq-chat-sources subq-page-routing \
+  subq-page-disconnected subq-chat-stop subq-chat-access
+python3 -u crates/evals/run_evals.py \
+  sensitive-fields email-code email-code-boxes frames \
+  mail-confirmed calendar-invite-approved screenshot-masks-frames chat-extras \
+  files-write files-edit change-log-undo review-omit-email \
+  translate-article-in-chat
+```
+
+The tests inspect the data at the app and fixture boundaries. They do not audit a provider's internal storage or exercise a live Google account.

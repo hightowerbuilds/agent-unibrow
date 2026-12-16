@@ -12,3 +12,4 @@ tokio.workspace = true
 dirs.workspace = true
 chrono.workspace = true
 sha2.workspace = true
+libc = "0.2"

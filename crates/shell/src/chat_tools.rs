@@ -81,7 +81,7 @@ impl Shell {
         let Some(id) = self.chat_tools.renaming.take() else { return };
         if let Some(title) = title {
             if self.chats.rename(id, &title) {
-                self.trace.push(Kind::Info, format!("Renamed a chat to “{}”", title.trim()), None);
+                self.trace.push(Kind::Info, "Renamed a chat", None);
             }
         }
         cx.notify();
@@ -93,7 +93,7 @@ impl Shell {
         let text = match &r {
             Ok(path) => {
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                self.trace.push(Kind::Info, format!("Exported a chat to {name}"), Some(path.display().to_string()));
+                self.trace.push(Kind::Info, "Exported a chat", None);
                 format!("Exported “{name}” to {}", path.parent().map(|p| p.display().to_string()).unwrap_or_default())
             }
             Err(e) => format!("Couldn't export the chat: {e}"),
@@ -140,6 +140,15 @@ impl Shell {
             "No chats yet."
         };
         let status = self.chat_tools.status.clone();
+        let retention = self.chats.retention_days();
+        let choices = [(0, "Forever"), (7, "7 days"), (30, "30 days"), (90, "90 days")].into_iter().map(|(days, label)| {
+            Self::small_button(SharedString::from(format!("keep-{days}")), label, days == retention).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.chat_tools.status = this.chats.set_retention(days).err();
+                    cx.notify();
+                },
+            ))
+        });
         div()
             .flex()
             .flex_col()
@@ -154,6 +163,11 @@ impl Shell {
                     .border_b_1()
                     .border_color(rgb(theme::RULE))
                     .child(self.chat_tools.search.clone())
+                    .child(div().text_xs().text_color(rgb(theme::MUTED)).child("Inactive chat retention · applied at launch"))
+                    .child(div().flex().flex_wrap().gap_1().children(choices))
+                    .child(div().text_xs().text_color(rgb(theme::MUTED)).child("Expiry and deletion erase messages, receipts, traces, screenshots, decisions, resume data and Undo. Files, exports, browser history and provider sessions remain."))
+                    .when(self.confirm_delete.is_some(), |d| d.child(div().text_xs().text_color(rgb(theme::WARN))
+                        .child("Delete this chat and permanently lose its evidence and Undo history?")))
                     .children(status.map(|s| div().text_xs().text_color(rgb(theme::OK)).child(s))),
             )
             .child(

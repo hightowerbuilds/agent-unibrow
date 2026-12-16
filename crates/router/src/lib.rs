@@ -204,6 +204,10 @@ pub trait Tool: Send + Sync {
     fn describe_call(&self, input: &Value) -> String {
         format!("{} {}", self.name(), input)
     }
+    /// Identity supplied by the integration, never by model arguments.
+    fn approval_account(&self) -> BoxFuture<'static, Result<Option<String>, String>> {
+        Box::pin(async { Ok(None) })
+    }
     /// Recipients or counterparties of a call, for policy allowlists.
     fn counterparties(&self, _input: &Value) -> Vec<String> {
         Vec::new()
@@ -294,3 +298,4 @@ pub struct CheckoutQuote {
     pub url: String,
     pub terms: String,
 }
+pub mod privacy;

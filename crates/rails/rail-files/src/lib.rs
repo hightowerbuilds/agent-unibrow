@@ -152,7 +152,7 @@ fn read_text_for_change(cfg: &Config, path: &Path) -> Result<String, String> {
     if meta.len() > MAX_TEXT {
         return Err(format!("{} is too big to change here ({}).", cfg.show(path), diff::size(meta.len())));
     }
-    let bytes = std::fs::read(path).map_err(|e| format!("Couldn't read {}: {e}", cfg.show(path)))?;
+    let bytes = paths::read(path, &meta, MAX_TEXT).map_err(|e| format!("Couldn't read {}: {e}", cfg.show(path)))?;
     if looks_binary(&bytes) {
         return Err(format!("{} isn't a text file, so it can't be edited as text.", cfg.show(path)));
     }
@@ -207,7 +207,7 @@ fn move_across(from: &Path, to: &Path) -> Result<(), String> {
     let dir = to.parent().ok_or("no parent folder")?;
     let (tmp, mut dst) = create_temp(dir).map_err(|e| format!("Couldn't copy it there: {e}. Nothing was moved."))?;
     let copied = (|| -> std::io::Result<()> {
-        let mut src = std::fs::File::open(from)?;
+        let mut src = paths::regular(from, &std::fs::symlink_metadata(from)?)?;
         std::io::copy(&mut src, &mut dst)?;
         let meta = src.metadata()?;
         dst.set_permissions(meta.permissions())?;
@@ -394,7 +394,7 @@ fn read_text(cfg: &Config, path: &Path) -> Result<String, String> {
         }
         return Ok(String::from_utf8_lossy(&out.stdout).into_owned());
     }
-    let bytes = std::fs::read(path).map_err(|e| format!("Couldn't read {}: {e}", cfg.show(path)))?;
+    let bytes = paths::read(path, &meta, MAX_READ).map_err(|e| format!("Couldn't read {}: {e}", cfg.show(path)))?;
     if looks_binary(&bytes) {
         return Err(format!(
             "{} isn't a text file ({}{}), so it can't be shown as text.",
@@ -645,10 +645,11 @@ impl Tool for Search {
                         match &contains {
                             None => hits.push(cfg.show(&p)),
                             Some(needle) => {
-                                if e.metadata().map(|m| m.len()).unwrap_or(u64::MAX) > 2 * 1024 * 1024 {
+                                let Ok(meta) = e.metadata() else { continue };
+                                if meta.len() > 2 * 1024 * 1024 {
                                     continue;
                                 }
-                                let Ok(bytes) = std::fs::read(&p) else { continue };
+                                let Ok(bytes) = paths::read(&p, &meta, 2 * 1024 * 1024) else { continue };
                                 if looks_binary(&bytes) {
                                     continue;
                                 }
@@ -717,7 +718,7 @@ impl WriteFile {
                 let (old, shown_diff) = if m.len() > MAX_TEXT {
                     (None, format!("(this replaces a {old_size} file; its contents aren't shown)"))
                 } else {
-                    let old = std::fs::read(&path).map_err(|e| format!("Couldn't read {show}: {e}"))?;
+                    let old = paths::read(&path, &m, MAX_TEXT).map_err(|e| format!("Couldn't read {show}: {e}"))?;
                     let shown_diff = match std::str::from_utf8(&old) {
                         Ok(text) if !looks_binary(&old) => diff::preview(text, &content, CARD_LINES),
                         _ => "(the current contents aren't text; not shown)".to_string(),
@@ -732,11 +733,12 @@ impl WriteFile {
                     reason: "file_write replaces a file on your computer".into(),
                     ask: true,
                     apply: Box::new(move || {
+                        paths::recheck(&p, Some(&m))?;
                         let now = std::fs::metadata(&p).ok().filter(|n| n.is_file());
                         let unchanged = match &old {
                             Some(old) => {
                                 now.is_some_and(|n| n.len() == old.len() as u64)
-                                    && std::fs::read(&p).ok().as_deref() == Some(&old[..])
+                                    && paths::read(&p, &m, MAX_TEXT).ok().as_deref() == Some(&old[..])
                             }
                             None => now.is_some_and(|n| (n.len(), n.modified().ok()) == stamp),
                         };
@@ -762,11 +764,13 @@ impl WriteFile {
                 );
                 let ask = !cfg.in_free_dir(&path);
                 let p = path.clone();
+                let parent = paths::Parent::capture(&p)?;
                 Ok(Plan {
                     card,
                     reason: "file_write creates a file on your computer".into(),
                     ask,
                     apply: Box::new(move || {
+                        parent.check(&p)?;
                         create_new(&p, content.as_bytes())?;
                         let show = cfg.show(&p);
                         let out = ToolOutput::text(
@@ -827,6 +831,7 @@ impl EditFile {
         let old_text = arg(&input, "old_text")?;
         let new_text = arg(&input, "new_text")?;
         let all = input["replace_all"].as_bool().unwrap_or(false);
+        let original = std::fs::symlink_metadata(&path).map_err(|e| e.to_string())?;
         let before = read_text_for_change(&cfg, &path)?;
         let (after, n) = replace_text(&before, old_text, new_text, all)?;
         let show = cfg.show(&path);
@@ -842,7 +847,8 @@ impl EditFile {
             reason: "file_edit changes a file on your computer".into(),
             ask: true,
             apply: Box::new(move || {
-                if std::fs::read_to_string(&path).ok().as_deref() != Some(before.as_str()) {
+                paths::recheck(&path, Some(&original))?;
+                if paths::read(&path, &original, MAX_TEXT).ok().as_deref() != Some(before.as_bytes()) {
                     return Err("The file changed while waiting for approval; nothing was written. Read it again.".into());
                 }
                 replace_contents(&path, after.as_bytes())?;
@@ -903,11 +909,13 @@ impl MakeDir {
             return Err(format!("{show} already exists."));
         }
         let ask = !cfg.in_free_dir(&path);
+        let parent = paths::Parent::capture(&path)?;
         Ok(Plan {
             card: format!("Create the folder {show}"),
             reason: "file_mkdir creates a folder on your computer".into(),
             ask,
             apply: Box::new(move || {
+                parent.check(&path)?;
                 let top = first_missing_parent(&path).unwrap_or_else(|| path.clone());
                 std::fs::create_dir_all(&path).map_err(|e| format!("Couldn't create {}: {e}", cfg.show(&path)))?;
                 let show = cfg.show(&path);
@@ -966,6 +974,7 @@ impl MoveFile {
         if to.starts_with(&from) {
             return Err("A folder can't be moved into itself.".into());
         }
+        let parent = paths::Parent::capture(&to)?;
         let verb = if from.parent() == to.parent() { "Rename" } else { "Move" };
         let what = if meta.is_dir() { "folder" } else { "file" };
         Ok(Plan {
@@ -973,6 +982,8 @@ impl MoveFile {
             reason: format!("file_move {}s a {what} on your computer", verb.to_lowercase()),
             ask: true,
             apply: Box::new(move || {
+                paths::recheck(&from, Some(&meta))?;
+                parent.check(&to)?;
                 if std::fs::symlink_metadata(&to).is_ok() {
                     return Err("Something appeared at the destination while waiting for approval; nothing was moved.".into());
                 }
@@ -1052,6 +1063,7 @@ impl DeleteFile {
             ask: true,
             apply: Box::new(move || {
                 let show = cfg.show(&path);
+                paths::recheck(&path, Some(&meta))?;
                 let trashed_as = match trash::trash(&path, &cfg.trash_dir, !cfg.sandboxed)? {
                     trash::Trashed::At(p) => Some(p),
                     trash::Trashed::Gio => None,

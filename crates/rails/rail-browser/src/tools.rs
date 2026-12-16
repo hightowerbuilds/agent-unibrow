@@ -62,7 +62,7 @@ fn has_word(text: &str, words: &[&str]) -> bool {
 
 /// Fields whose contents the agent never types or sees: passwords, payment
 /// cards, government ids, one-time codes. (Roadmap 6.4.)
-const SENSITIVE_SELECTOR: &str = "input[type=password], [autocomplete^='cc-' i], [autocomplete*=' cc-' i], \
+const SENSITIVE_SELECTOR: &str = "[data-private], input[name='client_name' i], input[name='clientName' i], input[type=password], [autocomplete^='cc-' i], [autocomplete*=' cc-' i], \
     [autocomplete='one-time-code' i], input[name*='card' i][name*='num' i], input[id*='card' i][id*='num' i], \
     input[name*='cvv' i], input[name*='cvc' i], input[id*='cvv' i], input[id*='cvc' i], input[name*='ssn' i], \
     input[id*='ssn' i], input[name*='iban' i], input[name*='security' i][name*='code' i], \
@@ -255,7 +255,10 @@ mod extract;
 mod clipboard;
 mod codes;
 mod forms;
+mod focus_read;
 mod frames;
+pub use focus_read::FocusRead;
+pub const PAGE_TEXT: &str = include_str!("tools/page_text.js");
 mod gate;
 mod history;
 mod jev_sites;
@@ -286,7 +289,27 @@ pub fn tools(
     store: Arc<browsing::Browsing>,
     codes: Option<Arc<dyn router::CodeSource>>,
 ) -> Vec<Arc<dyn Tool>> {
-    let b = Arc::new(Browser::new(bridge));
+    tools_for_chat(bridge, store, codes, None)
+}
+
+pub fn tools_for_chat(
+    bridge: BrowserBridge,
+    store: Arc<browsing::Browsing>,
+    codes: Option<Arc<dyn router::CodeSource>>,
+    trace: Option<&std::path::PathBuf>,
+) -> Vec<Arc<dyn Tool>> {
+    let mut browser = Browser::new(bridge);
+    browser.gate.log = trace.and_then(|path| {
+        use std::os::unix::fs::OpenOptionsExt;
+        std::fs::OpenOptions::new()
+            .create(true)
+            .append(true)
+            .mode(0o600)
+            .open(path.with_extension("decisions.jsonl"))
+            .ok()
+            .map(std::sync::Mutex::new)
+    });
+    let b = Arc::new(browser);
     let rec = |t: Arc<dyn Tool>| playbooks::Recorded::wrap(t, b.clone(), store.clone());
     let mut all: Vec<Arc<dyn Tool>> = extract::tools(b.clone());
     all.extend::<Vec<Arc<dyn Tool>>>(vec![
@@ -2341,15 +2364,27 @@ impl Tool for Downloads {
 fn read_download_text(path: &std::path::Path, max_chars: usize) -> Result<String, String> {
     use std::io::Read;
     let limit = (max_chars as u64 + 1) * 4;
-    if !std::fs::metadata(path).map(|m| m.is_file()).unwrap_or(false) {
+    use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
+    let meta = std::fs::symlink_metadata(path).map_err(|_| "File unavailable.")?;
+    if !meta.is_file() {
         return Err("That isn't a regular file.".into());
+    }
+    let file = std::fs::OpenOptions::new()
+        .read(true)
+        .custom_flags(libc::O_NONBLOCK | libc::O_NOFOLLOW | libc::O_NOCTTY)
+        .open(path)
+        .map_err(|_| "File unavailable.")?;
+    let now = file.metadata().map_err(|_| "Cannot check file.")?;
+    if !now.is_file() || (now.dev(), now.ino()) != (meta.dev(), meta.ino()) || path.canonicalize().ok().as_deref() != Some(path) {
+        return Err("Download changed before reading.".into());
     }
     let ext = path.extension().map(|e| e.to_string_lossy().to_lowercase()).unwrap_or_default();
     if ext == "pdf" {
         let mut child = std::process::Command::new("pdftotext")
             .args(["-layout"])
-            .arg(path)
             .arg("-")
+            .arg("-")
+            .stdin(file)
             .stdout(std::process::Stdio::piped())
             .stderr(std::process::Stdio::null())
             .spawn()
@@ -2367,9 +2402,7 @@ fn read_download_text(path: &std::path::Path, max_chars: usize) -> Result<String
         return Ok(String::from_utf8_lossy(&bytes).into_owned());
     }
     let mut bytes = Vec::new();
-    std::fs::File::open(path)
-        .and_then(|f| f.take(limit).read_to_end(&mut bytes))
-        .map_err(|e| format!("Couldn't read the file: {e}"))?;
+    file.take(limit).read_to_end(&mut bytes).map_err(|e| format!("Couldn't read the file: {e}"))?;
     if bytes.iter().take(4096).filter(|b| **b == 0).count() > 0 {
         return Err("That file isn't text (it looks binary).".into());
     }

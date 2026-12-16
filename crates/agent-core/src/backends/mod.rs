@@ -5,7 +5,7 @@
 mod api;
 mod claude_code;
 mod codex;
-mod opencode;
+pub(crate) mod opencode;
 mod proc;
 
 use crate::host::ToolHost;
