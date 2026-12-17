@@ -148,6 +148,10 @@ impl Shell {
                     })))))
             .child(div().text_xs().text_color(rgb(theme::MUTED)).child(
                 "Strict reads start a fresh session with your request and allow visible text from the open focus site. No frames, files, account tools, history, comparisons or actions. The one-task exception restores normal tools and approval checks."))
+            .child(Self::small_button("desktop-recovery".into(), if self.recovery.enabled { "● Save tabs and chat drafts" } else { "Save tabs and chat drafts" }, self.recovery.enabled)
+                .on_click(cx.listener(|s, _, _, cx| s.toggle_recovery(cx))))
+            .child(div().text_xs().text_color(rgb(theme::MUTED)).child(
+                "Store up to 100 tab URLs and unsent chat drafts as plain text in this profile. Reopen tabs on request. Turning this off erases the saved copies."))
             .child(scope)
             .child(div().text_xs().text_color(rgb(theme::MUTED)).child(scope_help))
             .child(

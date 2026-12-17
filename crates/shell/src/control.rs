@@ -14,6 +14,19 @@ fn guarded(text: &str, actions: &[&Operation]) -> String {
         return "Completion is not confirmed. Check the receipt.".into();
     }
     let lower = text.to_lowercase().replace(['*', '_', '`'], "");
+    // In a read-only turn, an article byline describes authorship. Remove
+    // only that verb from the classifier, preserving any other claims.
+    let byline = lower.split_once(" was written by ").is_some_and(|(subject, _)| {
+        let subject = subject.trim().strip_prefix("the ").unwrap_or(subject.trim());
+        subject == "article" || subject.strip_prefix("article ").is_some_and(|title| {
+            (title.starts_with('"') && title.ends_with('"')) || (title.starts_with('“') && title.ends_with('”'))
+        })
+    });
+    let lower = if byline && actions.is_empty() {
+        lower.replacen(" was written by ", " was authored by ", 1)
+    } else {
+        lower
+    };
     let words = lower.split(|c: char| !c.is_alphanumeric()).collect::<Vec<_>>();
     let claims = [
         (
@@ -34,6 +47,8 @@ fn guarded(text: &str, actions: &[&Operation]) -> String {
             || (kind == "payment"
                 && [
                     "payment successful",
+                    "payment was successful",
+                    "payment is successful",
                     "order confirmed",
                     "booking confirmed",
                     "payment complete",
@@ -400,6 +415,24 @@ mod tests {
             assert_ne!(guarded(claim, &[&confirmed, &op]), claim);
         }
     }
+    #[test]
+    fn reading_an_article_byline_is_not_a_write_receipt() {
+        let byline = "The article was written by **Mira Castellanos**.";
+        assert_eq!(guarded(byline, &[]), byline);
+        let titled = r#"The article **"Why bass necks move" was written by Mira Castellanos** (dated March 14, 2026)."#;
+        assert_eq!(guarded(titled, &[]), titled);
+        for claim in [
+            "The file was written by me.",
+            "The article was written by Mira and I saved your file.",
+            "The article was written by Mira and the payment was successful.",
+            "The article was written by Mira and I sent your email.",
+        ] {
+            assert_ne!(guarded(claim, &[]), claim);
+        }
+        let op = Operation { tool: "file_edit".into(), ..Default::default() };
+        assert_ne!(guarded(byline, &[&op]), byline);
+    }
+
     #[test]
     fn streamed_fragments_hold_the_claim_and_decimal_together() {
         assert_eq!(sentence_end("I have se"), None);

@@ -26,6 +26,7 @@ pub fn flags(m: Modifiers) -> u32 {
 pub struct KeyInput<'a> {
     /// GPUI key name: `a`, `enter`, `left`, `f5`, `;`.
     pub key: &'a str,
+    pub layout: &'a str,
     /// The text this press would type, if any (already shifted).
     pub text: Option<&'a str>,
     pub modifiers: Modifiers,
@@ -136,7 +137,12 @@ fn event(kind: K, vk: i32, native: i32, ch: u16, modifiers: u32) -> cef::KeyEven
 
 /// The CEF events for one key press or release.
 pub fn translate(input: &KeyInput<'_>) -> Option<Vec<cef::KeyEvent>> {
-    let flags = flags(input.modifiers);
+    let mut flags = flags(input.modifiers);
+    let mapped = crate::keymap::lookup(input.layout, input.text.unwrap_or(input.key))
+        .or_else(|| crate::keymap::lookup(input.layout, input.key));
+    if mapped.is_some_and(|(_, shifted)| shifted) {
+        flags |= SHIFT;
+    }
     let vk = virtual_key(input.key);
     // A character typed with no shortcut modifiers (shift is fine).
     let typed: Option<u16> = input
@@ -148,7 +154,7 @@ pub fn translate(input: &KeyInput<'_>) -> Option<Vec<cef::KeyEvent>> {
             units.next().is_none().then_some(first)
         });
 
-    let native = native_key(input.key);
+    let native = mapped.map(|m| m.0).unwrap_or_else(|| native_key(input.key));
     let char_for_key = match input.key {
         "enter" => Some(13u16),
         "tab" => Some(9u16),
@@ -159,6 +165,11 @@ pub fn translate(input: &KeyInput<'_>) -> Option<Vec<cef::KeyEvent>> {
     }
     // Same sequence as CEF's own Linux sample: RAWKEYDOWN, then CHAR for
     // keys that type something, both carrying the virtual key code.
+    if let Some(t) = input.text.filter(|t| t.encode_utf16().count() > 1) {
+        if flags & (CONTROL | ALT | COMMAND) == 0 {
+            return Some(text_events(t));
+        }
+    }
     let mut out = Vec::with_capacity(2);
     match vk {
         Some(vk) => out.push(event(K::KEYEVENT_RAWKEYDOWN, vk, native, char_for_key.unwrap_or(0), flags)),
@@ -183,7 +194,7 @@ mod tests {
     use super::*;
 
     fn down(key: &str, text: Option<&str>, m: Modifiers) -> Vec<(K, i32, u16)> {
-        translate(&KeyInput { key, text, modifiers: m, down: true })
+        translate(&KeyInput { layout: "", key, text, modifiers: m, down: true })
             .unwrap()
             .into_iter()
             .map(|e| (e.type_.into(), e.windows_key_code, e.character))
@@ -201,6 +212,12 @@ mod tests {
         let ev = down("c", Some("c"), Modifiers { control: true, ..Default::default() });
         assert_eq!(ev.len(), 1);
         assert_eq!(ev[0].1, 0x43);
+    }
+
+    #[test]
+    fn composition_preserves_utf16_pairs() {
+        let units = text_events("你好🚀").iter().map(|e| e.character).collect::<Vec<_>>();
+        assert_eq!(units, vec![0x4f60, 0x597d, 0xd83d, 0xde80]);
     }
 
     #[test]

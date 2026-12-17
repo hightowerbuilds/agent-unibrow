@@ -5,6 +5,8 @@
 //! its own thread; its events arrive here over a channel.
 
 mod browser_pane;
+mod desktop;
+mod accessibility;
 mod chat_text;
 mod change_log;
 mod chat_tools;
@@ -43,7 +45,7 @@ use trace::{Kind, Trace};
 
 gpui::actions!(
     shell,
-    [ToggleSidebar, ShowChat, ShowHistory, ShowFocus, ShowTrace, ShowExplained, ShowWorkspace, TogglePopOut, StopAgent, NewTab, CloseTab, NextTab, PrevTab, FocusAddress, FindInPage, ZoomIn, ZoomOut, ZoomReset]
+    [ToggleSidebar, ShowChat, ShowHistory, ShowFocus, ShowTrace, ShowExplained, ShowWorkspace, TogglePopOut, StopAgent, TakeOver, ReviewFocus, ReviewNext, ReviewChoose, LargeText, PrintPage, ReopenTabs, Quit, NewTab, CloseTab, NextTab, PrevTab, FocusAddress, FindInPage, ZoomIn, ZoomOut, ZoomReset]
 );
 
 const KEYRING_SERVICE: &str = "agent-unibrow";
@@ -302,6 +304,8 @@ struct Shell {
     /// Favicons for History and Bookmarks rows.
     site_icons: site_icons::SiteIcons,
     needs_key: bool,
+    recovery: desktop::Recovery,
+    access: accessibility::Access,
     conv_scroll: ScrollHandle,
     /// Text selection in the conversation, and its focus (for Ctrl+C).
     chat_select: chat_text::ChatSelect,
@@ -345,6 +349,7 @@ impl Shell {
         let control_sub = cx.subscribe(&browser, |this: &mut Self, _, ev: &AgentControl, cx| match ev {
             AgentControl::Stop => this.stop_agent("Stopped.", cx),
             AgentControl::TookOver => {
+                this.interrupt_pending = false;
                 this.stop_agent("You took over the page. Press Continue when you want the agent to pick up from there.", cx);
                 this.can_continue = true;
             }
@@ -453,6 +458,8 @@ impl Shell {
             explained_page: 0,
             site_icons: Default::default(),
             needs_key: false,
+            recovery: desktop::Recovery::default(),
+            access: accessibility::Access::new(window,cx),
             conv_scroll: ScrollHandle::new(),
             chat_select: Default::default(),
             chat_focus: cx.focus_handle(),
@@ -465,6 +472,7 @@ impl Shell {
         let filter = shell.change_log.filter.clone();
         shell._subscriptions.push(cx.subscribe(&filter, |_: &mut Self, _, _: &Changed, cx| cx.notify()));
         shell._subscriptions.extend(workspace_subs);
+        shell.begin_recovery(window, cx);
         shell.spawn_chat_test(window, cx);
         if let Some(p) = shell.trace.path().cloned() {
             shell.trace.push(Kind::Info, "Trace file opened", Some(p.display().to_string()));
@@ -585,6 +593,8 @@ impl Shell {
     }
 
     fn ask_for_key(&mut self, message: &str, cx: &mut Context<Self>) {
+        self.save_draft(cx);
+        self.input.update(cx, |i, cx| i.set_text("", cx));
         self.needs_key = true;
         self.notice(message.to_string());
         self.input.update(cx, |i, cx| {
@@ -600,7 +610,7 @@ impl Shell {
         if kind.needs_api_key() {
             match load_api_key() {
                 Some(key) => self.start_agent(Some(key), cx),
-                None => self.ask_for_key("Paste your Anthropic API key and press Enter. It's saved to your GNOME keyring.", cx),
+                None => self.ask_for_key("Paste your Anthropic API key and press Enter to save it in the keyring. Esc cancels setup.", cx),
             }
         } else {
             self.start_agent(None, cx);
@@ -825,6 +835,7 @@ impl Shell {
                 i.set_masked(false, cx);
                 i.set_placeholder(IDLE_PLACEHOLDER, cx);
             });
+            self.load_draft(cx);
         }
     }
 
@@ -950,14 +961,6 @@ impl Shell {
             self.notice("Send or cancel the sharing preview first.".into());
             return;
         }
-        if let Some(question) = text.trim().strip_prefix("/subq")
-            .filter(|s| s.is_empty() || s.starts_with(char::is_whitespace))
-        {
-            if !self.ask_subq(question.trim().to_string(), cx) && !self.needs_key {
-                self.input.update(cx, |i, cx| i.set_text(&text, cx));
-            }
-            return;
-        }
         if self.needs_key {
             self.needs_key = false;
             self.input.update(cx, |i, cx| {
@@ -968,9 +971,18 @@ impl Shell {
                 Ok(()) => self.trace.push(Kind::Info, "API key saved to keyring", None),
                 Err(e) => self.trace.push(Kind::Error, format!("Couldn't save the API key ({e}); using it for this session only"), None),
             };
+            self.load_draft(cx);
             self.notice("API key set.".into());
             self.start_agent(Some(text), cx);
             self.check_home_keys(cx);
+            return;
+        }
+        if let Some(question) = text.trim().strip_prefix("/subq")
+            .filter(|s| s.is_empty() || s.starts_with(char::is_whitespace))
+        {
+            if !self.ask_subq(question.trim().to_string(), cx) && !self.needs_key {
+                self.input.update(cx, |i, cx| i.set_text(&text, cx));
+            }
             return;
         }
         let filtered = router::privacy::redact(&text);
@@ -1407,6 +1419,20 @@ impl Shell {
                 }
                 Ok(format!("showed {tab}"))
             }
+            Cmd::DemoQuote { .. } if self.busy || self.needs_key || self.sharing() || self.preview.is_some() =>
+                Err("Finish the current request or cancel setup before starting a sample.".into()),
+            Cmd::DemoQuote { nuts, saddles } => {
+                let cents = nuts * 1398 + saddles * 950;
+                let total = format!("${}.{:02}", cents / 100, cents % 100);
+                let id = self.chats.create();
+                let receipt = format!("Sample quote · {total}\n{nuts} × TUSQ XL Jazz Bass nut at $13.98\n{saddles} × Bone saddle at $9.50\nNo tax or shipping. Calculated locally. No order placed.");
+                self.chats.append(id, "system", &receipt);
+                self.chats.rename(id, &format!("Sample quote · {total}"));
+                self.tab = SidebarTab::Chat;
+                self.sidebar_open = true;
+                self.switch_chat(id, cx);
+                Ok(format!("Local quote receipt · {total}"))
+            }
             Cmd::OpenChat { id } => match self.chats.get(id) {
                 None => Err(format!("there's no chat {id}")),
                 Some(_) if self.busy && id != self.chat_id => {
@@ -1420,6 +1446,8 @@ impl Shell {
                     Ok(format!("opened the chat “{}”", chat.title))
                 }
             },
+            Cmd::Ask { .. } | Cmd::FillChat { .. } if self.needs_key =>
+                Err("Finish or cancel API key setup first.".into()),
             Cmd::FillChat { text } => {
                 self.tab = SidebarTab::Chat;
                 self.sidebar_open = true;
@@ -1433,6 +1461,8 @@ impl Shell {
                 self.submit(text, cx);
                 Ok("asked the agent".into())
             }
+            Cmd::SetAgent { .. } if self.busy || self.sharing() || self.preview.is_some() =>
+                Err("Finish or cancel the current request before switching agents.".into()),
             Cmd::SetAgent { backend, model } => {
                 match serde_json::from_value::<BackendKind>(serde_json::json!(backend)) {
                     Ok(kind) if kind != BackendKind::AnthropicApi => {
@@ -1549,6 +1579,10 @@ impl Shell {
             self.trace.push(Kind::Info, "Stopped Jev's request".to_string(), None);
             self.set_busy(false, "", cx);
             cx.notify();
+            return;
+        }
+        if self.stopping {
+            self.interrupt_pending = false;
             return;
         }
         if let Some(agent) = &self.agent {
@@ -3299,11 +3333,16 @@ impl Shell {
         if self.busy_guard(cx) {
             return;
         }
+        if self.needs_key {
+            self.end_agent(cx);
+        }
         self.end_stream();
         self.share = None;
         self.recap_preview = None;
         self.read_exception = false;
+        self.save_draft(cx);
         self.chat_id = id;
+        self.load_draft(cx);
         self.jev_context.clear();
         self.change_log.told_agent.clear();
         self.trace = Trace::open_chat(id, self.chats.trace_key(id));
@@ -3336,7 +3375,7 @@ impl Shell {
 
     fn new_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // An empty chat is already a new chat.
-        if self.items.iter().all(|i| i.db.is_none()) {
+        if self.items.iter().all(|i| i.db.is_none()) && self.input.read(cx).text().is_empty() {
             self.chat_list_open = false;
             window.focus(&self.input.focus_handle(cx));
             cx.notify();
@@ -3355,7 +3394,11 @@ impl Shell {
         if id == self.chat_id && self.busy_guard(cx) {
             return;
         }
-        let empty = self.chats.get(id).is_some_and(|c| c.items == 0);
+        if id == self.chat_id {
+            self.save_draft(cx);
+        }
+        let empty = self.chats.get(id).is_some_and(|c| c.items == 0) && self.chats.draft(id).is_empty()
+            && !self.recovery.memory.contains_key(&id);
         if id == self.chat_id {
             let open: Vec<chats::ChatId> = self.chats.open_chats().iter().map(|c| c.id).filter(|c| *c != id).collect();
             let next = open.last().copied().unwrap_or_else(|| self.chats.create());
@@ -3364,6 +3407,7 @@ impl Shell {
         if delete || empty {
             match self.chats.delete(id) {
                 Ok(()) => {
+                    self.recovery.memory.remove(&id);
                     self.trace.push(Kind::Info, "Deleted a chat and its evidence", None);
                 }
                 Err(e) => self.notice(format!("Chat cleanup incomplete ({e})")),
@@ -3490,7 +3534,7 @@ impl Shell {
             .border_1()
             .border_color(rgb(theme::WARN))
             .bg(rgb(theme::RAISED))
-            .child(div().text_xs().text_color(rgb(theme::WARN)).child(format!("Approve {}?", a.name)))
+            .child(div().text_xs().text_color(rgb(theme::WARN)).child(format!("Approve {}? · F6 to review", a.name)))
             .child(div().text_xs().text_color(rgb(theme::MUTED)).child(a.reason.clone()))
             .child(
                 div()
@@ -3620,6 +3664,13 @@ impl Focusable for Shell {
 impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.site_icons.release(window);
+        self.update_access(window, cx);
+        if self.busy && self.browser.read(cx).agent_step != self.status {
+            self.browser.update(cx, |b, cx| {
+                b.agent_step = self.status.clone();
+                cx.notify();
+            });
+        }
         if std::mem::take(&mut self.focus_chat_pending) {
             window.focus(&self.input.focus_handle(cx));
         }
@@ -3637,9 +3688,26 @@ impl Render for Shell {
         div()
             .track_focus(&self.focus_handle)
             .on_action(cx.listener(|this, _: &ToggleSidebar, window, cx| this.toggle_sidebar(window, cx)))
+            .on_action(cx.listener(|this, _: &ReviewFocus, window, cx| this.review_focus(window,cx)))
+            .on_action(cx.listener(|this, _: &LargeText, window, cx| this.toggle_large(window,cx)))
+            .on_action(cx.listener(|this, _: &PrintPage, _, cx| {
+                this.browser.update(cx, |b, cx| b.print_page(None, cx));
+            }))
+            .on_action(cx.listener(|this, _: &ReopenTabs, _, cx| this.answer_recovery(true, cx)))
+            .on_action(cx.listener(|this, _: &Quit, window, cx| {
+                this.prepare_exit(cx);
+                window.remove_window();
+            }))
+            .on_action(cx.listener(|this, _: &TakeOver, window, cx| {
+                this.browser.update(cx, |b, cx| b.take_over(window, cx))
+            }))
             .on_action(cx.listener(|this, _: &StopAgent, _, cx| {
-                if this.busy {
+                if this.busy || this.sharing() {
                     this.stop_agent("Stopped.", cx);
+                } else if this.needs_key {
+                    this.end_agent(cx);
+                    this.notice("Setup cancelled. Choose an agent in the model menu when ready.".into());
+                    cx.notify();
                 } else {
                     // Not ours: let Escape reach the page or the focused field.
                     cx.propagate();
@@ -3682,13 +3750,16 @@ impl Render for Shell {
                 cx.notify();
             }))
             .flex()
-            .flex_row()
+            .flex_col()
             .size_full()
             .bg(rgb(theme::BG))
             .text_color(rgb(theme::FG))
+            .children(self.recovery_bar(cx))
+            .children(self.review_panel(cx))
+            .child(div().flex().flex_row().flex_1().min_h(px(0.)).w_full()
             .children(sidebar)
             .when(beside, |d| d.child(self.render_bumper(cx)))
-            .child(self.browser.clone())
+            .child(self.browser.clone()))
     }
 }
 
@@ -3855,13 +3926,25 @@ fn main() -> std::process::ExitCode {
     }
     Application::new().run(move |cx: &mut App| {
         cx.on_window_closed(|cx| {
-            eprintln!("agent-unibrow: window closed ({} windows remain)", cx.windows().len());
+            if cx.windows().is_empty() {
+                cx.quit();
+            }
         }).detach();
         text_input::bind_keys(cx);
         chat_text::bind_keys(cx);
         cx.bind_keys([
             gpui::KeyBinding::new("ctrl-b", ToggleSidebar, None),
             gpui::KeyBinding::new("escape", StopAgent, None),
+            gpui::KeyBinding::new("alt-t", TakeOver, None),
+            gpui::KeyBinding::new("alt-r", ReopenTabs, None),
+            gpui::KeyBinding::new("ctrl-q", Quit, None),
+            gpui::KeyBinding::new("ctrl-p", PrintPage, None),
+            gpui::KeyBinding::new("f6", ReviewFocus, None),
+            gpui::KeyBinding::new("f8", LargeText, None),
+            gpui::KeyBinding::new("tab", ReviewNext, Some("ApprovalReview")),
+            gpui::KeyBinding::new("shift-tab", ReviewNext, Some("ApprovalReview")),
+            gpui::KeyBinding::new("enter", ReviewChoose, Some("ApprovalReview")),
+            gpui::KeyBinding::new("space", ReviewChoose, Some("ApprovalReview")),
             gpui::KeyBinding::new("ctrl-t", NewTab, None),
             gpui::KeyBinding::new("ctrl-w", CloseTab, None),
             gpui::KeyBinding::new("ctrl-tab", NextTab, None),

@@ -109,9 +109,17 @@ button. The agent can set one up and look at several open tabs at once
 
 ## Run
 
+On Linux x86-64, see the [desktop guide](docs/DESKTOP.md) for prerequisites,
+the optional codec build, shortcuts, recovery and measured performance.
+
+```sh
+cargo run -p shell --locked
 ```
-cargo run -p shell
-```
+
+The first build downloads stock CEF 154.0.34 under `.cef/`. To make a
+movable application directory, run `python3 scripts/linux-package.py target/unibrow-linux`.
+On Home, open **Get started** and choose **Save sample quote** to try the
+app without a provider account. Look for the $56.46 receipt in Recent chats.
 
 Use `cargo run -p shell -- --experiment` for a separate, persistent browser
 profile. The window is titled **Agent Unibrow · Experiment**. Its cookies,

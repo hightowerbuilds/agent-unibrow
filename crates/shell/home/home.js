@@ -134,6 +134,7 @@ function draw(s) {
   }));
 
   drawStatus(s.status);
+  setup(s);
   drawGuide(s.guide);
   drawActivity(s.trace, s.evals);
   applyLayout(s.layout, s.sections);
@@ -352,3 +353,44 @@ $('#customize').addEventListener('click', openCustomizer);
 // The app calls this when something on the page changed.
 window.home = Object.freeze({ refresh });
 refresh();
+
+function setup(s) {
+  const box = $('#welcome');
+  if (!box) return;
+  if (!box.dataset.ready) {
+    box.dataset.ready = '1';
+    if (!s.chats.length && !s.recent.length && !localStorage.getItem('setup-later')) box.open = true;
+    $('#later').onclick = () => {
+      box.open = false;
+      box.querySelector('summary').focus();
+      localStorage.setItem('setup-later', '1');
+    };
+    $('#quote').onsubmit = async ev => {
+      ev.preventDefault();
+      const ok = await cmd({cmd:'demo_quote', nuts:$('#nuts').valueAsNumber, saddles:$('#saddles').valueAsNumber});
+      if (!ok) $('#receipt').textContent = 'Could not start the sample. Try again.';
+    };
+  }
+  const sample = s.chats.find(c => c.current && c.title.startsWith('Sample quote · $'));
+  $('#receipt').textContent = sample ? sample.title + ' · Saved in Recent chats' :
+    'A local receipt goes to Recent chats. Nothing is ordered.';
+  $('#quote button').disabled = s.status.busy;
+  // Preserve keyboard focus during unrelated home updates.
+  const connections = $('#connections');
+  const state = JSON.stringify([s.status.backend, s.status.busy, s.status.keys.anthropic,
+    s.status.choices.map(c => [c.backend, c.installed])]);
+  if (connections.dataset.state === state) return;
+  connections.dataset.state = state;
+  const login = {claude_code:'claude', codex:'codex', open_code:'opencode auth login'};
+  const rows = s.status.choices.map(c => {
+    const use = button('Select', {cmd:'set_agent', backend:c.backend});
+    use.disabled = !c.installed || s.status.busy || s.status.backend === c.backend;
+    if (s.status.backend === c.backend) use.textContent = 'Selected';
+    const hint = c.installed ? 'Sign in with ' + login[c.backend] : 'Install ' + c.label + ' to continue';
+    use.setAttribute('aria-label','Select '+c.label);
+    return el('div', {}, el('b',{},c.label), el('span',{},hint),use);
+  });
+  rows.push(el('div',{},el('b',{},'Anthropic API'),el('span',{},s.status.keys.anthropic ?
+    'Key configured' : 'Enter a key in the sidebar model menu'), button('Chat',{cmd:'show',tab:'chat'})));
+  $('#connections').replaceChildren(...rows);
+}

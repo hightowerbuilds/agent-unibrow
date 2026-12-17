@@ -72,6 +72,7 @@ pub enum Cmd {
     OpenFolder { which: String },
     /// Show a saved chat in the sidebar.
     OpenChat { id: i64 },
+    DemoQuote { nuts: u64, saddles: u64 },
     /// Put text in the chat box without sending it.
     FillChat { text: String },
     /// Send a chat message, as if typed.
@@ -131,6 +132,10 @@ pub fn parse_cmd(v: &Value) -> Result<Cmd, String> {
             Cmd::Show { tab, site, page }
         }
         "fill_chat" => Cmd::FillChat { text: text("text")? },
+        "demo_quote" => {
+            let qty = |key: &str| v[key].as_u64().filter(|n| (1..=99).contains(n)).ok_or("Use quantities from 1 to 99");
+            Cmd::DemoQuote { nuts: qty("nuts")?, saddles: qty("saddles")? }
+        }
         "open_chat" => Cmd::OpenChat { id: id("id")? },
         "ask" => Cmd::Ask { text: text("text")? },
         "set_agent" => {
@@ -568,11 +573,22 @@ pub fn state(store: &Browsing, chats: Option<&chats::Chats>, status: &Status) ->
         })
         .collect();
     let k = status.keys;
+    let available = |cmd: &str| {
+        use std::os::unix::fs::PermissionsExt;
+        std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()).any(|dir| {
+            dir.join(cmd).metadata().is_ok_and(|m| m.is_file() && m.permissions().mode() & 0o111 != 0)
+        })
+    };
     let choices: Vec<Value> = status
         .choices
         .iter()
         .map(|(id, label, models)| {
-            json!({"backend": id, "label": label, "models": models.iter().map(|(m, l)| json!({"id": m, "label": l})).collect::<Vec<_>>()})
+            let bin = match id.as_str() {
+                "claude_code" => "claude",
+                "open_code" => "opencode",
+                _ => "codex",
+            };
+            json!({"backend": id, "label": label, "installed":available(bin), "models": models.iter().map(|(m, l)| json!({"id": m, "label": l})).collect::<Vec<_>>()})
         })
         .collect();
     let watch_ids: Vec<i64> = store.watches().into_iter().map(|w| w.id).collect();

@@ -1,0 +1,32 @@
+[
+  {
+    "input_to_frame_ms": 15.9,
+    "hidden_frames": 0,
+    "startup_ms": 843,
+    "peak_rss_mib": 2714.8,
+    "cpu_percent": 12.2,
+    "frames": 274,
+    "dropped": 0,
+    "state_preserved": true
+  },
+  {
+    "input_to_frame_ms": 21.0,
+    "hidden_frames": 0,
+    "startup_ms": 421,
+    "peak_rss_mib": 2714.5,
+    "cpu_percent": 12.0,
+    "frames": 273,
+    "dropped": 0,
+    "state_preserved": true
+  },
+  {
+    "input_to_frame_ms": 20.9,
+    "hidden_frames": 0,
+    "startup_ms": 417,
+    "peak_rss_mib": 2723.8,
+    "cpu_percent": 12.4,
+    "frames": 274,
+    "dropped": 0,
+    "state_preserved": true
+  }
+]

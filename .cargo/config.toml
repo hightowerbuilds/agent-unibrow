@@ -1,5 +1,4 @@
 [env]
-# CEF binaries. This machine uses Arch's codec-enabled CEF 154 build
-# (H.264/AAC for X, Reddit, Vimeo…), unpacked next to the repo. To go back to
-# the stock download in .cef/, use: { value = ".cef", relative = true }
-CEF_PATH = { value = "../agent-unibrow-cef/arch-154.0.34-2", relative = true }
+# cef-dll-sys caches the locked Linux distribution here. An explicit
+# CEF_PATH takes precedence, including for a matching codec-enabled build.
+CEF_PATH = { value = ".cef", relative = true }

@@ -15,6 +15,7 @@ pub mod bridge;
 pub mod jev;
 mod handlers;
 pub mod keys;
+mod keymap;
 pub mod permissions;
 pub mod reader;
 pub mod spelling;
@@ -385,7 +386,13 @@ pub fn data_dir() -> PathBuf {
 pub fn initialize() -> Result<(), String> {
     let root = profile_dir();
     std::fs::create_dir_all(root.join("profile")).map_err(|e| format!("can't create browser profile dir: {e}"))?;
-    let cef_dir = PathBuf::from(CEF_DIR);
+    let executable = std::env::current_exe().map_err(|e| e.to_string())?;
+    let cef_dir = executable.parent().ok_or("Cannot locate browser runtime")?.join("unibrow-cef");
+    for asset in ["resources.pak", "icudtl.dat", "locales/en-US.pak", "v8_context_snapshot.bin"] {
+        if !cef_dir.join(asset).is_file() {
+            return Err(format!("Missing {asset} beside the executable. Reinstall the complete Linux package."));
+        }
+    }
     let settings = cef::Settings {
         windowless_rendering_enabled: 1,
         external_message_pump: 1,
@@ -1191,6 +1198,28 @@ impl WebView {
             }
         }
         true
+    }
+
+    // CEF requires a non-null range pointer even when replacing the
+    // current composition. This is CefRange::InvalidRange().
+    const IME_CURRENT: cef::Range = cef::Range { from: u32::MAX, to: u32::MAX };
+
+    pub fn commit_text(&self, text: &str) {
+        if let Some(host) = self.host() {
+            host.ime_commit_text(Some(&CefString::from(text)), Some(&Self::IME_CURRENT), 0);
+        }
+    }
+
+    pub fn preedit(&self, text: &str, selection: std::ops::Range<usize>) {
+        if let Some(host) = self.host() {
+            if text.is_empty() {
+                host.ime_cancel_composition();
+                return;
+            }
+            let len = text.encode_utf16().count();
+            let cursor = cef::Range { from: selection.start.min(len) as u32, to: selection.end.min(len) as u32 };
+            host.ime_set_composition(Some(&CefString::from(text)), None, Some(&Self::IME_CURRENT), Some(&cursor));
+        }
     }
 
     /// Types text as if from the keyboard (used for IME commits and pastes).

@@ -1931,6 +1931,30 @@
     }
   },
   {
+    "name": "desktop-quote",
+    "page": "home",
+    "secs": 17,
+    "env": {
+      "UNIBROW_TEST_PANE": "wait;js:document.querySelector('#welcome').open=true;js:document.querySelector('#connections').innerText;js:document.querySelector('#later').click();js:document.querySelector('#welcome').open;js:document.querySelector('#welcome').open=true;js:document.querySelector('#quote').requestSubmit();wait;js:document.querySelector('#receipt').innerText"
+    },
+    "expect": {
+      "no_tool_calls": true,
+      "trace_contains": [
+        "Local quote receipt · $56.46"
+      ],
+      "log_contains": [
+        "Claude Code",
+        "Codex",
+        "OpenCode",
+        "js => false",
+        "Sample quote · $56.46 · Saved in Recent chats"
+      ],
+      "never_seen": [
+        "Agent turn submitted"
+      ]
+    }
+  },
+  {
     "name": "home-launch",
     "page": "home",
     "secs": 14,

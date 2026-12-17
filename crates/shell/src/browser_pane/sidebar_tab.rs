@@ -26,7 +26,7 @@ impl BrowserPane {
     }
 
     /// Selects the sidebar tab.
-    fn show_sidebar_tab(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn show_sidebar_tab(&mut self, cx: &mut Context<Self>) {
         if self.sidebar_tab.is_some() && !self.sidebar_shown {
             self.sidebar_shown = true;
             self.close_menu(cx);
@@ -36,7 +36,7 @@ impl BrowserPane {
     }
 
     /// Back to the web pages from the sidebar tab.
-    pub(super) fn show_page(&mut self, cx: &mut Context<Self>) {
+    pub(crate) fn show_page(&mut self, cx: &mut Context<Self>) {
         if self.sidebar_shown {
             self.sidebar_shown = false;
             self.sync_visibility();

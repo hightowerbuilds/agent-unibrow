@@ -29,11 +29,13 @@ Strict mode excludes frames, fields, screenshots, earlier chat, history, account
 
 ## P3 · Retention and erasure
 
+**Save tabs and chat drafts** in Focus → Safety is off by default. Enabling it stores URLs and unsubmitted chat text in the profile database in plain text. URLs can include sensitive paths and queries. Chat deletion leaves the separate tab snapshot intact. Turn recovery off to remove all saved drafts and the snapshot. See [desktop recovery](DESKTOP.md#restart-and-recovery).
+
 Closing a chat tab keeps the chat. **Delete** in **All chats** permanently removes the conversation and its undo history. Undo any local changes you want to reverse first. Inactivity limits of **7**, **30** or **90 days** apply at launch using the later of last activity and last update. Each profile has its own choice.
 
 | Location | Effect of chat deletion |
 | --- | --- |
-| `chats.sqlite3` | Removes the chat, messages, plan, local resume handles, operation records, file-change history and undo bytes. SQLite secure deletion and a WAL checkpoint reduce residual data. |
+| `chats.sqlite3` | Removes the chat, saved draft, messages, plan, local resume handles, operation records, file-change history and undo bytes. SQLite secure deletion and a WAL checkpoint reduce residual data. |
 | `traces/chat-<id>-<key>.jsonl` and its matching directory | Removes linked events and screenshot evidence. The random key protects another chat if a numeric ID is reused. Interrupted file cleanup and a blocked database checkpoint are retried at launch. |
 | `traces/chat-<id>-<key>.decisions.jsonl` | Removes per-chat decision and verification records. New score logs omit the original target and page URL. |
 | `browsing.sqlite3`, browser profile, permissions, login index and system keyring | Remain in place. Visits, learned site information, cookies and saved sign-ins are separate from the chat. |

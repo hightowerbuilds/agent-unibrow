@@ -26,6 +26,7 @@ pub mod changes;
 pub mod operations;
 pub mod progress;
 mod retention;
+mod desktop;
 pub use changes::{ChangeRecord, OpId};
 pub use progress::{TaskPlan, TaskProgress, TaskStep};
 
@@ -207,6 +208,7 @@ impl Chats {
                  backend TEXT,
                  resume TEXT
              );
+             CREATE TABLE IF NOT EXISTS drafts(chat_id INTEGER PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE, body TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS items (
                  id INTEGER PRIMARY KEY,
                  chat_id INTEGER NOT NULL REFERENCES chats(id) ON DELETE CASCADE,

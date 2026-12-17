@@ -1,0 +1,131 @@
+use super::*;
+use serde::{Deserialize, Serialize};
+
+#[derive(Clone, Default, Serialize, Deserialize, PartialEq)]
+#[serde(default)]
+pub(crate) struct Session {
+    pub urls: Vec<String>,
+    active: usize,
+    split: Vec<usize>,
+    pub clean: bool,
+}
+
+// A restore only opens URLs. Never replay form bodies, renderer state,
+// auth callbacks, passwords or an agent operation.
+fn restorable(raw: &str) -> String {
+    let Ok(mut url) = url::Url::parse(raw) else {
+        return HOME.into();
+    };
+    if raw.len() > 8192
+        || !matches!(url.scheme(), "http" | "https")
+        || !url.username().is_empty()
+        || url.password().is_some()
+        || url.query_pairs().any(|(key, _)| {
+            let key = key.to_lowercase();
+            ["token", "password", "secret", "signature", "session", "code", "api_key"]
+                .iter()
+                .any(|word| key.contains(word))
+        })
+    {
+        return HOME.into();
+    }
+    url.set_fragment(None);
+    url.to_string()
+}
+
+const TAB_LIMIT: usize = 100;
+
+fn saved_indices(count: usize, active: usize, split: &[usize]) -> Vec<usize> {
+    // Keep the active page and all visible panes even for very large sessions.
+    let mut indices = vec![active];
+    indices.extend_from_slice(split);
+    indices.sort_unstable();
+    indices.dedup();
+    for i in 0..count {
+        if indices.len() >= TAB_LIMIT {
+            break;
+        }
+        if i != active && !split.contains(&i) {
+            indices.push(i);
+        }
+    }
+    indices.retain(|&i| i < count);
+    indices.sort_unstable();
+    indices
+}
+
+impl BrowserPane {
+    pub(crate) fn session(&self) -> Session {
+        let split: Vec<_> = self.split.iter().filter_map(|id| self.index_of(*id)).collect();
+        let indices = saved_indices(self.tabs.len(), self.active, &split);
+        Session {
+            urls: indices.iter().map(|&i| restorable(&self.tabs[i].chrome.url)).collect(),
+            active: indices.binary_search(&self.active).unwrap_or(0),
+            split: split.iter().filter_map(|i| indices.binary_search(i).ok()).collect(),
+            clean: false,
+        }
+    }
+
+    pub(crate) fn restore(&mut self, state: &Session, cx: &mut Context<Self>) -> Result<(), String> {
+        if state.urls.is_empty() || state.urls.len() > TAB_LIMIT || state.active >= state.urls.len() {
+            return Err("Invalid saved tab list.".into());
+        }
+        let replace = self.tabs.len() == 1 && self.chrome.url == HOME;
+        let mut ids = Vec::new();
+        for url in &state.urls {
+            match self.open_tab(&restorable(url), false, cx) {
+                Ok(id) => ids.push(id),
+                Err(e) => {
+                    for id in ids.into_iter().rev() {
+                        if let Some(i) = self.index_of(id) {
+                            self.close_tab(i, cx);
+                        }
+                    }
+                    return Err(e);
+                }
+            }
+        }
+        self.show_page(cx);
+        if replace {
+            self.close_tab(0, cx);
+        }
+        let mut panes = Vec::new();
+        for i in &state.split {
+            if let Some(id) = ids.get(*i).filter(|id| !panes.contains(*id)) {
+                panes.push(*id);
+            }
+        }
+        if (2..=4).contains(&panes.len()) {
+            self.set_split(panes, cx)?;
+        }
+        if let Some(i) = self.index_of(ids[state.active]) {
+            self.activate(i, cx);
+        }
+        Ok(())
+    }
+}
+
+#[test]
+fn restore_filters_local_urls_and_sign_in_material() {
+    for url in [
+        "file:///tmp/x",
+        "javascript:alert(1)",
+        "https://user:pass@example.com",
+        "https://example.com/?access_token=xyz",
+        "https://example.com/?code=123",
+    ] {
+        assert_eq!(restorable(url), HOME);
+    }
+    assert_eq!(
+        restorable("https://a.test/search?q=nut#token"),
+        "https://a.test/search?q=nut"
+    );
+}
+
+#[test]
+fn large_workspace_keeps_visible_tabs_in_strip_order() {
+    let indices = saved_indices(130, 129, &[129, 120, 2]);
+    assert_eq!(indices.len(), TAB_LIMIT);
+    assert_eq!(&indices[97..], &[97, 120, 129]);
+    assert!(saved_indices(0, 0, &[]).is_empty());
+}

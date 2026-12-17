@@ -5,6 +5,10 @@
 //! forwarded to Chromium. One pump loop drives CEF from the main thread.
 
 mod sidebar_tab;
+mod printing;
+mod file_drop;
+mod ime;
+pub(crate) mod session;
 mod split;
 
 use crate::text_input::{Changed, Submit, TextInput};
@@ -306,6 +310,7 @@ enum MenuCmd {
     Copy,
     Paste,
     SelectAll,
+    Print,
     SavePdf,
     SaveScreenshot,
     PinToHome,
@@ -360,6 +365,7 @@ fn menu_entries(info: &ContextMenuInfo, chrome: &Chrome) -> Vec<Option<(SharedSt
     if !info.editable {
         out.push(Some(("Select all", true, MenuCmd::SelectAll)));
     }
+    out.push(Some(("Print…", true, MenuCmd::Print)));
     out.push(Some(("Save page as PDF", true, MenuCmd::SavePdf)));
     out.push(Some(("Save screenshot", true, MenuCmd::SaveScreenshot)));
     let is_web = chrome.url.starts_with("http://") || chrome.url.starts_with("https://");
@@ -429,7 +435,10 @@ pub struct BrowserPane {
     /// The element the agent is about to act on, in which tab.
     highlight: Option<(u32, Rect, String, Instant)>,
     /// An agent turn is running.
+    preedit: usize,
+    printing: bool,
     agent_busy: bool,
+    pub(super) agent_step: SharedString,
     /// ...and it has used the browser during this turn.
     agent_driving: bool,
     tabs: Vec<Tab>,
@@ -553,6 +562,7 @@ impl BrowserPane {
                 }
             }),
             cx.on_blur(&page_focus, window, |this, _, _| {
+                this.cancel_composition();
                 if let Some(v) = this.view() {
                     v.set_focus(false);
                 }
@@ -577,7 +587,10 @@ impl BrowserPane {
             store,
             requests,
             highlight: None,
+            preedit: 0,
+            printing: false,
             agent_busy: false,
+            agent_step: SharedString::default(),
             agent_driving: false,
             tabs: Vec::new(),
             background: Vec::new(),
@@ -1263,11 +1276,6 @@ impl BrowserPane {
             .or_else(|| (self.active < self.tabs.len()).then_some(self.active))
     }
 
-    /// The agent is working in a tab the user isn't looking at.
-    fn agent_in_background(&self) -> bool {
-        self.agent_tab.is_some_and(|a| self.index_of(a.id).is_some_and(|i| i != self.active) && !self.on_screen(a.id))
-    }
-
     /// The tab to mark in the tab strip as the agent's, if any.
     fn agent_marked(&self) -> Option<u32> {
         let working = self.agent_busy && self.agent_driving;
@@ -1433,6 +1441,9 @@ impl BrowserPane {
     fn activate(&mut self, index: usize, cx: &mut Context<Self>) {
         if index >= self.tabs.len() {
             return;
+        }
+        if index != self.active {
+            self.cancel_composition();
         }
         // Leaving a tab ends its fullscreen video.
         if index != self.active {
@@ -1636,6 +1647,10 @@ impl BrowserPane {
         cx.notify();
     }
 
+    pub(crate) fn address_focused(&self, window: &Window, cx: &App) -> bool {
+        self.address.focus_handle(cx).is_focused(window)
+    }
+
     pub fn focus_address(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.address.focus_handle(cx));
     }
@@ -1807,6 +1822,7 @@ impl BrowserPane {
                 self.save_shot = Some(chats::free_path(&dir, &format!("Screenshot of {stem}.png")));
                 view.invalidate();
             }
+            MenuCmd::Print => self.print_page(Some(i), cx),
             MenuCmd::SavePdf => {
                 let title = if chrome.title.is_empty() { site_of(&chrome.url).unwrap_or_default() } else { chrome.title };
                 let path = pdf_path(&rail_browser::workspace::Folder::Pages.dir(), &title);
@@ -2059,8 +2075,58 @@ impl BrowserPane {
         cx.notify();
     }
 
+    pub(super) fn take_over(&mut self, window: &mut Window, cx: &mut Context<Self>) {
+        if !self.agent_busy {
+            return;
+        }
+        if !self.agent_tab_gone {
+            if let Some(i) = self.agent_index() {
+                self.show_page(cx);
+                self.activate(i, cx);
+                window.focus(&self.focus_handle(cx));
+            }
+        }
+        cx.emit(AgentControl::TookOver);
+    }
+
+    // This row stays outside the page surface and the popped-out sidebar.
+    fn work_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        if !self.agent_busy {
+            return None;
+        }
+        let target = self.agent_index().filter(|_| !self.agent_tab_gone);
+        let label = target.map(|i| {
+            let t = &self.tabs[i];
+            let site = site_of(&t.chrome.url).unwrap_or_else(|| t.chrome.title.clone());
+            format!("Tab {} · {}", i + 1, site)
+        }).unwrap_or_else(|| "Tab closed".into());
+        let count = self.background.len();
+        let extra = if count == 0 { String::new() } else { format!(" · {count} background") };
+        let button = |id: &'static str, name: &'static str| {
+            div().id(id).flex_none().rounded_md().px_2().py_1().cursor_pointer()
+                .bg(rgb(theme::RAISED)).hover(|s| s.bg(rgb(theme::RULE))).child(name)
+        };
+        Some(div().flex().flex_none().items_center().gap_2().px_2().py_1()
+            .bg(rgb(theme::PANE)).text_color(rgb(theme::FG)).text_xs()
+            .child(div().truncate().flex_1().min_w(px(0.)).child(format!("{label} · {}{extra}", self.agent_step)))
+            .when_some(target.filter(|i| *i != self.active || self.sidebar_tab_shown()), |d, i| {
+                d.child(button("agent-show-tab", "Show").on_click(cx.listener(move |pane, _, _, cx| {
+                    pane.show_page(cx);
+                    pane.activate(i, cx);
+                })))
+            })
+            .child(button("agent-takeover", "Take over · Alt+T")
+                .on_click(cx.listener(|pane, _, window, cx| pane.take_over(window, cx))))
+            .child(button("agent-stop", "Stop · Esc").text_color(rgb(theme::ERROR))
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(AgentControl::Stop)))))
+    }
+
     /// Tells the pane whether an agent turn is running (for the agent bar).
     pub fn set_agent_busy(&mut self, busy: bool, cx: &mut Context<Self>) {
+        // Bind at submission, before a slow provider makes its first browser call.
+        if busy && !self.agent_busy && self.agent_tab.is_none() {
+            self.agent_tab = self.tabs.get(self.active).map(|t| AgentTab { id: t.id, chosen: false });
+        }
         self.agent_busy = busy;
         if !busy {
             self.agent_driving = false;
@@ -2216,7 +2282,11 @@ impl BrowserPane {
         if std::env::var_os("UNIBROW_DEBUG_KEYS").is_some() {
             eprintln!("page key down: key={:?} char={:?} mods={:?}", k.key, k.key_char, k.modifiers);
         }
+        if self.preedit != 0 && k.key_char.is_some() {
+            return; // GPUI commits through EntityInputHandler after key dispatch.
+        }
         let handled = v.key(&KeyInput {
+            layout: cx.keyboard_layout().name(),
             key: &k.key,
             text: k.key_char.as_deref(),
             modifiers: mods(&k.modifiers),
@@ -2230,7 +2300,7 @@ impl BrowserPane {
     fn on_key_up(&mut self, ev: &KeyUpEvent, _: &mut Window, cx: &mut Context<Self>) {
         let Some(v) = self.view() else { return };
         let k = &ev.keystroke;
-        if v.key(&KeyInput { key: &k.key, text: None, modifiers: mods(&k.modifiers), down: false }) {
+        if v.key(&KeyInput { layout: cx.keyboard_layout().name(), key: &k.key, text: None, modifiers: mods(&k.modifiers), down: false }) {
             cx.stop_propagation();
         }
     }
@@ -2711,101 +2781,8 @@ impl BrowserPane {
                     .into_any_element(),
             ]
         });
-        let bg = self.background.len();
-        // Working in a tab the user isn't looking at (3.1): say which, and
-        // offer to show it rather than "Take over" this one.
-        let elsewhere = (self.agent_driving && self.agent_in_background())
-            .then(|| self.agent_index().map(|i| &self.tabs[i]))
-            .flatten()
-            .map(|t| {
-                let name: String = if t.chrome.title.is_empty() { t.chrome.url.clone() } else { t.chrome.title.clone() };
-                let name: String = name.chars().take(40).collect();
-                (t.id, name)
-            });
-        let pages = |n: usize| format!("{n} page{}", if n == 1 { "" } else { "s" });
-        let bar_label = match (&elsewhere, self.agent_driving, bg) {
-            (Some((_, name)), _, 0) => format!("Agent is working in another tab: {name}"),
-            (Some((_, name)), _, n) => format!("Agent is working in another tab: {name} · reading {} in the background", pages(n)),
-            (None, true, 0) => "Agent is using the browser".to_string(),
-            (None, true, n) => format!("Agent is using the browser · reading {} in the background", pages(n)),
-            (None, false, n) => format!("Agent is reading {} in the background", pages(n)),
-        };
-        let driving = self.agent_driving && elsewhere.is_none();
-        let show_tab = elsewhere.as_ref().map(|(id, _)| *id);
-        let agent_bar = (self.agent_busy && (self.agent_driving || bg > 0) && self.handoff.is_none()).then(|| {
-            div()
-                .absolute()
-                .top(px(8.))
-                .left_0()
-                .right_0()
-                .flex()
-                .justify_center()
-                .child(
-                    div()
-                        .flex()
-                        .items_center()
-                        .gap_2()
-                        .pl_3()
-                        .pr_1()
-                        .py_1()
-                        .rounded_full()
-                        .bg(rgb(theme::PANE))
-                        .border_1()
-                        .border_color(rgb(theme::ACCENT))
-                        .text_xs()
-                        .text_color(rgb(theme::FG))
-                        .child(div().text_color(rgb(theme::ACCENT)).child("●"))
-                        .child(bar_label)
-                        .when_some(show_tab, |d, id| d.child(
-                            div()
-                                .id("agent-show-tab")
-                                .px_2()
-                                .py(px(2.))
-                                .rounded_full()
-                                .border_1()
-                                .border_color(rgb(theme::RULE))
-                                .text_color(rgb(theme::FG))
-                                .cursor_pointer()
-                                .hover(|s| s.bg(rgb(theme::RAISED)))
-                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                .on_click(cx.listener(move |this, _, _, cx| {
-                                    if let Some(i) = this.index_of(id) {
-                                        this.activate(i, cx);
-                                    }
-                                }))
-                                .child("Show"),
-                        ))
-                        .when(driving, |d| d.child(
-                            div()
-                                .id("agent-takeover")
-                                .px_2()
-                                .py(px(2.))
-                                .rounded_full()
-                                .border_1()
-                                .border_color(rgb(theme::RULE))
-                                .text_color(rgb(theme::FG))
-                                .cursor_pointer()
-                                .hover(|s| s.bg(rgb(theme::RAISED)))
-                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                .on_click(cx.listener(|_, _, _, cx| cx.emit(AgentControl::TookOver)))
-                                .child("Take over"),
-                        ))
-                        .child(
-                            div()
-                                .id("agent-stop")
-                                .px_2()
-                                .py(px(2.))
-                                .rounded_full()
-                                .bg(rgb(theme::ERROR))
-                                .text_color(rgb(theme::BG))
-                                .cursor_pointer()
-                                .hover(|s| s.opacity(0.85))
-                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                .on_click(cx.listener(|_, _, _, cx| cx.emit(AgentControl::Stop)))
-                                .child("Stop · Esc"),
-                        ),
-                )
-        });
+        let input = cx.entity();
+        let page_focus = self.page_focus.clone();
         div()
             .id("page")
             .relative()
@@ -2815,6 +2792,11 @@ impl BrowserPane {
             .bg(rgb(if cover || split { theme::BG } else { 0xffffff }))
             .track_focus(&self.page_focus)
             .key_context("WebPage")
+            .on_drop(cx.listener(|pane, files: &gpui::ExternalPaths, window, cx| {
+                if let Some((i, x, y)) = pane.hit(window.mouse_position()) {
+                    pane.drop_files(i, x, y, files.paths(), cx);
+                }
+            }))
             .cursor(cursor)
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::on_mouse_down))
@@ -2833,13 +2815,15 @@ impl BrowserPane {
                         geometry.set(Geometry { bounds: Some(bounds), scale: window.scale_factor() });
                     },
                     // Frames are device pixels, drawn at logical size.
-                    move |bounds, _, window, _| split::paint_frame(bounds, image, popup, window),
+                    move |bounds, _, window, cx| {
+                        window.handle_input(&page_focus, gpui::ElementInputHandler::new(bounds, input), cx);
+                        split::paint_frame(bounds, image, popup, window);
+                    },
                 )
                 .size_full(),
             )
             .children(self.split_panes(cx))
             .children(highlight.into_iter().flatten())
-            .children(agent_bar)
             .child({
                 // The focused tab's own overlays sit over its pane.
                 let mut own: Vec<gpui::AnyElement> = Vec::new();
@@ -3230,6 +3214,8 @@ impl BrowserPane {
         };
         eprintln!("pane test: {step}");
         match name {
+            "dropfile" => self.drop_files(self.active, 60., 60., &[arg.into()], cx),
+            "print" => self.print_page(None, cx),
             "zoom+" => self.zoom(1, cx),
             "zoom-" => self.zoom(-1, cx),
             "zoom0" => self.zoom(0, cx),
@@ -3529,6 +3515,7 @@ impl Render for BrowserPane {
             );
         }
         self.sync_window_fullscreen(window);
+        root = root.children(self.work_bar(cx));
         if self.fullscreen {
             return root.child(self.page(window, cx));
         }
@@ -3827,7 +3814,7 @@ mod tests {
         let got = labels(&ContextMenuInfo::default(), &chrome);
         assert_eq!(
             got,
-            ["Back", "(Forward)", "Reload", "-", "Select all", "Save page as PDF", "Save screenshot", "Pin page to home", "View page source"]
+            ["Back", "(Forward)", "Reload", "-", "Select all", "Print…", "Save page as PDF", "Save screenshot", "Pin page to home", "View page source"]
         );
     }
 

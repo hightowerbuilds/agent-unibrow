@@ -12,7 +12,7 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial (started; what is le
 | Area | Status | Notes |
 | --- | --- | --- |
 | Chromium embedded in the app (CEF 154, off-screen) | ✅ **COMPLETED** | Frames painted in GPUI; one window |
-| User input to the page (mouse, wheel, keyboard) | ✅ **COMPLETED** | Key events carry X11 keycodes (US layout) |
+| User input to the page (mouse, wheel, keyboard) | ✅ **COMPLETED** | XKB layout mapping and CEF IME input on Linux |
 | Toolbar: back, forward, reload, address bar | ✅ **COMPLETED** | |
 | Persistent profile (cookies, logins) | ✅ **COMPLETED** | `~/.local/share/agent-unibrow/browser` |
 | History, bookmarks, focus sites | ✅ **COMPLETED** | SQLite; agents can read history and focus |
@@ -25,9 +25,9 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial (started; what is le
 | Phase | Completed | Partial | Todo |
 | --- | --- | --- | --- |
 | 1. Foundation | ✅ all | | |
-| 2. Full interaction | 2.1, 2.2, 2.4, 2.5, 2.6 | 2.3 | 2.7 |
+| 2. Full interaction | 2.1, 2.2, 2.3, 2.4, 2.5, 2.6 | | 2.7 |
 | 3. Tabs, windows, navigation | ✅ all | | |
-| 4. Dialogs, permissions, files | 4.1, 4.2, 4.3, 4.4, 4.5 | 4.6 | |
+| 4. Dialogs, permissions, files | 4.1, 4.2, 4.3, 4.4, 4.5, 4.6 | | |
 | 5. Accounts and handoff | ✅ all | | |
 | 6. Safety and policy | ✅ all | | |
 | 7. Reliability | ✅ all | | |
@@ -139,11 +139,10 @@ The minimum for the agent to work in the browser at all.
   (CEF `DragHandler` plus `drag_target_*`).
 - Click-and-hold.
 
-### 2.3 Keyboard — ◐ partial
-- Shortcuts inside pages (Ctrl+C/V/X/Z/A, Tab navigation).
-- Non-US layouts: derive physical key codes from the active layout rather
-  than a US table.
-- Typing non-English text and emoji through IME (`ime_commit_text`).
+### 2.3 Keyboard — ✅ **COMPLETED** on Linux
+- Page shortcuts, tab traversal, selection and focus return passed on the desktop fixture.
+- GPUI layout names select XKB physical codes. Unknown layouts fall back to the US table.
+- Preedit and commits use Chromium IME APIs. See [keyboard checks](DESKTOP.md#keyboard-and-screen-reader-checks).
 
 ### 2.4 Clipboard — ✅ **COMPLETED** (`browser_clipboard` copy/paste/show on the agent's own clipboard; the system clipboard is never read; Ctrl+C/V/X via browser_press refused)
 - Copy from the page into the agent's context; paste content into fields.
@@ -232,8 +231,9 @@ The minimum for the agent to work in the browser at all.
 - Certificate errors shown to the user; the agent never clicks through.
 - HTTP basic auth prompts handed to the user.
 
-### 4.6 Print and PDF — ◐ partial (`browser_save_pdf`; system print dialog todo)
-- Save page as PDF (`print_to_pdf`); print through the system dialog.
+### 4.6 Print and PDF — ✅ **COMPLETED** on Linux
+- Keep `browser_save_pdf` for export. Ctrl+P and the page menu open a human-controlled GTK print dialog.
+- See [printing dependencies and checks](DESKTOP.md#printing-and-file-drop).
 
 ---
 

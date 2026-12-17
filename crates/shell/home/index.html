@@ -24,6 +24,23 @@
       <button type="submit">Search</button>
     </form>
 
+    <details id="welcome">
+      <summary>Get started <span>Try a local quote or connect an agent</span></summary>
+      <form id="quote">
+        <h2>Sample quote · no sign-in</h2>
+        <label>Jazz Bass nuts · $13.98 <input type="number" id="nuts" min="1" max="99" value="2" required></label>
+        <label>Bone saddles · $9.50 <input type="number" id="saddles" min="1" max="99" value="3" required></label>
+        <button type="submit" class="small">Save sample quote</button>
+        <output id="receipt" aria-live="polite">A local receipt goes to Recent chats. Nothing is ordered.</output>
+      </form>
+      <h2>Connect an agent</h2>
+      <p class="hint">Sign in through the listed app, then select it here. Installation alone does not confirm sign-in.</p>
+      <div id="connections"></div>
+      <details><summary>Optional services</summary>
+        <p>For Gmail and Calendar, follow the Google sign-in steps in the README. Experiment keeps these tools off. Jev learns focus sites and SubQ answers page questions. Supply JEV_API_KEY or SUBQ_API_KEY when you need them.</p>
+      </details>
+      <button type="button" id="later" class="small">Finish later</button>
+    </details>
     <section id="pins" hidden></section>
     <section id="recent" class="half" hidden></section>
     <section id="focus" class="half" hidden></section>

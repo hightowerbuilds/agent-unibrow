@@ -267,6 +267,7 @@ impl Shell {
     /// first message's turn is over.
     pub(crate) fn spawn_chat_test(&mut self, window: &Window, cx: &mut Context<Self>) {
         let Some(spec) = crate::test_hooks::var("UNIBROW_TEST_SHELL") else { return };
+        let desktop = spec.starts_with("desktop;");
         let handle = window.window_handle();
         let steps: Vec<String> = spec.split(';').map(|s| s.trim().to_string()).filter(|s| !s.is_empty()).collect();
         cx.spawn(async move |this, cx| {
@@ -274,7 +275,7 @@ impl Shell {
                 cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
                 // The first message is saved and its turn is over.
                 let ready = this.update(cx, |s, _| {
-                    !s.busy && s.items.iter().any(|i| i.kind == crate::ItemKind::User && i.db.is_some())
+                    desktop || !s.busy && s.items.iter().any(|i| i.kind == crate::ItemKind::User && i.db.is_some())
                 });
                 match ready {
                     Ok(true) => break,
@@ -283,6 +284,11 @@ impl Shell {
                 }
             }
             for step in steps {
+                if step == "quit" {
+                    let _ = this.update(cx, |s, cx| s.prepare_exit(cx));
+                    let _ = cx.update_window(handle, |_, window, _| window.remove_window());
+                    return;
+                }
                 if step == "idle" {
                     for _ in 0..120 {
                         if !this.update(cx, |s, _| s.busy).unwrap_or(false) {
@@ -329,6 +335,40 @@ impl Shell {
         let (name, arg) = step.split_once(':').unwrap_or((step, ""));
         let id = self.chat_id;
         let line = match name {
+            "recovery" => {
+                self.toggle_recovery(cx);
+                "Changed recovery setting".into()
+            }
+            "restore" => {
+                self.answer_recovery(true, cx);
+                "Answered restore prompt".into()
+            }
+            "desktop" => "Desktop test".into(),
+            "sample-approval" => {
+                let (respond, answer) = futures::channel::oneshot::channel();
+                let id = "desktop-test-only".to_string();
+                self.set_busy(true, "Waiting for approval", cx);
+                self.on_event(agent_core::AgentEvent::ApprovalNeeded {
+                    id: id.clone(), name: "browser_click".into(),
+                    reason: "Purchase: place sample order for $13.98".into(),
+                    description: "Test shop · Order UB-2041 · Total $13.98".into(),
+                    image: None, respond,
+                }, cx);
+                cx.spawn(async move |this,cx| {
+                    let approval = answer.await.unwrap_or(agent_core::Approval::Deny);
+                    let _ = this.update(cx, |s,cx| {
+                        s.on_event(agent_core::AgentEvent::ApprovalDecided {id, name:"browser_click".into(),approval},cx);
+                        s.set_busy(false,"",cx);
+                        cx.notify();
+                    });
+                }).detach();
+                "Synthetic test approval".into()
+            }
+            "check-draft" => format!("draft matches={} pending={}", self.input.read(cx).text() == arg, self.approvals.len()),
+            "draft" => {
+                self.input.update(cx, |i, cx| i.set_text(arg, cx));
+                "Draft entered".into()
+            }
             "rename" => {
                 // As the user would: open the box, type, press Enter.
                 self.chat_tools.renaming = Some(id);
