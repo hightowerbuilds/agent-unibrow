@@ -790,7 +790,11 @@ pub async fn watch_value(
     needle: Option<&str>,
 ) -> Result<String, String> {
     let page = BgPage::open_fresh(bridge, &http_url(url)?).await?;
-    let v = page.eval(json!({"mode": "watch", "kind": kind, "selector": selector, "needle": needle})).await?;
+    if url::Url::parse(&page.url().await?).ok().map(|u| u.origin()) != url::Url::parse(url).ok().map(|u| u.origin()) {
+        return Err("Watch redirected to a different origin. Check sign-in.".into());
+    }
+    let v =
+        page.eval(json!({"mode": "watch", "kind": kind, "selector": selector, "needle": needle, "url":url})).await?;
     let value = s(&v, "value").to_string();
     if value.is_empty() {
         return Err("nothing to read on the page".into());

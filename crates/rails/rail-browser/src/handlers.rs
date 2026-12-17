@@ -925,7 +925,14 @@ wrap_download_handler! {
             let Some(item) = download_item else { return };
             let text = |u: CefStringUserfree| CefString::from(&u).to_string();
             let path = text(item.full_path());
+            let mut s = self.handler.state.borrow_mut();
+            let source_page = s.downloads.iter().find(|d| d.id == item.id())
+                .map(|d| d.source_page.clone()).unwrap_or_else(|| s.url.clone());
+            let file_stamp = if item.is_complete() == 1 && path.to_ascii_lowercase().ends_with(".csv") {
+                crate::tools::file_stamp(std::path::Path::new(&path))
+            } else { None };
             let info = DownloadInfo {
+                source_page, file_stamp, observed: chrono::Utc::now(),
                 id: item.id(),
                 name: std::path::Path::new(&path)
                     .file_name()
@@ -939,7 +946,6 @@ wrap_download_handler! {
                 complete: item.is_complete() == 1,
                 canceled: item.is_canceled() == 1 || item.is_interrupted() == 1,
             };
-            let mut s = self.handler.state.borrow_mut();
             match s.downloads.iter_mut().find(|d| d.id == info.id) {
                 Some(d) => *d = info,
                 None => s.downloads.push(info),

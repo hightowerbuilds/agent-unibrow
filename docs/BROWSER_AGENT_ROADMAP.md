@@ -35,7 +35,7 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial (started; what is le
 | 9. Extracting | ✅ 9.1, 9.2, 9.3, 9.4 | | |
 | 10. Polish | zoom, reader, context menu, favicons, audio, video codecs, fullscreen, region shots, shortcuts | | spellcheck, PiP and DevTools blocked by CEF |
 | 11. Under the hood | throttling, crash recovery, memory caps, experiment profile | | GPU frame path |
-| 12. Jev sites | 12.1, 12.2, 12.3, 12.6 | | 12.4, 12.5 |
+| 12. Jev sites | 12.1, 12.2, 12.3, 12.5, 12.6 | 12.4 | |
 
 ## How the agent will see and drive pages
 
@@ -526,6 +526,9 @@ set path instead of starting from scratch each time.
   it: did it land where the recording did (or, for picked results, on the
   same kind of page)? Otherwise the replay stops, records why, and returns
   the page so the model carries on.
+- Focus → View → Repair step edits a fixed control name or expected destination,
+  saves a new version and preserves the original for restore. Fixed controls
+  require the recorded role, name and occurrence. A stopped action needs review.
 - Eval: `playbook-off-map` (the shop's search moves to a new page between
   runs; the replay stops at the right step and the agent finishes).
 
@@ -563,6 +566,8 @@ set path instead of starting from scratch each time.
   "reading N pages in the background".
 
 ### 9.4 Monitoring — ✅ **COMPLETED**
+- Home and Focus show freshness, last success and the next check. Pause,
+  Retry and Stop invalidate outstanding readings. See [watch recovery](REPEAT_WORKFLOWS.md).
 - `browser_watch` (add, list, remove, check): price watches (drops, rises,
   changes) and text watches (appears, disappears, or a selector's text
   changes), every 15 minutes to 7 days.
@@ -677,13 +682,17 @@ kinds, and each step of those is a closed question.
   a local decision server to replay a wrong routing vote, a dropped
   connection, an uncertain choice and an empty page.
 
-### 12.4 More request kinds — todo
-- Add to cart (with a confirmation card), reorder from order history,
-  track an order, a watch ("tell me when it drops") set up by Jev.
+### 12.4 More request kinds — ◐ partial
+- Focus order shortcuts read status, set an hourly watch or prepare a
+  variation-matched local reorder proposal with approval and a second
+  check. They work without Jev credentials. Strict reads allows status only.
+- Jev-driven cart changes and automatic ordering are outside these shortcuts.
 
-### 12.5 Savings shown — todo
-- Tokens and cost per request on each focus site, with Jev and without,
-  in Focus → View.
+### 12.5 Savings shown — ✅ **COMPLETED**
+- Focus → View shows recent agent, learned-site and local order requests,
+  with elapsed time, calls, failures, approvals and reported token and
+  cost figures. Unreported figures remain unavailable. See the
+  [matched trials and limitations](REPEAT_WORKFLOWS.md).
 
 ---
 

@@ -35,6 +35,9 @@ pub fn spawn(store: Arc<Browsing>, bridge: BrowserBridge) -> async_channel::Rece
                 loop {
                     let now = chrono::Local::now().timestamp() + if fast { 1_000_000_000 } else { 0 };
                     for w in store.due_watches(now) {
+                        if !store.due_watches(now).iter().any(|current| current.same_revision(&w)) {
+                            continue;
+                        }
                         let result = rail_browser::tools::watch_value(
                             &bridge,
                             &w.url,
@@ -43,7 +46,7 @@ pub fn spawn(store: Arc<Browsing>, bridge: BrowserBridge) -> async_channel::Rece
                             w.needle.as_deref(),
                         )
                         .await;
-                        let fired = store.record_watch_check(w.id, result);
+                        let fired = store.finish_watch(w, result);
                         if let Some(f) = &fired {
                             notify(f);
                         }
@@ -68,12 +71,14 @@ pub fn describe(f: &WatchFired) -> String {
         "disappears" => "no longer shows",
         _ => "changed",
     };
-    match f.watch.needle.as_deref() {
+    let summary = match f.watch.needle.as_deref() {
         Some(needle) if matches!(f.watch.when.as_str(), "appears" | "disappears") => {
             format!("{} {change} “{needle}”.", f.watch.label)
         }
         _ => format!("{} {change}: {} → {}", f.watch.label, f.old, f.new),
-    }
+    };
+    let at = f.watch.last_success.map(|t| t.format("%Y-%m-%d %H:%M %Z").to_string()).unwrap_or_default();
+    format!("{summary} · {at}")
 }
 
 /// A desktop notification (not from isolated test instances).

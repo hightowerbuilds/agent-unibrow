@@ -400,23 +400,74 @@
 
   // ------------------------------------------------------------ watches
   function watch() {
+    if (document.querySelector('input[type=password]') || /\/(?:login|signin|sign-in)(?:[/.]|$)/i.test(location.pathname) ||
+        /^(?:sign in|log in|session expired)\b/i.test(document.querySelector('h1')?.innerText.trim() || ''))
+      return {error: 'Sign in again, then retry this watch'};
+    if (args.kind === 'order') {
+      if (args.url && args.url !== location.href) return {error:'The order page changed. Open the original page again.'};
+      const rows = [...document.querySelectorAll('[data-order-id]')].filter(r => r.dataset.orderId === args.selector);
+      // Also accept simple visible order tables. Do not guess a column
+      // from its position, or join two rows that share an order number.
+      const matches = rows.map(row => key => {
+        const els = row.querySelectorAll('[data-' + key + ']');
+        if (visible(row) && els.length === 1 && els[0].closest('[data-order-id]') === row) return els[0];
+      });
+      for (const table of document.querySelectorAll('table')) {
+        if (!visible(table) || table.closest('[data-order-id]')) continue;
+        const [header, ...body] = table.rows;
+        if (!header) continue;
+        const labels = [...header.cells].map(c => visible(c) ? text(c).toLowerCase() : '');
+        const ids = labels.map((l,i) => /^(order|order #|order id|order number)$/.test(l) ? i : -1).filter(i => i >= 0);
+        if (ids.length !== 1) continue;
+        for (const row of body) {
+          if (row.hasAttribute('data-order-id') || !visible(row)) continue;
+          const cells = [...row.cells];
+          const id = cells[ids[0]];
+          if (!visible(id) || text(id).replace(/^#/, '') !== args.selector) continue;
+          matches.push(key => {
+            if (cells.length !== labels.length || [...header.cells, ...cells].some(c => c.colSpan !== 1 || c.rowSpan !== 1)) return;
+            const name = key.replaceAll('-', ' ');
+            const cols = labels.map((l,i) => l === name || (key === 'status' && l === 'order status') ? i : -1).filter(i => i >= 0);
+            if (cols.length === 1) return cells[cols[0]];
+          });
+        }
+      }
+      if (matches.length !== 1) return {error:'Cannot match one visible order. Check the order number and sign-in.'};
+      const field = key => {
+        const el = matches[0](key);
+        if (!visible(el) || el.isContentEditable || el.querySelector('input,textarea,select,[contenteditable]')) return '';
+        const value = text(el);
+        return value.length <= 100 && !/[\u202a-\u202e\u2066-\u2069]/.test(value) ? value : '';
+      };
+      const value = field('status');
+      if (!value) return {error:'Check the order status on the page. It is missing or ambiguous.'};
+      if (!args.terms) return {value};
+      return {value, document: String(performance.timeOrigin), item: field('item'), variant: field('variant'),
+        quantity: field('quantity'), price: field('price'), merchant: field('merchant'),
+        current_item:field('current-item'), current_variant:field('current-variant'),
+        current_price:field('current-price'), current_merchant:field('current-merchant')};
+    }
     const kind = args.kind || 'price';
     let el = null;
     if (args.selector) {
       try { el = document.querySelector(args.selector); } catch (e) { return { error: 'bad selector: ' + e.message }; }
-      if (!el) return { error: 'nothing on the page matches ' + args.selector };
+      if (!visible(el) || document.querySelectorAll(args.selector).length !== 1)
+        return {error:'Choose one visible match for ' + args.selector};
     }
     if (kind === 'price') {
       if (el) {
         const m = text(el).match(PRICE);
-        return m ? { value: clean(m[0]) } : { value: text(el).slice(0, 80) };
+        const raw = text(el).trim();
+        if ((raw.match(PRICE_G) || []).length > 1) return {error:'Several prices found. Choose a narrower selector.'};
+        if (m) return {value:clean(m[0])};
+        return /^\d+(?:[.,]\d{1,2})?$/.test(raw) ? {value:raw} : {error:'Missing price'};
       }
       const ld = jsonLd();
       const p = ld.find((o) => types(o).some((t) => /^(Product|ProductGroup|Offer)$/.test(t)));
       const prod = p ? productFrom(p) : microdataProduct();
       if (prod && prod.price) return { value: (prod.currency ? prod.currency + ' ' : '') + prod.price, availability: prod.availability };
       const v = visiblePrices();
-      return v.length ? { value: v[0] } : { error: 'no price found on the page' };
+      return v.length === 1 ? { value: v[0] } : { error: 'no price found on the page' };
     }
     if (args.needle) {
       const hay = (el ? el.innerText : document.body.innerText) || '';

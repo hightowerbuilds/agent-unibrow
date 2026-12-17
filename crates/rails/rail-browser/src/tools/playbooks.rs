@@ -237,6 +237,10 @@ async fn locate(
     decider: &dyn Decider,
     notes: &mut Vec<String>,
 ) -> Result<String, String> {
+    if !t.matches_params {
+        let exact: Vec<_> = elements(lines).into_iter().filter(|e|e.role==t.role && e.name==t.name).collect();
+        return exact.get(t.nth).map(|e|e.r.clone()).ok_or_else(||format!("{} changed or disappeared. Review the control in Focus → View → Repair step.", t.label()));
+    }
     match find(lines, t, from, values, decider).await {
         Some(f) => {
             match f.note {
@@ -509,6 +513,9 @@ impl Tool for PlaybookRun {
                     missing.iter().map(|s| s.as_str()).collect::<Vec<_>>().join(", ")
                 ));
             }
+            if values.keys().any(|k| !pb.params.contains(k)) {
+                return Err("Unexpected playbook parameter. Review the saved parameters in Focus.".into());
+            }
             if pb.steps.len() > MAX_STEPS {
                 return Err(format!("Playbook “{}” has more than {MAX_STEPS} steps; it won't be replayed.", pb.name));
             }
@@ -600,7 +607,9 @@ impl Tool for PlaybookRun {
                 // 8.5: did it land where the recording did?
                 let landed_url = b.state().await?.url;
                 let landed = url_pattern(&landed_url);
-                if !step.to.is_empty() && step.to != step.from && !lands_like(&step, &landed, &landed_url) {
+                if browsing::site_of(&landed_url).as_deref() != Some(&pb.site)
+                    || (!step.to.is_empty() && !lands_like(&step, &landed, &landed_url))
+                {
                     let why = format!(
                         "after step {n} ({}) the recording went to {} ({}), but this run is on {landed}",
                         step.describe(),
@@ -617,7 +626,7 @@ impl Tool for PlaybookRun {
                 log.push(line);
             }
 
-            store.record_playbook_run(pb.id, Ok(()));
+            store.record_playbook_run(&pb, Ok(()));
             let last = last.unwrap_or_default();
             Ok(ToolOutput {
                 content: format!(
@@ -660,15 +669,15 @@ impl PlaybookRun {
         log: &[String],
         why: String,
     ) -> ToolResult {
-        store.record_playbook_run(pb.id, Err(why.clone()));
+        store.record_playbook_run(pb, Err(why.clone()));
         let page = b.outline(0, 6000).await.unwrap_or_default();
         let st = b.state().await.unwrap_or_default();
         let done = if log.is_empty() { "No steps ran.".to_string() } else { format!("Steps done:\n{}", log.join("\n")) };
         Ok(ToolOutput::text(
             format!(
-                "Playbook “{}” (version {}) stopped: it fell off the map at {why}.\n{done}\n\nThe site may have changed. Carry on \
-                 from here yourself (the page is below). If it keeps happening, tell the user the playbook needs \
-                 to be recorded again{}.\n\n{page}",
+                "Playbook “{}” (version {}) stopped: it fell off the map at {why}.\n{done}\n\nThe site may have changed. Pause the route. Do not retry a stopped action. For read-only questions you may read \
+                 the current page below. Tell the user to open Focus → View → Repair step \
+                 to save a corrected version{}.\n\n{page}",
                 pb.name,
                 pb.version,
                 if pb.version > 1 { " (or that an earlier version can be restored from the site's view in Focus)" } else { "" }

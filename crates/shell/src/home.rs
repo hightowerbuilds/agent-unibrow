@@ -81,6 +81,7 @@ pub enum Cmd {
     LearnJev { site: String },
     ToggleJev { site: String },
     CheckWatch { id: i64 },
+    PauseWatch { id: i64 },
     RemoveWatch { id: i64 },
     RemoveBookmark { url: String },
     SaveLayout { layout: Layout },
@@ -147,6 +148,7 @@ pub fn parse_cmd(v: &Value) -> Result<Cmd, String> {
         }
         "learn_jev" => Cmd::LearnJev { site: site("site")? },
         "toggle_jev" => Cmd::ToggleJev { site: site("site")? },
+        "pause_watch" => Cmd::PauseWatch { id: id("id")? },
         "check_watch" => Cmd::CheckWatch { id: id("id")? },
         "remove_watch" => Cmd::RemoveWatch { id: id("id")? },
         "remove_bookmark" => Cmd::RemoveBookmark { url: url("url")? },
@@ -557,7 +559,7 @@ pub fn state(store: &Browsing, chats: Option<&chats::Chats>, status: &Status) ->
             json!({
                 "id": w.id, "label": w.label, "url": web_url(&w.url), "kind": w.kind, "when": w.when,
                 "value": w.last_value, "checked": w.last_checked.map(|t| t.timestamp()),
-                "error": w.last_error,
+                "error": w.last_error, "schedule":w.schedule(), "paused":w.paused,
             })
         })
         .collect();

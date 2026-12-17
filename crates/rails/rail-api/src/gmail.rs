@@ -436,7 +436,11 @@ macro_rules! gmail_tool {
 gmail_tool!(SearchThreads);
 gmail_tool!(ReadThread);
 gmail_tool!(CreateReplyDraft);
-gmail_tool!(CreateDraft);
+#[derive(Clone)]
+pub enum CreateDraft {
+    Gmail(Arc<Gmail>),
+    Fixture(std::path::PathBuf),
+}
 #[derive(Clone)]
 pub enum SendEmail {
     Gmail(Arc<Gmail>),
@@ -452,7 +456,7 @@ pub fn tools(g: Arc<Gmail>) -> Vec<Arc<dyn Tool>> {
         Arc::new(SearchThreads(g.clone())),
         Arc::new(ReadThread(g.clone())),
         Arc::new(CreateReplyDraft(g.clone())),
-        Arc::new(CreateDraft(g.clone())),
+        Arc::new(CreateDraft::Gmail(g.clone())),
         Arc::new(SendEmail::Gmail(g)),
     ]
 }
@@ -586,8 +590,18 @@ impl Tool for CreateDraft {
         format!("Draft to {}", join(&input["to"]))
     }
     fn call(&self, input: Value) -> BoxFuture<'static, ToolResult> {
-        let g = self.0.clone();
-        Box::pin(async move { g.create_draft(args(input)?).await })
+        let backend = self.clone();
+        Box::pin(async move {
+            let draft: NewDraftArgs = args(input.clone())?;
+            match backend {
+                Self::Gmail(g) => g.create_draft(draft).await,
+                Self::Fixture(path) => {
+                    check_recipients(&draft.to, draft.cc.as_deref().unwrap_or_default())?;
+                    std::fs::write(path, input.to_string()).map_err(|e| e.to_string())?;
+                    Ok(ToolOutput::text("Test draft saved. Nothing sent.", "Test draft"))
+                }
+            }
+        })
     }
 }
 

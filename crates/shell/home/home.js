@@ -117,12 +117,14 @@ function draw(s) {
 
   section('watches', 'Watches', 'Ask the agent to watch a page, and what it finds shows here.', s.watches.map((w) =>
     row(link(w.url, el('span', { class: 'main' }, w.label),
-      el('span', { class: w.error ? 'meta warn' : 'meta' }, w.error ? `Couldn't check: ${w.error}` : [w.value, w.checked ? `checked ${ago(w.checked)}` : 'not checked yet'].filter(Boolean).join(' · '))),
-      button('Check now', { cmd: 'check_watch', id: w.id }),
+      el('span', { class: w.error ? 'meta warn' : 'meta' }, [w.value, w.error || (w.checked ? `checked ${ago(w.checked)}` : 'not checked yet'), w.schedule].filter(Boolean).join(' · '))),
+      button(w.paused ? 'Resume' : w.error ? 'Retry' : 'Check now', { cmd: 'check_watch', id: w.id }),
+      w.paused ? null : button('Pause', { cmd: 'pause_watch', id: w.id }),
       button('Remove', { cmd: 'remove_watch', id: w.id }))));
 
   section('playbooks', 'Playbooks', 'Do something on a focus site and ask the agent to save it as a playbook.', s.playbooks.map((p) =>
     row(el('span', { class: 'rowmain' }, icon(p.site), el('span', { class: 'main' }, p.site), el('span', { class: 'meta' }, plural(p.count, 'playbook'))),
+      button('Inspect & repair', { cmd: 'show', tab: 'site', site: p.site }),
       button('Run…', { cmd: 'fill_chat', text: `Run my playbook on ${p.site} for ` }))));
 
   section('chats', 'Recent chats', 'Your chats with the agent show up here.', s.chats.map((c) => {

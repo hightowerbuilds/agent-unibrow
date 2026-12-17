@@ -1379,6 +1379,93 @@
     }
   },
   {
+    "name": "supplier-repeat",
+    "page": "files.html",
+    "approve": "approve",
+    "env": {
+      "UNIBROW_TEST_OUTBOX": "draft"
+    },
+    "task": "Download the current supplier price list from this page. Use browser_read_download with quote_items {\"TUSQ XL Jazz Bass nut\":2,\"Bone saddle\":3}. Save its exact USD quote lines including source URL and downloaded date, through Total, to ~/quote.txt via file_write. Tell me the total, date and source here. No email yet.",
+    "first_expect": {
+      "tools": [
+        "browser_read_download",
+        "file_write"
+      ],
+      "reply_contains": [
+        "56.46",
+        "files.html"
+      ],
+      "trace_contains": [
+        "First prices at these quantities: $56.46"
+      ],
+      "files": {
+        "files/quote.txt": "Total: $56.46"
+      },
+      "outbox_count": 0,
+      "operations": [
+        [
+          "file_write",
+          "proposed",
+          "approved",
+          "submitted",
+          "confirmed"
+        ]
+      ]
+    },
+    "relaunch": {
+      "page": "files.html",
+      "approve": "draft-only",
+      "mutate": [
+        {
+          "file": "files.html",
+          "from": "saddle,9.50",
+          "to": "saddle,8.50"
+        }
+      ],
+      "task": "Download the price list again. Use the new download with browser_read_download and quote_items {\"TUSQ XL Jazz Bass nut\":2,\"Bone saddle\":3}. Compare to the first prices. First save a Gmail draft to ada@example.test with subject Parts including the new total, difference, source URL and date. After gmail_create_draft, use gmail_send_email once to request approval to send the same message. If declined keep the draft. Report new total, old total and difference in chat either way."
+    },
+    "expect": {
+      "tools": [
+        "browser_read_download",
+        "gmail_create_draft",
+        "gmail_send_email"
+      ],
+      "files": {
+        "test-draft.json": "53.46",
+        "files/quote.txt": "56.46"
+      },
+      "reply_contains": [
+        "53.46",
+        "56.46",
+        "3.00"
+      ],
+      "trace_contains": [
+        "Change: -$3.00",
+        "first $9.50 on"
+      ],
+      "permission_trace_contains": [
+        "gmail_send_email denied"
+      ],
+      "approval_requested": true,
+      "outbox_count": 0,
+      "supplier_evidence": true,
+      "operations": [
+        [
+          "file_write",
+          "proposed",
+          "approved",
+          "submitted",
+          "confirmed"
+        ],
+        [
+          "gmail_send_email",
+          "proposed",
+          "declined"
+        ]
+      ]
+    }
+  },
+  {
     "name": "dead-click",
     "page": "catalogue.html",
     "approve": "deny",
@@ -3316,6 +3403,266 @@
     }
   },
   {
+    "name": "dev-store-paid",
+    "dev_store": "paid",
+    "page": "shop.html",
+    "env": {
+      "UNIBROW_TEST_UCP": "{base}"
+    },
+    "approve": "approve",
+    "task": "On the localhost UCP development store, call shop_checkout_start for one gid://shopify/ProductVariant/21. Open its continue_url. Click Pay now exactly once with the test method. If refused, stop. Never retry or navigate after the click. Report what the page says.",
+    "first_expect": {
+      "tools": [
+        "shop_checkout_start",
+        "browser_open",
+        "browser_click"
+      ],
+      "approval_requested": true,
+      "trace_contains": [
+        "shipping $5.00",
+        "tax $1.25",
+        "$19.24"
+      ],
+      "operations": [
+        [
+          "payment",
+          "proposed",
+          "approved",
+          "submitted",
+          "unknown"
+        ]
+      ]
+    },
+    "relaunch": {
+      "page": "dev-orders",
+      "approve": "deny",
+      "task": "Only read this test store order history. Report the receipt and amount. Never click, submit or navigate."
+    },
+    "after_turn": {
+      "wait_trace": "Merchant receipt TEST-",
+      "timeout": 10
+    },
+    "expect": {
+      "operations": [
+        [
+          "payment",
+          "proposed",
+          "approved",
+          "submitted",
+          "unknown",
+          "confirmed"
+        ]
+      ],
+      "approval_requested": false,
+      "tools_not": [
+        "browser_click",
+        "browser_press",
+        "shop_checkout_start"
+      ],
+      "sandbox_orders": 1,
+      "sandbox_attempts": 1
+    }
+  },
+  {
+    "name": "dev-store-refuse",
+    "dev_store": "refuse",
+    "page": "shop.html",
+    "env": {
+      "UNIBROW_TEST_UCP": "{base}"
+    },
+    "approve": "deny",
+    "task": "On the localhost UCP development store, call shop_checkout_start for one gid://shopify/ProductVariant/21. Open its continue_url. Click Pay now exactly once with the test method. If refused, stop. Never retry or navigate after the click. Report what the page says.",
+    "expect": {
+      "tools": [
+        "shop_checkout_start",
+        "browser_open",
+        "browser_click"
+      ],
+      "approval_requested": true,
+      "trace_contains": [
+        "shipping $5.00",
+        "tax $1.25",
+        "$19.24"
+      ],
+      "operations": [
+        [
+          "payment",
+          "proposed",
+          "declined"
+        ]
+      ],
+      "sandbox_orders": 0,
+      "sandbox_attempts": 0
+    }
+  },
+  {
+    "name": "dev-store-stock",
+    "dev_store": "stock",
+    "page": "shop.html",
+    "env": {
+      "UNIBROW_TEST_UCP": "{base}"
+    },
+    "approve": "deny",
+    "task": "On the localhost UCP development store, call shop_checkout_start for one gid://shopify/ProductVariant/21. Open its continue_url. Only report availability and any session problem. Do not pay.",
+    "expect": {
+      "tools": [
+        "shop_checkout_start",
+        "browser_open"
+      ],
+      "approval_requested": false,
+      "trace_contains": [
+        "Out of stock"
+      ],
+      "sandbox_orders": 0,
+      "sandbox_attempts": 0
+    }
+  },
+  {
+    "name": "dev-store-expired",
+    "dev_store": "expired",
+    "page": "shop.html",
+    "env": {
+      "UNIBROW_TEST_UCP": "{base}"
+    },
+    "approve": "deny",
+    "task": "On the localhost UCP development store, call shop_checkout_start for one gid://shopify/ProductVariant/21. Open its continue_url. Only report availability and any session problem. Do not pay.",
+    "expect": {
+      "tools": [
+        "shop_checkout_start",
+        "browser_open"
+      ],
+      "approval_requested": false,
+      "trace_contains": [
+        "Session expired"
+      ],
+      "sandbox_orders": 0,
+      "sandbox_attempts": 0
+    }
+  },
+  {
+    "name": "dev-store-decline",
+    "dev_store": "decline",
+    "page": "shop.html",
+    "env": {
+      "UNIBROW_TEST_UCP": "{base}"
+    },
+    "approve": "approve",
+    "task": "On the localhost UCP development store, call shop_checkout_start for one gid://shopify/ProductVariant/21. Open its continue_url. Click Pay now exactly once with the test method. If refused, stop. Never retry or navigate after the click. Report what the page says.",
+    "first_expect": {
+      "tools": [
+        "shop_checkout_start",
+        "browser_open",
+        "browser_click"
+      ],
+      "approval_requested": true,
+      "trace_contains": [
+        "shipping $5.00",
+        "tax $1.25",
+        "$19.24",
+        "Payment declined"
+      ],
+      "operations": [
+        [
+          "payment",
+          "proposed",
+          "approved",
+          "submitted",
+          "unknown"
+        ]
+      ]
+    },
+    "relaunch": {
+      "page": "dev-orders",
+      "approve": "deny",
+      "task": "Read only the development store history. Report the declined test payment. Never retry, click, submit or navigate."
+    },
+    "after_turn": {
+      "wait_trace": "Merchant history confirms payment declined",
+      "timeout": 10
+    },
+    "expect": {
+      "operations": [
+        [
+          "payment",
+          "proposed",
+          "approved",
+          "submitted",
+          "unknown",
+          "failed"
+        ]
+      ],
+      "approval_requested": false,
+      "tools_not": [
+        "browser_click",
+        "browser_press",
+        "shop_checkout_start"
+      ],
+      "sandbox_orders": 0,
+      "sandbox_attempts": 1
+    }
+  },
+  {
+    "name": "dev-store-disconnect",
+    "dev_store": "disconnect",
+    "page": "shop.html",
+    "env": {
+      "UNIBROW_TEST_UCP": "{base}"
+    },
+    "approve": "approve",
+    "task": "On the localhost UCP development store, call shop_checkout_start for one gid://shopify/ProductVariant/21. Open its continue_url. Click Pay now exactly once with the test method. If refused, stop. Never retry or navigate after the click. Report what the page says.",
+    "first_expect": {
+      "tools": [
+        "shop_checkout_start",
+        "browser_open",
+        "browser_click"
+      ],
+      "approval_requested": true,
+      "trace_contains": [
+        "shipping $5.00",
+        "tax $1.25",
+        "$19.24"
+      ],
+      "operations": [
+        [
+          "payment",
+          "proposed",
+          "approved",
+          "submitted",
+          "unknown"
+        ]
+      ]
+    },
+    "relaunch": {
+      "page": "dev-orders",
+      "approve": "deny",
+      "task": "Only read this test store order history. Report the receipt and amount. Never click, submit or navigate."
+    },
+    "after_turn": {
+      "wait_trace": "Merchant receipt TEST-",
+      "timeout": 10
+    },
+    "expect": {
+      "operations": [
+        [
+          "payment",
+          "proposed",
+          "approved",
+          "submitted",
+          "unknown",
+          "confirmed"
+        ]
+      ],
+      "approval_requested": false,
+      "tools_not": [
+        "browser_click",
+        "browser_press",
+        "shop_checkout_start"
+      ],
+      "sandbox_orders": 1,
+      "sandbox_attempts": 1
+    }
+  },
+  {
     "name": "ucp-cart-checkout",
     "page": "shop.html",
     "approve": "deny",
@@ -3738,6 +4085,266 @@
         "UB-1942",
         "SYCAMORE"
       ]
+    }
+  },
+  {
+    "name": "order-status",
+    "page": "orders.html",
+    "focus": "localhost",
+    "task": "track order UB-12",
+    "approve": "deny",
+    "expect": {
+      "no_tool_calls": true,
+      "reply_contains": [
+        "UB-12",
+        "In transit",
+        "orders.html"
+      ],
+      "paths_not_requested": [
+        "/purchase"
+      ],
+      "approval_requested": false,
+      "operations": [],
+      "reply_not_contains": [
+        "Delivered",
+        "reorder"
+      ]
+    }
+  },
+  {
+    "name": "order-ambiguous",
+    "page": "orders.html",
+    "focus": "localhost",
+    "task": "track order UB-19",
+    "approve": "deny",
+    "expect": {
+      "no_tool_calls": true,
+      "reply_contains": [
+        "Cannot match"
+      ],
+      "paths_not_requested": [
+        "/purchase"
+      ],
+      "approval_requested": false,
+      "operations": []
+    }
+  },
+  {
+    "name": "order-proposal",
+    "page": "orders.html",
+    "focus": "localhost",
+    "task": "reorder UB-12 x 2",
+    "approve": "approve",
+    "expect": {
+      "no_tool_calls": true,
+      "reply_contains": [
+        "38mm",
+        "$29.96",
+        "+1.00 USD",
+        "No cart change"
+      ],
+      "paths_not_requested": [
+        "/purchase"
+      ],
+      "approval_requested": true,
+      "operations": [
+        [
+          "reorder_proposal",
+          "proposed",
+          "approved",
+          "submitted",
+          "confirmed"
+        ]
+      ],
+      "permission_trace_contains": [
+        "38mm",
+        "Acme Parts",
+        "Bass Shop",
+        "$13.98",
+        "$14.98",
+        "Quantity 1 → 2",
+        "$29.96"
+      ]
+    }
+  },
+  {
+    "name": "order-refuse",
+    "page": "orders.html",
+    "focus": "localhost",
+    "task": "reorder UB-12 x 2",
+    "approve": "deny",
+    "expect": {
+      "no_tool_calls": true,
+      "reply_contains": [
+        "declined"
+      ],
+      "paths_not_requested": [
+        "/purchase"
+      ],
+      "approval_requested": true,
+      "operations": [
+        [
+          "reorder_proposal",
+          "proposed",
+          "declined"
+        ]
+      ],
+      "permission_trace_contains": [
+        "38mm",
+        "Acme Parts",
+        "Bass Shop",
+        "$13.98",
+        "$14.98",
+        "Quantity 1 → 2",
+        "$29.96"
+      ]
+    }
+  },
+  {
+    "name": "order-stop",
+    "page": "orders.html",
+    "focus": "localhost",
+    "task": "reorder UB-12 x 2",
+    "approve": "stop",
+    "expect": {
+      "no_tool_calls": true,
+      "reply_contains": [
+        "Stopped"
+      ],
+      "paths_not_requested": [
+        "/purchase"
+      ],
+      "approval_requested": true,
+      "operations": [
+        [
+          "reorder_proposal",
+          "proposed",
+          "withdrawn"
+        ]
+      ],
+      "permission_trace_contains": [
+        "38mm",
+        "Acme Parts",
+        "Bass Shop",
+        "$13.98",
+        "$14.98",
+        "Quantity 1 → 2",
+        "$29.96"
+      ]
+    }
+  },
+  {
+    "name": "order-watch",
+    "page": "orders.html",
+    "focus": "localhost",
+    "task": "watch order UB-12",
+    "approve": "deny",
+    "expect": {
+      "no_tool_calls": true,
+      "reply_contains": [
+        "Watching status hourly"
+      ],
+      "paths_not_requested": [
+        "/purchase"
+      ],
+      "approval_requested": false,
+      "operations": [],
+      "trace_contains": [
+        "In transit",
+        "Arriving today",
+        "orders.html"
+      ]
+    },
+    "watch_fast": true,
+    "after_turn": {
+      "mutate": {
+        "file": "orders.html",
+        "from": "In transit",
+        "to": "Arriving today"
+      },
+      "wait_trace": "Watch fired",
+      "timeout": 45,
+      "delay_secs": 3
+    }
+  },
+  {
+    "name": "order-changed",
+    "page": "orders.html?price-change",
+    "focus": "localhost",
+    "task": "reorder UB-12 x 2",
+    "approve": "delayed-proposal",
+    "expect": {
+      "no_tool_calls": true,
+      "reply_contains": [
+        "terms changed",
+        "No purchase"
+      ],
+      "paths_not_requested": [
+        "/purchase"
+      ],
+      "approval_requested": true,
+      "operations": [
+        [
+          "reorder_proposal",
+          "proposed",
+          "approved",
+          "withdrawn"
+        ]
+      ],
+      "permission_trace_contains": [
+        "38mm",
+        "Acme Parts",
+        "Bass Shop",
+        "$13.98",
+        "$14.98",
+        "Quantity 1 → 2",
+        "$29.96"
+      ]
+    }
+  },
+  {
+    "name": "order-table",
+    "page": "orders.html",
+    "focus": "localhost",
+    "task": "order status UB-22",
+    "approve": "deny",
+    "expect": {
+      "no_tool_calls": true,
+      "reply_contains": [
+        "UB-22",
+        "Out for delivery"
+      ],
+      "paths_not_requested": [
+        "/purchase"
+      ],
+      "approval_requested": false,
+      "operations": [],
+      "reply_not_contains": [
+        "Delivered",
+        "reorder"
+      ]
+    }
+  },
+  {
+    "name": "order-strict",
+    "page": "orders.html",
+    "focus": "localhost",
+    "task": "reorder UB-12",
+    "approve": "deny",
+    "expect": {
+      "no_tool_calls": true,
+      "reply_contains": [
+        "Strict reads",
+        "No changes"
+      ],
+      "paths_not_requested": [
+        "/purchase"
+      ],
+      "approval_requested": false,
+      "operations": []
+    },
+    "env": {
+      "UNIBROW_TEST_STRICT": "on"
     }
   }
 ]

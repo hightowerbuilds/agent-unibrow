@@ -211,13 +211,29 @@ impl Client {
     }
 
     pub fn for_tests(base: String) -> Self {
-        let profile = std::env::var("UNIBROW_UCP_PROFILE").ok().unwrap_or_else(|| format!("{}/.well-known/ucp", base.trim_end_matches('/')));
+        let profile = format!("{}/.well-known/ucp", base.trim_end_matches('/'));
         Self::with_profile(profile, Some(base))
     }
 
     fn with_profile(profile: String, test_base: Option<String>) -> Self {
-        let http = reqwest::Client::builder().timeout(TIMEOUT).user_agent("agent-unibrow (UCP platform)").build().expect("http client");
+        let mut builder = reqwest::Client::builder().timeout(TIMEOUT).user_agent("agent-unibrow (UCP platform)");
+        if test_base.is_some() {
+            builder = builder.no_proxy().redirect(reqwest::redirect::Policy::none());
+        }
+        let http = builder.build().expect("http client");
         Self { http, profile, test_base, manifests: Mutex::new(HashMap::new()) }
+    }
+
+    fn check_fixture_url(&self, url: &str) -> Result<(), String> {
+        let Some(base) = &self.test_base else { return Ok(()) };
+        let valid = url::Url::parse(url).ok().zip(url::Url::parse(base).ok()).is_some_and(|(u, base)| {
+            u.scheme() == "http"
+                && matches!(u.host_str(), Some("localhost" | "127.0.0.1" | "[::1]"))
+                && u.origin() == base.origin()
+                && u.username().is_empty()
+                && u.password().is_none()
+        });
+        if valid { Ok(()) } else { Err("Test commerce requires the same loopback origin.".into()) }
     }
 
     pub fn profile(&self) -> &str {
@@ -252,6 +268,7 @@ impl Client {
             }
         }
         let url = self.manifest_url(site);
+        self.check_fixture_url(&url)?;
         let resp = self.http.get(&url).header("Accept", "application/json").send().await.map_err(|e| format!("Couldn't reach {site}: {e}"))?;
         if resp.status().as_u16() == 404 {
             return Err(format!("{site} doesn't publish a UCP manifest (no /.well-known/ucp), so it can't be shopped through the protocol. Use the browser tools on its site instead."));
@@ -292,6 +309,7 @@ impl Client {
     /// the whole structured content is returned when it isn't there.
     pub async fn call(&self, site: &str, tool: &str, args: Value, idempotency: Option<&str>) -> Result<Reply, String> {
         let (_, endpoint) = self.endpoint(site).await?;
+        self.check_fixture_url(&endpoint)?;
         let body = json!({
             "jsonrpc": "2.0",
             "id": 1,
@@ -316,7 +334,13 @@ impl Client {
             ));
         }
         let v: Value = serde_json::from_str(&text).map_err(|_| format!("{site} answered HTTP {status} with something that isn't JSON-RPC."))?;
-        parse_reply(site, &v, self.profile())
+        let reply=parse_reply(site, &v, self.profile())?;
+        for key in ["checkout","cart"] {
+            if let Some(url)=reply.result.get(key).unwrap_or(&reply.result)["continue_url"].as_str(){
+                self.check_fixture_url(url)?;
+            }
+        }
+        Ok(reply)
     }
 }
 
@@ -495,4 +519,14 @@ mod tests {
         assert_eq!(k.as_bytes()[14], b'4');
         assert_ne!(k, idempotency_key());
     }
+}
+
+#[test]
+fn sandbox_handoffs_stay_local() {
+    let c = Client::for_tests("http://localhost:8080".into());
+    assert!(c.check_fixture_url("http://localhost:8080/pay").is_ok());
+    for url in ["https://example.test", "http://localhost:8000/pay", "http://localhost.example.test:8080"] {
+        assert!(c.check_fixture_url(url).is_err());
+    }
+    assert!(Client::for_tests("http://shop.test".into()).check_fixture_url("http://shop.test/api").is_err());
 }

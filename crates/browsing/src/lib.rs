@@ -19,6 +19,9 @@ pub mod jev_sites;
 pub mod playbook_versions;
 pub mod sitemap;
 mod tools;
+mod watches;
+mod repair;
+mod quote;
 
 pub use favicons::Favicon;
 pub use tools::tools;
@@ -77,6 +80,9 @@ pub struct Watch {
     pub every_min: i64,
     pub last_value: Option<String>,
     pub last_checked: Option<DateTime<Local>>,
+    pub last_success: Option<DateTime<Local>>,
+    pub paused: bool,
+    revision: i64,
     pub last_changed: Option<DateTime<Local>>,
     pub last_error: Option<String>,
     pub created: DateTime<Local>,
@@ -224,6 +230,10 @@ impl Browsing {
                  label TEXT NOT NULL DEFAULT '',
                  added INTEGER NOT NULL
              );
+             CREATE TABLE IF NOT EXISTS quote_prices (
+                 source TEXT NOT NULL, item TEXT NOT NULL, cents INTEGER NOT NULL, observed TEXT NOT NULL,
+                 PRIMARY KEY(source,item)
+             );
              CREATE TABLE IF NOT EXISTS watches (
                  id INTEGER PRIMARY KEY,
                  url TEXT NOT NULL,
@@ -241,6 +251,7 @@ impl Browsing {
              );",
         )
         .map_err(|e| format!("can't set up the history database: {e}"))?;
+        watches::migrate(&conn).map_err(|e| format!("Cannot migrate watches: {e}"))?;
         sitemap::init(&conn).map_err(|e| format!("can't set up site maps: {e}"))?;
         playbook_versions::init(&conn).map_err(|e| format!("can't set up playbook versions: {e}"))?;
         jev_sites::init(&conn).map_err(|e| format!("can't set up Jev sites: {e}"))?;
@@ -371,7 +382,7 @@ impl Browsing {
     }
 
     pub fn clear_history(&self) {
-        let _ = self.conn().execute("DELETE FROM visits", []);
+        let _ = self.conn().execute_batch("DELETE FROM visits; DELETE FROM quote_prices;");
         self.prune_favicons();
     }
 
@@ -477,8 +488,8 @@ impl Browsing {
         }
         let c = self.conn();
         c.execute(
-            "INSERT INTO watches (url, label, kind, selector, needle, notify_when, every_min, created)
-             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8)",
+            "INSERT INTO watches (url, label, kind, selector, needle, notify_when, every_min, created, revision)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, random())",
             params![w.url, w.label, w.kind, w.selector, w.needle, w.when, w.every_min, Local::now().timestamp()],
         )
         .map_err(|e| format!("couldn't save the watch: {e}"))?;
@@ -491,15 +502,15 @@ impl Browsing {
 
     pub fn watches(&self) -> Vec<Watch> {
         self.query_watches("SELECT id, url, label, kind, selector, needle, notify_when, every_min, last_value,
-                                   last_checked, last_changed, last_error, created FROM watches ORDER BY id", [])
+                                   last_checked, last_changed, last_error, created, last_success, paused, revision FROM watches ORDER BY id", [])
     }
 
     /// Watches whose next check is due at `now` (Unix seconds).
     pub fn due_watches(&self, now: i64) -> Vec<Watch> {
         self.query_watches(
             "SELECT id, url, label, kind, selector, needle, notify_when, every_min, last_value,
-                    last_checked, last_changed, last_error, created FROM watches
-             WHERE last_checked IS NULL OR last_checked + every_min * 60 <= ?1 ORDER BY id",
+                    last_checked, last_changed, last_error, created, last_success, paused, revision FROM watches
+             WHERE paused=0 AND (last_checked IS NULL OR last_checked + every_min * 60 <= ?1) ORDER BY id",
             [now],
         )
     }
@@ -522,42 +533,20 @@ impl Browsing {
                 last_changed: r.get::<_, Option<i64>>(10)?.map(when),
                 last_error: r.get(11)?,
                 created: when(r.get(12)?),
+                last_success: r.get::<_, Option<i64>>(13)?.map(when),
+                paused: r.get(14)?,
+                revision: r.get(15)?,
             })
         })
         .map(|rows| rows.filter_map(Result::ok).collect())
         .unwrap_or_default()
     }
 
-    /// Records a check. Returns the change when it's one the watch waits
-    /// for. The first value seen is the baseline and never fires.
-    pub fn record_watch_check(&self, id: i64, result: Result<String, String>) -> Option<WatchFired> {
-        let now = Local::now().timestamp();
-        let watch = self.watches().into_iter().find(|w| w.id == id)?;
-        let c = self.conn();
-        match result {
-            Ok(value) => {
-                let changed = watch.last_value.as_deref().is_some_and(|old| old != value);
-                let _ = c.execute(
-                    "UPDATE watches SET last_value = ?2, last_checked = ?3, last_error = NULL,
-                         last_changed = CASE WHEN ?4 THEN ?3 ELSE last_changed END WHERE id = ?1",
-                    params![id, value, now, changed],
-                );
-                let old = watch.last_value.clone()?;
-                watch_fires(&watch.when, &old, &value).then(|| WatchFired { watch, old, new: value })
-            }
-            Err(e) => {
-                let _ = c.execute(
-                    "UPDATE watches SET last_checked = ?2, last_error = ?3 WHERE id = ?1",
-                    params![id, now, e],
-                );
-                None
-            }
-        }
-    }
-
     /// Makes a watch due now (the agent asked for a fresh check).
     pub fn check_watch_soon(&self, id: i64) {
-        let _ = self.conn().execute("UPDATE watches SET last_checked = NULL WHERE id = ?1", params![id]);
+        let _ = self
+            .conn()
+            .execute("UPDATE watches SET last_checked = NULL, revision=random(), paused=0 WHERE id = ?1", params![id]);
     }
 
     /// One line naming the focus sites, for the context sent with each message.

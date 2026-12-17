@@ -105,6 +105,7 @@ pub struct Watches(Arc<Browsing>);
 
 fn watch_line(w: &Watch) -> String {
     let what = match (w.kind.as_str(), &w.selector, &w.needle) {
+        ("order", Some(id), _) => format!("status of order {id}"),
         ("price", Some(sel), _) => format!("price at `{sel}`"),
         ("price", None, _) => "the price".to_string(),
         (_, _, Some(n)) => format!("whether “{n}” is on the page"),
@@ -115,10 +116,11 @@ fn watch_line(w: &Watch) -> String {
         "- #{} {} — {what}, tells the user when it {}; checked every {} min\n  {}",
         w.id, w.label, w.when, w.every_min, w.url
     );
-    match (&w.last_value, &w.last_checked) {
+    match (&w.last_value, &w.last_success) {
         (Some(v), Some(at)) => line.push_str(&format!("\n  Last seen: {v} ({})", at.format("%b %-d %-I:%M %p"))),
         _ => line.push_str("\n  Not checked yet."),
     }
+    line.push_str(&format!("\n  {}", w.schedule()));
     if let Some(e) = &w.last_error {
         line.push_str(&format!("\n  Last check failed: {e}"));
     }
@@ -136,13 +138,13 @@ impl Tool for Watches {
          running. action=add needs url, label and kind: kind=price reads the page's price (or the price inside \
          `selector`); kind=text tracks whether `text` is on the page (when=appears or disappears), or the text \
          inside `selector` (when=changes). action=list shows watches with their last value; action=remove \
-         takes id; action=check makes a watch re-check now."
+         takes id. Use pause or resume with id. Check retries immediately and resumes a paused watch."
     }
     fn input_schema(&self) -> Value {
         json!({
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["add", "list", "remove", "check"]},
+                "action": {"type": "string", "enum": ["add", "list", "remove", "check", "pause", "resume"]},
                 "url": {"type": "string"},
                 "label": {"type": "string", "description": "A short name the user will recognize, e.g. \"TUSQ nut on Sweetwater\"."},
                 "kind": {"type": "string", "enum": ["price", "text"]},
@@ -163,7 +165,8 @@ impl Tool for Watches {
         match input["action"].as_str().unwrap_or("") {
             "add" => format!("Watch {}", input["label"].as_str().or(input["url"].as_str()).unwrap_or("a page")),
             "remove" => format!("Remove watch #{}", input["id"]),
-            "check" => format!("Re-check watch #{}", input["id"]),
+            "pause" => format!("Pause watch #{}", input["id"]),
+            "resume" | "check" => format!("Re-check watch #{}", input["id"]),
             _ => "List watches".into(),
         }
     }
@@ -193,7 +196,14 @@ impl Tool for Watches {
                         Err(format!("There's no watch #{id}."))
                     }
                 }
-                "check" => {
+                "pause" => {
+                    let id = input["id"].as_i64().ok_or("Invalid watch ID")?;
+                    if !store.pause_watch(id, true) {
+                        return Err("No such watch".into());
+                    }
+                    Ok(ToolOutput::text(format!("Paused watch #{id}."), "Watch paused"))
+                }
+                "resume" | "check" => {
                     let id = input["id"].as_i64().ok_or("Invalid input: `id` is required")?;
                     if !store.watches().iter().any(|w| w.id == id) {
                         return Err(format!("There's no watch #{id}."));

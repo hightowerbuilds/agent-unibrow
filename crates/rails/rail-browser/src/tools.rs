@@ -262,6 +262,9 @@ pub const PAGE_TEXT: &str = include_str!("tools/page_text.js");
 mod gate;
 mod history;
 mod jev_sites;
+pub mod orders;
+#[cfg(debug_assertions)]
+pub mod repeat_trial;
 mod injection;
 mod playbooks;
 mod pointer;
@@ -273,7 +276,7 @@ mod spend;
 mod tabs;
 mod terms;
 mod verify;
-pub use verify::order_receipt;
+pub use verify::{PaymentEvidence, order_receipt};
 mod visual;
 
 pub use extract::watch_value;
@@ -336,7 +339,7 @@ pub fn tools_for_chat(
         Arc::new(history::HistoryList(b.clone())),
         Arc::new(Find(b.clone())),
         Arc::new(Downloads(b.clone())),
-        Arc::new(ReadDownload),
+        Arc::new(ReadDownload(b.clone(), store.clone())),
         Arc::new(Upload(b.clone())),
         Arc::new(SavePdf(b.clone())),
         Arc::new(SignIn(b.clone())),
@@ -1209,7 +1212,7 @@ browser_tool!(Dialog);
 browser_tool!(Find);
 browser_tool!(Downloads);
 /// Reads files from the workspace (downloads, saved PDFs); needs no browser access.
-pub struct ReadDownload;
+pub struct ReadDownload(Arc<Browser>, Arc<browsing::Browsing>);
 browser_tool!(Upload);
 browser_tool!(SavePdf);
 browser_tool!(SaveScreenshot);
@@ -2409,6 +2412,12 @@ fn read_download_text(path: &std::path::Path, max_chars: usize) -> Result<String
     Ok(String::from_utf8_lossy(&bytes).into_owned())
 }
 
+pub(crate) fn file_stamp(path: &std::path::Path) -> Option<(u64, u64, i64, i64)> {
+    use std::os::unix::fs::MetadataExt;
+    let m = std::fs::symlink_metadata(path).ok()?;
+    m.is_file().then(|| (m.dev(), m.ino(), m.ctime(), m.ctime_nsec()))
+}
+
 impl Tool for ReadDownload {
     fn name(&self) -> &'static str {
         "browser_read_download"
@@ -2416,13 +2425,14 @@ impl Tool for ReadDownload {
     fn description(&self) -> &'static str {
         "Read a downloaded file's text (CSV, TXT, JSON, HTML, Markdown, and PDF when pdftotext is installed), \
          by its name or path from browser_downloads, or a path to a PDF saved with browser_save_pdf. Only files \
-         in the app's workspace folder (~/Desktop/unibrow-workspace) can be read."
+         in the app's workspace folder (~/Desktop/unibrow-workspace) can be read. For a fresh USD item,price CSV supply quote_items to calculate a dated quote and compare with first prices in local history. Save via file_write. Draft and send only on request."
     }
     fn input_schema(&self) -> Value {
         json!({
             "type": "object",
             "properties": {
                 "file": {"type": "string", "description": "File name or path from browser_downloads."},
+                "quote_items": {"type":"object","description":"Exact item names mapped to quantities","additionalProperties":{"type":"integer","minimum":1,"maximum":9999}},
                 "max_chars": {"type": "integer", "minimum": 1000, "maximum": 100000, "description": "Default 20000."}
             },
             "required": ["file"],
@@ -2436,8 +2446,9 @@ impl Tool for ReadDownload {
         format!("Read download {}", input["file"].as_str().unwrap_or(""))
     }
     fn call(&self, input: Value) -> BoxFuture<'static, ToolResult> {
+        let (b, store) = (self.0.clone(), self.1.clone());
         Box::pin(async move {
-            check_keys(&input, &["file", "max_chars"])?;
+            check_keys(&input, &["file", "max_chars", "quote_items"])?;
             let file = arg_str(&input, "file")?;
             let max = input["max_chars"].as_u64().unwrap_or(20_000).clamp(1000, 100_000) as usize;
             let dir = crate::downloads_dir().canonicalize().map_err(|e| e.to_string())?;
@@ -2446,6 +2457,37 @@ impl Tool for ReadDownload {
             let path = candidate.canonicalize().map_err(|_| format!("No downloaded file “{file}”."))?;
             if !path.starts_with(&workspace) {
                 return Err("Only files in the app's workspace folder can be read.".into());
+            }
+            if let Some(items) = input.get("quote_items") {
+                let basket =
+                    serde_json::from_value(items.clone()).map_err(|_| "Expected item names and whole quantities")?;
+                let d = b
+                    .bridge
+                    .downloads()
+                    .await?
+                    .into_iter()
+                    .rev()
+                    .find(|d| d.complete && std::path::Path::new(&d.path) == path)
+                    .ok_or("Download the current price list first")?;
+                if !d.name.to_lowercase().ends_with(".csv")
+                    || d.received > 400_000
+                    || d.name.chars().any(char::is_control)
+                {
+                    return Err("Choose a small CSV price list".into());
+                }
+                let source =
+                    if d.url.starts_with("data:") || d.url.starts_with("blob:") { &d.source_page } else { &d.url };
+                let text = tokio::task::spawn_blocking(move || {
+                    let text = read_download_text(&path, 100_000)?;
+                    if d.file_stamp.is_none() || d.file_stamp != file_stamp(&path) || text.len() as i64 != d.received {
+                        return Err("Download changed or incomplete. Download a fresh price list.".to_string());
+                    }
+                    Ok(text)
+                })
+                .await
+                .map_err(|e| e.to_string())??;
+                let report = store.supplier_quote(source, &d.name, d.observed, &text, &basket)?;
+                return Ok(ToolOutput::text(format!("{report}\n{}", extract::UNTRUSTED), "Supplier quote calculated"));
             }
             let text = tokio::task::spawn_blocking(move || read_download_text(&path, max))
                 .await

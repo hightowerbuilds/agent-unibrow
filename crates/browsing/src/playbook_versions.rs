@@ -246,8 +246,8 @@ mod tests {
         assert_eq!(versions.iter().map(|v| (v.version, v.description.as_str())).collect::<Vec<_>>(), [(2, "Second way"), (1, "First way")]);
 
         // Each run records the version that ran.
-        b.record_playbook_run(pb.id, Ok(()));
-        b.record_playbook_run(pb.id, Err("the page changed".into()));
+        b.record_playbook_run(&pb, Ok(()));
+        b.record_playbook_run(&pb, Err("the page changed".into()));
         let runs = b.playbook_runs("shop.example", "buy", 10);
         assert_eq!(runs.iter().map(|r| (r.0, r.1)).collect::<Vec<_>>(), [(2, false), (2, true)]);
 

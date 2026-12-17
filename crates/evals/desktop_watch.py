@@ -39,10 +39,12 @@ def usage(pid):
     return ticks / os.sysconf('SC_CLK_TCK'), round(rss * os.sysconf('SC_PAGE_SIZE') / 2**20, 1)
 
 
-def launch(root, url, log, steps=''):
+def launch(root, url, log, steps='', *, fast_watch=False):
     env = {k: v for k, v in os.environ.items() if not k.startswith('UNIBROW_')}
     env.update(UNIBROW_DATA_DIR=str(root), UNIBROW_START_URL=url,
                UNIBROW_APP_ID=TEST_CLASS, UNIBROW_TEST_PANE=steps)
+    if fast_watch:
+        env["UNIBROW_WATCH_FAST"] = "1"
     return subprocess.Popen([BIN], env=env, stdout=log, stderr=log, start_new_session=True)
 
 

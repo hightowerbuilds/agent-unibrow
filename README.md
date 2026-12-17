@@ -39,6 +39,9 @@ The full list of browser-agent capabilities, phased, is in
 
 ## Using it
 
+See [Repeat visits](docs/REPEAT_WORKFLOWS.md) for dated supplier quotes, playbook repair,
+watch recovery, order shortcuts and the measured cost of each route.
+
 The sidebar's **Explained** tab (Alt+5) is the in-app guide: what the agent can do, how
 to ask well, approvals and Stop, what it won't do, and shortcuts. Its example requests
 drop straight into the chat box.

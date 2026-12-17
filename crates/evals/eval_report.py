@@ -87,7 +87,7 @@ def execution(case, trace):
         elif kind == "assistant" and summary.startswith("Turn finished"):
             # The reply itself can contain text resembling a model label.
             model = detail.rpartition("\n\nmodel: ")[2].partition("\n")[0].strip()
-            if summary == "Turn finished (share cancelled)":
+            if summary in ("Turn finished (share cancelled)", "Turn finished (local order)"):
                 routes.append({"backend":"none","model":"none","agent_involved":False})
             elif summary.startswith("Turn finished (jev"):
                 for name in model.split("+"):

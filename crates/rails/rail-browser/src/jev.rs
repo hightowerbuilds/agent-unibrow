@@ -150,6 +150,19 @@ pub struct Usage {
     pub calls: AtomicU64,
     pub subq_calls: AtomicU64,
     pub input_tokens: AtomicU64,
+    attempts: AtomicU64,
+    reported_input: AtomicU64,
+    reported_output: AtomicU64,
+    output: AtomicU64,
+}
+
+#[derive(Default)]
+pub struct Counts {
+    pub attempts: u64,
+    pub failed: u64,
+    pub input: Option<u64>,
+    pub output: Option<u64>,
+
 }
 
 impl Jev {
@@ -199,6 +212,17 @@ impl Jev {
     /// Decisions that went to SubQ.
     pub fn subq_calls(&self) -> u64 {
         self.usage.subq_calls.load(Ordering::Relaxed)
+    }
+
+    pub fn counts(&self) -> Counts {
+        let u = &self.usage;
+        let attempts = u.attempts.load(Ordering::Relaxed);
+        Counts {
+            attempts,
+            failed: attempts.saturating_sub(self.calls()),
+            input: (attempts == u.reported_input.load(Ordering::Relaxed)).then(|| self.input_tokens()),
+            output: (attempts == u.reported_output.load(Ordering::Relaxed)).then(|| u.output.load(Ordering::Relaxed)),
+        }
     }
 
     pub fn input_tokens(&self) -> u64 {
@@ -254,6 +278,7 @@ impl Jev {
         let mut tries = 0;
         loop {
             tries += 1;
+            self.usage.attempts.fetch_add(1, Ordering::Relaxed);
             let resp = self
                 .http
                 .post(endpoint.as_deref().unwrap_or(model.endpoint()))
@@ -278,7 +303,14 @@ impl Jev {
             if model == Model::SubQ {
                 self.usage.subq_calls.fetch_add(1, Ordering::Relaxed);
             }
-            self.usage.input_tokens.fetch_add(v["usage"]["input_tokens"].as_u64().unwrap_or(0), Ordering::Relaxed);
+            if let Some(n) = v["usage"]["input_tokens"].as_u64() {
+                self.usage.input_tokens.fetch_add(n, Ordering::Relaxed);
+                self.usage.reported_input.fetch_add(1, Ordering::Relaxed);
+            }
+            if let Some(n) = v["usage"]["output_tokens"].as_u64() {
+                self.usage.output.fetch_add(n, Ordering::Relaxed);
+                self.usage.reported_output.fetch_add(1, Ordering::Relaxed);
+            }
             return Ok(v["answers"].clone());
         }
     }

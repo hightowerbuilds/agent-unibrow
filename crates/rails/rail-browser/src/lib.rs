@@ -112,6 +112,9 @@ pub struct DialogInfo {
 /// A download, as reported by Chromium.
 #[derive(Clone, Debug, PartialEq)]
 pub struct DownloadInfo {
+    pub source_page: String,
+    pub(crate) file_stamp: Option<(u64, u64, i64, i64)>,
+    pub observed: chrono::DateTime<chrono::Utc>,
     pub id: u32,
     pub name: String,
     pub path: String,

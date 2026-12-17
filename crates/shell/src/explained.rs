@@ -157,6 +157,10 @@ const FOCUS: &[Section] = &[
             "◎ Focus in the toolbar marks a site as one you care about. The agent sees your focus sites with every \
              message and prefers them.",
             "The Focus tab lists them, along with Safety settings, saved logins and watches.",
+            "Focus → View lists recent request times, calls, approvals and reported token costs. Missing figures are marked unavailable.",
+            "On order history, try track order UB-12 or watch order UB-12 with your order number. The watch checks hourly.",
+            "To review the current price, enter reorder UB-12 x 2. Approval saves a proposal in chat. You handle the purchase.",
+            "If the page needs sign-in or the price disappears, a watch keeps the last good value and marks it stale. Sign in and choose Retry.",
         ])],
     },
     Section {
@@ -184,8 +188,9 @@ const FOCUS: &[Section] = &[
             "After it does something you'll want again (\"find a part\", \"reorder my strings\"), ask it to save that \
              as a playbook. Words that change, like what you searched for, become blanks it fills in next time.",
             "Next time it replays the playbook step by step, checking each page. If the site has changed or something \
-             unexpected appears, it stops and works it out itself. Purchases still ask you first.",
+             unexpected appears, it stops. Purchases still ask you first.",
             "Focus → View shows one site's playbooks, pages, the agent's recent actions there, and your history.",
+            "Choose Repair step to correct a control name or destination. Save a new version, then request a replay.",
             "Saving a playbook again under the same name keeps the old one as an earlier version, and a removed \
              playbook is kept too. In the site's view, Versions lists them; Restore puts one back.",
         ])],

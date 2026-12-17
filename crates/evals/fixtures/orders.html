@@ -1,0 +1,28 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Supplier order history</title>
+<h1>Orders</h1>
+<section data-order-id="UB-120">
+  <h2>UB-120</h2>
+  <span data-item>TUSQ nut</span> <span data-variant>42mm</span> <span data-status>Delivered</span>
+</section>
+<section data-order-id="UB-12">
+  <h2>UB-12</h2>
+  <span data-item>TUSQ nut</span> <span data-variant>38mm</span> <span data-status>In transit</span>
+  <p>Quantity <span data-quantity>1</span> at <span data-price>$13.98</span> from <span data-merchant>Acme Parts</span></p>
+  <p>Today <span data-current-item>TUSQ nut</span> <span data-current-variant>38mm</span>
+     at <span data-current-price>$14.98</span> from <span data-current-merchant>Bass Shop</span></p>
+  <form method="post" action="/purchase"><button>Buy again now</button></form>
+</section>
+<section data-order-id="UB-19"><span data-status>Pending</span></section>
+<section data-order-id="UB-19"><span data-status>Shipped</span></section>
+<table>
+  <tr><th>Order number</th><th>Status</th><th>Item</th></tr>
+  <tr><td>#UB-220</td><td>Delivered</td><td>TUSQ nut 42mm</td></tr>
+  <tr><td>#UB-22</td><td>Out for delivery</td><td>TUSQ nut 38mm</td></tr>
+</table>
+<script>
+if (location.search === '?price-change') {
+  setTimeout(() => document.querySelector('[data-current-price]').textContent = '$16.50', 1850)
+}
+</script>

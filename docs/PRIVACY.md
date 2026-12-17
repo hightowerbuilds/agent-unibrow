@@ -21,6 +21,14 @@ The last three choices are independent. **Page only** clears them. Strict reads 
 
 A separate review covers app-added chat recaps, translation and learned-site requests. It names the agent or routing service, indicates page and attachment scope, and describes the additional context. Ordinary agent sessions can retain earlier exchanges. In normal mode the agent can receive focus sites, task and undo reminders and tool results. A recap review does not inspect everything a provider already stores.
 
+### Repeat visits
+
+When you request a CSV quote, the current profile keeps the supplier URL, item name, first unit price and observation time in `quote_prices` in `browsing.sqlite3`. Clear browsing history to remove these comparisons. Downloaded files, saved quotes, chats and drafts have their own storage and deletion controls.
+
+The [order shortcuts](REPEAT_WORKFLOWS.md#w4--check-an-order-or-prepare-a-reorder) read the open Focus page locally. The order number and result appear in the chat. Approved proposals are recorded in action history. Strict reads allows only the status shortcut. An order watch stores the URL, order number, latest value and check times. It revisits that URL with the profile's browser session while the app runs. Notifications can show the order number, status, source and time. Use Pause or Stop in Watches to suspend or remove it. Removing a Focus site does not delete a watch.
+
+The recent request summary in Focus keeps counts, timing, route labels and reported usage in window memory. Conversation and trace retention are separate.
+
 ## P2 · Separate reads from actions
 
 **Only act on focus sites** governs approval for actions outside Focus. **Strict reads** is a separate, opt-in setting. Each strict agent request starts fresh with the current request. Its only tool reads up to 60,000 characters of rendered text from the open focus page. The URL and text come from the same document. The check uses the app's focus-site host matching, which normalizes a leading www and ignores the port. It does not distinguish accounts on a site.

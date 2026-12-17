@@ -24,6 +24,9 @@ mod test_hooks;
 mod text_input;
 mod theme;
 mod watcher;
+mod repair;
+mod routes;
+mod orders;
 
 use agent_core::{AgentEvent, AgentHandle, Approval, BackendKind, Settings};
 use gpui::{
@@ -241,6 +244,10 @@ struct Shell {
     subq_task: Option<Task<()>>,
     /// The playbook (id) whose versions are listed in the site view.
     playbook_versions_open: Option<i64>,
+    repair: Option<repair::Repair>,
+    routes: routes::Routes,
+    order_task: Option<Task<()>>,
+    order_operation: Option<String>,
     /// A chat whose Delete was clicked once and awaits the confirm click.
     confirm_delete: Option<chats::ChatId>,
     /// Rename, search and export (chat_tools.rs).
@@ -417,6 +424,10 @@ impl Shell {
             subq_task: None,
             confirm_delete: None,
             playbook_versions_open: None,
+            repair: None,
+            routes: Default::default(),
+            order_task: None,
+            order_operation: None,
             chat_tools,
             change_log: change_log::ChangeLog::new(cx),
             files_cfg: Arc::new(rail_files::paths::Config::from_env(
@@ -474,6 +485,10 @@ impl Shell {
         shell._subscriptions.extend(workspace_subs);
         shell.begin_recovery(window, cx);
         shell.spawn_chat_test(window, cx);
+        #[cfg(debug_assertions)]
+        if let Some(port) = test_hooks::var("UNIBROW_TEST_REPEAT").and_then(|p| p.parse().ok()) {
+            rail_browser::tools::repeat_trial::spawn(shell.bridge.clone(), port);
+        }
         if let Some(p) = shell.trace.path().cloned() {
             shell.trace.push(Kind::Info, "Trace file opened", Some(p.display().to_string()));
         }
@@ -752,7 +767,7 @@ impl Shell {
                 self.trace.push(Kind::Info, line.clone(), None);
                 self.notice(line);
             }
-            Event::Answer { id, text, calls, subq_calls, secs } => {
+            Event::Answer { id, text, calls, subq_calls, secs, counts } => {
                 use rail_browser::jev::Model;
                 let Some((_, asked, site)) = self.jev_pending.take_if(|p| p.0 == id) else { return };
                 self.push(ItemKind::Assistant, text.clone());
@@ -763,6 +778,7 @@ impl Shell {
                         ("Jev and SubQ", format!("{j} Jev + {s} SubQ decisions"), format!("{}+{}", Model::Jev.id(), Model::SubQ.id()))
                     }
                 };
+                self.routes.learned(by, counts);
                 self.push(ItemKind::Note, format!("Answered by {by} on {site} · {decisions} · {secs:.1} s · no Claude tokens"));
                 self.trace.push(
                     Kind::Assistant,
@@ -773,12 +789,13 @@ impl Shell {
                 self.set_busy(false, "", cx);
                 self.scroll_to_bottom();
             }
-            Event::Page { id, answer, secs } => {
+            Event::Page { id, answer, secs, counts } => {
                 use rail_browser::tools::{PageAnswer, PageStatus};
                 let Some((_, asked, site)) = self.jev_pending.take_if(|p| p.0 == id) else { return };
                 let PageAnswer { text, status, provider, mut detail } = answer;
                 let service = provider.map(|p| p.name()).unwrap_or("No provider");
                 let outcome = status.label();
+                self.routes.learned(outcome, counts);
                 detail["provider"] = serde_json::json!(provider.map(|p| p.name()));
                 detail["status"] = serde_json::json!(outcome);
                 let reference = detail["passage"].as_u64().map(|n| format!(" · passage {n}")).unwrap_or_default();
@@ -796,8 +813,9 @@ impl Shell {
                 self.set_busy(false, "", cx);
                 self.scroll_to_bottom();
             }
-            Event::Fallback { id, reason } => {
+            Event::Fallback { id, reason, counts } => {
                 let Some((_, asked, _)) = self.jev_pending.take_if(|p| p.0 == id) else { return };
+                self.routes.learned("fallback to agent", counts);
                 self.set_busy(false, "", cx);
                 self.push(ItemKind::Note, format!("Jev: {reason}. Passing this to Claude."));
                 self.trace.push(Kind::Info, format!("Jev passed to Claude: {reason}"), None);
@@ -851,6 +869,11 @@ impl Shell {
                 codes = Some(Arc::new(rail_api::codes::FileCodes(path.into())));
             }
             if let Some(mode) = test_hooks::var("UNIBROW_TEST_OUTBOX") {
+                if mode == "draft" {
+                    registry.add_tool(Arc::new(rail_api::gmail::CreateDraft::Fixture(
+                        chats::Chats::default_path().with_file_name("test-draft.json"),
+                    )));
+                }
                 registry.add_tool(Arc::new(rail_api::gmail::SendEmail::Fixture {
                     outbox: chats::Chats::default_path().with_file_name("test-outbox"),
                     lose_reply: mode == "disconnect",
@@ -1003,6 +1026,7 @@ impl Shell {
             cx.notify();
             return;
         }
+        if self.order_shortcut(&text, cx) { return; }
         let translation = text.trim().strip_prefix("/translate")
             .filter(|s| s.is_empty() || s.starts_with(char::is_whitespace)).map(str::trim);
         let translation_request = if let Some(language) = translation {
@@ -1108,6 +1132,7 @@ impl Shell {
             let id = self.jev_next_id;
             self.jev_next_id += 1;
             self.trace.push(Kind::Info, format!("Jev handling a request on {}", site.site), None);
+            self.routes.start(site.site.clone(), "Learned site");
             self.jev_pending = Some((id, text.clone(), site.site.clone()));
             let _ = self.jev_jobs.try_send(jev_worker::Job::Handle { id, site, text, page: page.unwrap_or_default() });
             self.set_busy(true, "Jev is on it…", cx);
@@ -1130,6 +1155,7 @@ impl Shell {
                 if agent.send_reviewed(router::privacy::redact(&text), self.reviewed.clone()) {
                     let label = if self.reviewed.read_exception { "One task with normal reads" } else { "Strict focus reads" };
                     self.trace.push(Kind::Info,"Agent turn submitted", Some(serde_json::json!({"backend":self.settings.backend.label(),"model":self.settings.model(self.settings.backend),"scope":label}).to_string()));
+                    self.start_metrics("Agent", cx);
                     self.set_busy(true, label, cx);
                 }
             }
@@ -1175,6 +1201,7 @@ impl Shell {
                 let detail = serde_json::json!({"backend": kind.label(), "model": self.settings.model(kind)});
                 self.trace.push(Kind::Info, "Agent turn submitted", Some(detail.to_string()));
             }
+            self.start_metrics("Agent", cx);
             self.set_busy(true, "Thinking…", cx);
         } else {
             self.push(ItemKind::Error, "The agent stopped. Restart the app.".into());
@@ -1504,6 +1531,10 @@ impl Shell {
                 }
             }
             Cmd::LearnJev { site } => Err(format!("{site} isn't a focus site")),
+            Cmd::PauseWatch { id } => {
+                self.store.pause_watch(id, true);
+                Ok(format!("paused watch #{id}"))
+            }
             Cmd::CheckWatch { id } => {
                 self.store.check_watch_soon(id);
                 Ok(format!("check_watch #{id}"))
@@ -1573,8 +1604,13 @@ impl Shell {
             self.finish_subq(Err("SubQ stopped.".into()), cx);
             return;
         }
+        if self.order_task.is_some() {
+            self.end_order("Stopped. No purchase.".into(), cx);
+            return;
+        }
         // Jev's request: its answer is dropped when it arrives.
         if self.jev_pending.take().is_some() {
+            self.routes.finish("stopped", &serde_json::Value::Null);
             self.push(ItemKind::System, "Stopped.".into());
             self.trace.push(Kind::Info, "Stopped Jev's request".to_string(), None);
             self.set_busy(false, "", cx);
@@ -1618,6 +1654,9 @@ impl Shell {
                     // A follow-up turn carrying steering.
                     self.set_busy(true, "Thinking…", cx);
                 }
+                if !self.routes.active() {
+                    self.start_metrics("Agent", cx);
+                }
                 self.status = "Thinking…".into();
             }
             AgentEvent::TextDelta(t) => self.stream_agent_text(&t),
@@ -1651,11 +1690,15 @@ impl Shell {
             }
             AgentEvent::ToolCall { name, input, .. } => {
                 self.end_stream();
+                self.routes.tool(&name);
                 self.status = format!("Running {name}").into();
                 let pretty = serde_json::to_string_pretty(&input).unwrap_or_default();
                 self.trace.push(Kind::ToolCall, format!("{name} {}", compact(&input)), Some(pretty));
             }
             AgentEvent::ToolResult { id, name, ok, summary, content, evidence, changes } => {
+                if !ok {
+                    self.routes.failed();
+                }
                 self.log_changes(&id, &changes);
                 if name == "task_progress" {
                     self.task_plan = self.chats.plan(self.chat_id);
@@ -1663,12 +1706,16 @@ impl Shell {
                 let kind = if ok { Kind::ToolResult } else { Kind::Error };
                 let images = evidence.iter().filter_map(rail_browser::tools::decode_image).collect();
                 self.trace.push_with_images(kind, format!("{name}: {summary}"), Some(content), images);
+                if !self.routes.active() {
+                    self.start_metrics("Agent", cx);
+                }
                 self.status = "Thinking…".into();
             }
             AgentEvent::ApprovalNeeded { id, name, description, reason, image, respond } => {
                 if self.stopping || respond.is_canceled() {
                     return;
                 }
+                self.routes.approval();
                 let account = if name.starts_with("file_") {
                     " · Local files"
                 } else if name.starts_with("gmail_") || name.starts_with("calendar_") {
@@ -1688,6 +1735,24 @@ impl Shell {
                 match auto.as_deref() {
                     // Test hook: answer approval cards automatically.
                     Some("stop") => self.stop_agent("Stopped.", cx),
+                    Some("delayed-proposal") if name == "reorder_proposal" => {
+                        cx.spawn(async move |_, cx| {
+                            cx.background_executor().timer(std::time::Duration::from_secs(3)).await;
+                            let _ = respond.send(Approval::Approve);
+                        })
+                        .detach();
+                    }
+                    Some("draft-only") => {
+                        let decision = if name == "gmail_create_draft"
+                            && test_hooks::var("UNIBROW_TEST_OUTBOX").as_deref() == Some("draft")
+                            && std::env::var("UNIBROW_ALLOW_GMAIL").as_deref() != Ok("1")
+                        {
+                            Approval::Approve
+                        } else {
+                            Approval::Deny
+                        };
+                        let _ = respond.send(decision);
+                    }
                     Some("approve") => {
                         let _ = respond.send(Approval::Approve);
                     }
@@ -1712,12 +1777,8 @@ impl Shell {
             AgentEvent::Done { stop_reason, model, usage } => {
                 self.end_stream();
                 self.approvals.clear();
-                let tokens = format!(
-                    "in {} · out {} · cache read {}",
-                    usage["input_tokens"].as_u64().unwrap_or(0),
-                    usage["output_tokens"].as_u64().unwrap_or(0),
-                    usage["cache_read_input_tokens"].as_u64().unwrap_or(0)
-                );
+                self.routes.finish(&stop_reason, &usage);
+                let tokens = routes::usage_line(&usage);
                 // The reply text since the last user message, for the record.
                 let reply: Vec<&str> = self
                     .items
@@ -1758,12 +1819,13 @@ impl Shell {
                 // Otherwise the agent sends the queued messages as its next
                 // turn and stays busy.
             }
-            AgentEvent::Error(e) if self.subq_task.is_some() => {
+            AgentEvent::Error(e) if self.subq_task.is_some() || self.order_task.is_some() => {
                 // The selected backend may still be starting up while SubQ answers.
                 self.trace.push(Kind::Error, first_line(&e), Some(e.clone()));
                 self.notice(format!("{}: {e}", self.settings.backend.label()));
             }
             AgentEvent::Error(e) => {
+                self.routes.finish("error", &serde_json::Value::Null);
                 let e = router::privacy::redact(&e);
                 self.end_stream();
                 self.push(ItemKind::Error, e.clone());
@@ -1977,6 +2039,10 @@ impl Shell {
             .child(
                 Self::small_button(SharedString::from(format!("playbook-restore-{site}-{name}-{version}")), "Restore", false).on_click(
                     cx.listener(move |this, _, _, cx| {
+                        if this.busy {
+                            this.notice("Wait for the current request to finish.".into());
+                            return;
+                        }
                         let line = match this.store.restore_playbook(&site, &name, version) {
                             Ok(pb) => format!("Restored playbook “{}” on {site} from v{version} (now v{})", pb.name, pb.version),
                             Err(e) => format!("Couldn't restore “{name}”: {e}"),
@@ -2620,6 +2686,13 @@ impl Shell {
                     )))
                     .child(div().flex_1().text_sm().text_color(rgb(theme::FG)).child(map.site.clone())),
             );
+        if self.routes.lines(site).next().is_some() {
+            col = col
+                .child(heading("RECENT REQUESTS · THIS WINDOW"))
+                .children(self.routes.lines(site).map(|line| muted(line.into())));
+        }
+        col = col.child(heading("ORDERS")).child(muted("On order history, enter track order ID, watch order ID or reorder ID x 2 in chat. Reorders create a local proposal only.".into()));
+
 
         col = col.child(heading("JEV"));
         let key = site.trim_start_matches("www.").to_ascii_lowercase();
@@ -2699,7 +2772,7 @@ impl Shell {
             };
             let record = if p.runs == 0 { "never run".to_string() } else { format!("ran {}×, {} finished", p.runs, p.successes) };
             let params = if p.params.is_empty() { String::new() } else { format!(" · needs {}", p.params.join(", ")) };
-            let steps: Vec<String> = p.steps.iter().enumerate().map(|(i, s)| format!("{}. {}", i + 1, s.describe())).collect();
+            let steps: Vec<_> = (0..p.steps.len()).map(|i| self.route_step(p, i, cx).into_any_element()).collect();
             col = col.child(
                 div()
                     .flex()
@@ -2727,6 +2800,10 @@ impl Shell {
                             })
                             .child(Self::small_button(SharedString::from(format!("playbook-remove-{id}")), "Remove", false).on_click(
                                 cx.listener(move |this, _, _, cx| {
+                                    if this.busy {
+                                        this.notice("Wait for the current request to finish.".into());
+                                        return;
+                                    }
                                     this.store.remove_playbook(id);
                                     this.trace.push(Kind::Info, format!("Removed playbook #{id}"), None);
                                     cx.notify();
@@ -2737,7 +2814,7 @@ impl Shell {
                     .children(p.last_error.clone().map(|e| {
                         div().text_xs().text_color(rgb(theme::WARN)).child(format!("Last run stopped: {e}"))
                     }))
-                    .children(steps.into_iter().map(|t| div().text_xs().text_color(rgb(theme::FG)).child(t)))
+                    .children(steps)
                     .children(versions),
             );
         }
@@ -2932,7 +3009,7 @@ impl Shell {
             .children(watches.into_iter().map(|w| {
                 let id = w.id;
                 let url = w.url.clone();
-                let mut status = match (&w.last_value, &w.last_checked) {
+                let mut status = match (&w.last_value, &w.last_success) {
                     (Some(v), Some(at)) => format!("{v} · checked {}", at.format("%b %-d %-I:%M %p")),
                     _ => "not checked yet".to_string(),
                 };
@@ -2961,9 +3038,14 @@ impl Shell {
                                 rgb(theme::ERROR)
                             } else {
                                 rgb(theme::MUTED)
-                            }).child(status)),
+                            }).child(status))
+                            .child(div().text_xs().text_color(rgb(theme::MUTED)).child(w.schedule())),
                     )
-                    .child(Self::small_button(SharedString::from(format!("watch-remove-{id}")), "Remove", false).on_click(
+                    .when(!w.paused, |d|d.child(Self::small_button(format!("watch-pause-{id}").into(),"Pause",false)
+                        .on_click(cx.listener(move |s,_,_,cx| {s.store.pause_watch(id,true); s.publish_home(cx); cx.notify();}))))
+                    .child(Self::small_button(format!("watch-retry-{id}").into(),if w.paused {"Resume"} else {"Retry"},false)
+                        .on_click(cx.listener(move |s,_,_,cx| {s.store.check_watch_soon(id); s.publish_home(cx); cx.notify();})))
+                    .child(Self::small_button(SharedString::from(format!("watch-remove-{id}")), "Stop", false).on_click(
                         cx.listener(move |this, _, _, cx| {
                             this.store.remove_watch(id);
                             this.trace.push(Kind::Info, format!("Removed watch #{id}"), None);
@@ -3561,6 +3643,7 @@ impl Shell {
                         !a.reason.starts_with("Purchase:")
                             && !a.reason.contains("unresolved")
                             && !a.reason.starts_with("Beyond the reviewed")
+                            && a.name != "reorder_proposal"
                             && !a.name.starts_with("file_"),
                         |d| {
                             d.child(

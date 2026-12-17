@@ -8,7 +8,7 @@
 use browsing::Browsing;
 use browsing::jev_sites::{JevSite, JevSkills};
 use rail_browser::BrowserBridge;
-use rail_browser::jev::Jev;
+use rail_browser::jev::{Counts, Jev};
 use rail_browser::tools::{Handled, jev_handle, jev_learn};
 use std::sync::Arc;
 use std::time::Instant;
@@ -39,14 +39,20 @@ pub enum Event {
         calls: u64,
         subq_calls: u64,
         secs: f32,
+        counts: Counts,
     },
     Page {
         id: u64,
         answer: rail_browser::tools::PageAnswer,
         secs: f32,
+        counts: Counts,
     },
     /// A request Jev couldn't handle; it goes to Claude.
-    Fallback { id: u64, reason: String },
+    Fallback {
+        id: u64,
+        reason: String,
+        counts: Counts,
+    },
 }
 
 const NO_KEY: &str = "No Jev or SubQ key saved. Save one with: secret-tool store --label=\"agent-unibrow Jev key\" \
@@ -75,20 +81,25 @@ pub fn spawn(store: Arc<Browsing>, bridge: BrowserBridge) -> (async_channel::Sen
                                 let started = Instant::now();
                                 let client = crate::test_hooks::decision_port().map(Jev::local_fixture).or_else(Jev::from_saved_key);
                                 let ev = match client {
-                                    None => Event::Fallback { id, reason: "no Jev or SubQ key is saved".into() },
+                                    None => Event::Fallback {
+                                        id,
+                                        counts: Counts::default(),
+                                        reason: "no Jev or SubQ key is saved".into(),
+                                    },
                                     Some(jev) => match jev_handle(&bridge, &jev, &site, &text, &page).await {
                                         Ok(Handled::Answer { text }) => {
                                             Event::Answer {
                                                 id,
                                                 text,
                                                 calls: jev.calls(),
+                                                counts: jev.counts(),
                                                 subq_calls: jev.subq_calls(),
                                                 secs: started.elapsed().as_secs_f32(),
                                             }
                                         }
-                                        Ok(Handled::Page(answer)) => Event::Page { id, answer, secs: started.elapsed().as_secs_f32() },
-                                        Ok(Handled::NotForJev(reason)) => Event::Fallback { id, reason },
-                                        Err(e) => Event::Fallback { id, reason: format!("Jev ran into a problem ({e})") },
+                                        Ok(Handled::Page(answer)) => Event::Page { id, answer, counts: jev.counts(), secs: started.elapsed().as_secs_f32() },
+                                        Ok(Handled::NotForJev(reason)) => Event::Fallback { id, counts: jev.counts(), reason },
+                                        Err(e) => Event::Fallback { id, counts: jev.counts(), reason: format!("Jev ran into a problem ({e})") },
                                     },
                                 };
                                 let _ = tx.send(ev).await;

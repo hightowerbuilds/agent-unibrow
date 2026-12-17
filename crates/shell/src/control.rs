@@ -358,9 +358,13 @@ impl Shell {
                     return;
                 }
                 if let Some(proof) = receipt {
-                    if s.chats.advance(&op.id, "confirmed", &proof).is_ok() {
-                        s.trace
-                            .push(Kind::Info, format!("Operation {} confirmed", op.id), Some(proof));
+                    use rail_browser::tools::PaymentEvidence;
+                    let (stage, evidence) = match proof {
+                        PaymentEvidence::Paid(text) => ("confirmed", text),
+                        PaymentEvidence::Declined(text) => ("failed", text),
+                    };
+                    if s.chats.advance(&op.id, stage, &evidence).is_ok() {
+                        s.trace.push(Kind::Info, format!("Operation {} {stage}", op.id), Some(evidence));
                         s.receipts = s.chats.operations(chat).unwrap_or_default();
                     }
                 } else {

@@ -32,7 +32,7 @@ Claude Code, Anthropic API, Codex and OpenCode feed the same text and note handl
 
 Reopening the chat schedules a read of the visible page. The check does not navigate, replay a click or submit an order. The **Order history** link is available when the checkout supplied a same-origin link. After opening it, use **Check the open page for a receipt**.
 
-Automatic matching requires a checkout identifier in the original URL, the exact checkout or linked history URL, and one visible paid receipt with matching checkout and order identifiers. The current matcher understands the structured `data-checkout`, `data-order-id` and `data-payment-state` fields. A different merchant format, an absent receipt or contradictory text leaves the operation unresolved. A retry needs a separate decision. The app cannot establish exactly-once delivery on an arbitrary merchant server.
+Automatic matching requires a checkout identifier in the original URL, the exact checkout or linked history URL, and one visible paid receipt with matching checkout and order identifiers. The current matcher understands the structured `data-checkout`, `data-order-id` and `data-payment-state` fields. A single explicit decline on the linked merchant history, with a matching checkout, a declined state, no order ID and matching visible text, resolves the operation as failed. A different merchant format, an absent receipt or contradictory text leaves the operation unresolved. A retry needs a separate decision. The app cannot establish exactly-once delivery on an arbitrary merchant server.
 
 ## Exit test
 

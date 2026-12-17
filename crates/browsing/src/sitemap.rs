@@ -729,18 +729,19 @@ impl Browsing {
 
     /// Records how a replay went: `Ok(())`, or where it fell off the map,
     /// with the version that ran.
-    pub fn record_playbook_run(&self, id: i64, result: Result<(), String>) {
+    pub fn record_playbook_run(&self, pb: &Playbook, result: Result<(), String>) {
         let ok = result.is_ok();
         let c = self.conn();
         let at = Local::now().timestamp();
         let _ = c.execute(
             "INSERT INTO playbook_runs (site, name, version, ok, error, at)
-             SELECT site, name, version, ?2, ?3, ?4 FROM playbooks WHERE id = ?1",
-            params![id, ok as i64, result.as_ref().err(), at],
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![pb.site, pb.name, pb.version, ok as i64, result.as_ref().err(), at],
         );
         let _ = c.execute(
-            "UPDATE playbooks SET runs = runs + 1, successes = successes + ?2, last_run = ?3, last_error = ?4 WHERE id = ?1",
-            params![id, ok as i64, at, result.err()],
+            "UPDATE playbooks SET runs = runs + 1, successes = successes + ?2, last_run = ?3, last_error = ?4
+             WHERE id = ?1 AND version = ?5 AND site = ?6 AND name = ?7",
+            params![pb.id, ok as i64, at, result.err(), pb.version, pb.site, pb.name],
         );
     }
 
@@ -918,7 +919,7 @@ mod tests {
         assert!(map.pages.iter().any(|p| p.pattern == "/search?q" && p.kind == "search"));
         assert_eq!(b.playbook_counts().get("shop.example"), Some(&1));
 
-        b.record_playbook_run(pb.id, Err("step 2: page didn't match".into()));
+        b.record_playbook_run(&pb, Err("step 2: page didn't match".into()));
         let pb = b.playbook("shop.example", "Find a part").unwrap();
         assert_eq!((pb.runs, pb.successes), (1, 0));
         assert!(b.remove_playbook(pb.id));
