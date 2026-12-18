@@ -2782,6 +2782,21 @@
     }
   },
   {
+    "name": "page-save",
+    "page": "home",
+    "approve": "deny",
+    "task": "Make me a small web page called Trip plan: a heading that says Trip plan and a list of three cities (Lisbon, Porto, Faro). Save it on my computer so I can open it later.",
+    "expect": {
+      "tools": [
+        "page_save"
+      ],
+      "approval_requested": false,
+      "files": {
+        "workspace/Pages/Trip plan.html": "Lisbon"
+      }
+    }
+  },
+  {
     "name": "agent-saves-screenshot",
     "page": "polish.html",
     "approve": "deny",

@@ -15,7 +15,8 @@ pub enum Folder {
     Screenshots,
     /// Files downloaded in the browser.
     Downloads,
-    /// Pages saved as PDF, by the user or the agent.
+    /// Pages saved as PDF, by the user or the agent, and HTML pages the
+    /// agent wrote (page_save).
     Pages,
     /// Chats exported as Markdown.
     Chats,
@@ -42,7 +43,7 @@ impl Folder {
         match self {
             Folder::Screenshots => "Pictures of pages, from the camera button",
             Folder::Downloads => "Files downloaded in the browser",
-            Folder::Pages => "Pages saved as PDF",
+            Folder::Pages => "Pages saved as PDF, and pages the agent wrote",
             Folder::Chats => "Chats exported as Markdown",
             Folder::Files => "Files the agent made",
         }

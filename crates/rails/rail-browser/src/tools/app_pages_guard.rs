@@ -28,7 +28,8 @@ pub(super) fn acts_on_open_page(tool: &str, input: &Value) -> bool {
         "browser_open" | "browser_tabs" | "browser_back" | "browser_forward" | "browser_reload" | "browser_wait"
         | "browser_history_list" | "browser_downloads" | "browser_read_download" | "browser_compare" | "browser_view_tabs"
         | "playbook_run"
-        | "playbook_save" => false,
+        | "playbook_save"
+        | "page_save" => false,
         "browser_extract" | "browser_gather" => input["url"].as_str().is_none_or(|u| u.trim().is_empty()),
         _ => true,
     }

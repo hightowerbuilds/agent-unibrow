@@ -11,6 +11,7 @@ cef = { version = "=154.5.0", default-features = false }
 cef-dll-sys = "=154.5.0"
 dirs.workspace = true
 url.workspace = true
+sha2.workspace = true
 serde_json.workspace = true
 futures.workspace = true
 async-channel.workspace = true

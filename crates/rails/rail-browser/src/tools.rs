@@ -258,6 +258,7 @@ mod downloads;
 mod extract;
 mod keys;
 mod navigate;
+mod pages;
 mod sign_in;
 mod clipboard;
 mod codes;
@@ -353,6 +354,7 @@ pub fn tools_for_chat(
         Arc::new(ReadDownload(b.clone(), store.clone())),
         Arc::new(Upload(b.clone())),
         Arc::new(SavePdf(b.clone())),
+        Arc::new(pages::SavePage(b.clone())),
         Arc::new(SignIn(b.clone())),
         Arc::new(Handoff(b.clone())),
         Arc::new(codes::EmailCode(b.clone(), codes)),

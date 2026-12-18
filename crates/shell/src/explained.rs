@@ -258,7 +258,7 @@ const FILES: &[Section] = &[
         title: "Your workspace",
         blocks: &[Block::Bullets(&[
             "Everything the app saves goes to one folder on your Desktop, ~/Desktop/unibrow-workspace: \
-             Screenshots (the camera button), Downloads, Pages (pages saved as PDF), Chats (exported chats) and \
+             Screenshots (the camera button), Downloads, Pages (pages saved as PDF, and pages the agent made for you), Chats (exported chats) and \
              Files (files the agent made).",
             "The Workspace tab in the sidebar browses it: click a file to open it, a folder to look inside. \
              Rename, Delete (to the Trash) and Show in folder are on each row.",

@@ -64,7 +64,7 @@ or you after taking over ("You have control", with Continue). Icon-only buttons 
 their name when you point at them or reach them with Tab.
 
 Everything the app saves goes to one folder, `~/Desktop/unibrow-workspace`:
-`Screenshots` (the toolbar camera), `Downloads`, `Pages` (pages saved as PDF), `Chats`
+`Screenshots` (the toolbar camera), `Downloads`, `Pages` (pages saved as PDF, and HTML pages the agent wrote with `page_save`), `Chats`
 (exported chats) and `Files` (new files the agent writes, the one place it may create
 files without asking). The sidebar's **Workspace** tab (Alt+6) browses it, with
 thumbnails, open, rename, delete (to the Trash) and show in the file manager. The agent
