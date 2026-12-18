@@ -145,6 +145,7 @@ Agent Unibrow
 <div class="intro">
 <h1>Roadmap</h1>
 <p>Make Unibrow the browser you trust with a weekly errand, from the first search to the final receipt.</p>
+<nav aria-label="Release" style="display:flex;gap:16px;flex-wrap:wrap;margin:14px 0"><a href="unibrow-release.html">Release review · Hold</a><a href="unibrow-pilot.html">Pilot notebook</a></nav>
 <details>
 <summary>How we’ll measure progress</summary>
 <div class="explain">
@@ -330,7 +331,12 @@ const verified={
   W3:{status:'done',completed:'2026-12-17',notes:'A day-old watch kept $24.99 through sign-out and a missing price. Three $19.99 readings triggered one dated alert with its source. Pause, retry and stop invalidate old checks.'},
   W4:{status:'done',completed:'2026-12-17',notes:'Nine desktop checks covered exact and ambiguous orders, tables, a status watch, Strict reads and local proposal decisions. A price change during approval withdrew the proposal. Zero purchase requests.'},
   W5:{status:'done',completed:'2026-12-17',notes:'Ten matched visits per workflow across three routes. All 90 results matched. Six initial failures needed 24 fallback calls. Median saved route time was about 1.7 s and ordinary browsing took 3.2–3.3 s. Model-free local fixtures. See REPEAT_WORKFLOWS.md.'},
-  W6:{status:'done',completed:'2026-12-17',notes:'The loopback UCP store tested a $19.24 total with shipping and tax. Both success and a dropped response reconciled to one order per checkout. Refusal, stock loss, expiry and merchant decline created none. Only a test token was accepted.'}
+  W6:{status:'done',completed:'2026-12-17',notes:'The loopback UCP store tested a $19.24 total with shipping and tax. Both success and a dropped response reconciled to one order per checkout. Refusal, stock loss, expiry and merchant decline created none. Only a test token was accepted.'},
+  V1:{status:'blocked',completed:'',notes:'Claude Code, Codex and OpenCode passed 8 of 8 each. The eight direct Anthropic API cases need a separate API key. See the release review for the frozen matrix.'},
+  V2:{status:'active',completed:'',notes:'0 of 7 reviewed nights on the 199-case candidate. Timer active. The previous build passed 175 of 183. A targeted rerun passed 8 of 12. See RELEASE_CHECKS.md for the nightly review.'},
+  V3:{status:'blocked',completed:'',notes:'0 of 30 observed errands. The local pilot notebook is ready. Five consenting testers are needed for paired manual and assisted observations.'},
+  V4:{status:'done',completed:'2026-12-17',notes:'Interrupted a packaged upgrade after migration on Linux x86-64 with CEF 154. Both temporary profiles recovered, then rolled back with separate sessions, history, files and pending operation IDs. Zero payment requests.'},
+  V5:{status:'done',completed:'2026-12-17',notes:'Hold daily release. The direct API matrix, seven nights and human pilot are outstanding. Supervision savings are unknown. The release review records follow-ups and rollback steps.'}
 }
 const seed=phases.flatMap(p=>p.tasks.map(([id,title,work,test,area],index)=>({
   id,title,work,test,area,phase:p.id,notes:'',status:'todo',completed:'',position:index,...verified[id]

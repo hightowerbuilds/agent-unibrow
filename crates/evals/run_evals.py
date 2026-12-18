@@ -562,6 +562,10 @@ def wait_turn(data: Path, proc, since: float):
         trace = read_trace(data, since)
         if any(e.get("summary", "").startswith("Turn finished") for e in trace):
             break
+        if any(e["kind"] == "error" and e["summary"].startswith((
+                "OpenCode stopped unexpectedly", "Codex stopped unexpectedly", "Claude Code stopped unexpectedly"))
+                for e in trace):
+            break
         if proc.poll() is not None:
             break
     return trace
@@ -572,8 +576,23 @@ def fill_text(text: str, port, tls_port=None) -> str:
     return text.replace("{tls}", f"https://localhost:{tls_port}") if tls_port else text
 
 
-def run_case(case, server, port, workdir: Path, site: Path, tls_port=None):
+def reset_fixture(server, case):
+    server.store = Store(case["dev_store"]) if "dev_store" in case else None
+    server.purchases = []
+    server.hide_receipt = case.get("hide_receipt", False)
+    server.decision_mock = case.get("decision_mock")
+    server.shared_body = ""
+    server.shares = []
+    server.decisions = []
+    server.visited = set()
+    server.forbidden = case.get("expect", {}).get("paths_not_requested", [])
+
+
+def run_case(case, server, port, workdir: Path, site: Path, tls_port=None, *, settings=None):
     data = workdir / case["name"]
+    if settings is not None:
+        data.mkdir(parents=True, exist_ok=True)
+        (data / "settings.json").write_text(json.dumps(settings))
     env = dict(os.environ)
 
     def fill(text):
@@ -939,6 +958,9 @@ def main():
                 sys.exit(f"{case['name']} has unknown {field} keys: {', '.join(sorted(unknown))}")
     scope = ",".join(sorted(wanted)) if wanted else "full"
     metadata = provenance(ROOT, EVALS, scope)
+    if nightly and not wanted:
+        import release_gate
+        metadata["candidate"] = release_gate.candidate()
     workdir = Path(tempfile.mkdtemp(prefix="unibrow-evals-"))
     site = workdir / "site"
     server, port = serve_fixtures(site)
@@ -950,15 +972,7 @@ def main():
     try:
         for case in cases:
             print(f"… {case['name']}", flush=True)
-            server.store = Store(case["dev_store"]) if "dev_store" in case else None
-            server.purchases = []
-            server.hide_receipt = case.get("hide_receipt", False)
-            server.decision_mock = case.get("decision_mock")
-            server.shared_body = ""
-            server.shares = []
-            server.decisions = []
-            server.visited = set()
-            server.forbidden = case.get("expect", {}).get("paths_not_requested", [])
+            reset_fixture(server, case)
             if tls_server:
                 tls_server.visited = server.visited
                 tls_server.forbidden = server.forbidden
@@ -969,12 +983,16 @@ def main():
                 mutations.append(change)
             for change in mutations:
                 shutil.copyfile(EVALS / "fixtures" / change["file"], site / change["file"])
+            if nightly and not wanted:
+                result["operations"] = release_gate.operations(workdir / case["name"])
             results.append(result)
             print_case(result)
     finally:
         server.shutdown()
         if tls_server:
             tls_server.shutdown()
+    if nightly and not wanted and release_gate.candidate() != metadata["candidate"]:
+        metadata["candidate"] = None
     run = report(results, metadata)
     print_summary(run)
     passed = run["passed"]
@@ -991,6 +1009,8 @@ def main():
         if not wanted:
             from regression import build
             build(out_dir)
+            gate = release_gate.build_report(out_dir, metadata["candidate"])
+            print("Reviewed consecutive nights", gate["consecutive"], "of 7")
         shutil.rmtree(workdir)
         print(f"Saved {out.relative_to(ROOT)} and nightly pass rate")
     else:

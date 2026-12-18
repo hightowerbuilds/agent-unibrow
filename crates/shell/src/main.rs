@@ -600,7 +600,13 @@ impl Shell {
                         break;
                     }
                 }
-                let _ = this.update(cx, |s, cx| s.submit(task, cx));
+                let _ = this.update(cx, |s, cx| {
+                    if s.needs_key {
+                        s.trace.push(Kind::Error, "Missing API key for this test backend", None);
+                    } else {
+                        s.submit(task, cx);
+                    }
+                });
             })
             .detach();
         }
@@ -931,10 +937,17 @@ impl Shell {
         // backend that has never seen it.
         let backend_key = backend_key(self.settings.backend);
         let chat = self.chats.get(self.chat_id);
-        let fresh = std::mem::take(&mut self.skip_resume) || strict;
+        // Resuming provider state can bring back a stale tool call from a
+        // checkout interrupted before confirmation. Keep the local history
+        // and receipt, but leave the earlier instructions out of recovery.
+        let recovering = self.receipts.iter().any(|op| op.unresolved());
+        let fresh = std::mem::take(&mut self.skip_resume) || strict || recovering;
+        if recovering {
+            self.trace.push(Kind::Info, "Fresh agent session for an unresolved action", None);
+        }
         let resume = chat.as_ref().filter(|c| !fresh && c.backend.as_deref() == Some(backend_key.as_str())).and_then(|c| c.resume.clone());
         let latest_turn_was_subq = self.items.iter().rev().take_while(|i| i.kind != ItemKind::User).any(|i| i.kind == ItemKind::SubqSource);
-        if strict {
+        if strict || recovering {
             self.pending_recap = None;
         } else if self.pending_recap.is_none() && (resume.is_none() || latest_turn_was_subq) {
             self.pending_recap = self.chats.recap(self.chat_id, RECAP_CHARS);
@@ -1836,7 +1849,9 @@ impl Shell {
                 let queued = self.queued_steering();
                 self.hand_over_interrupt(&queued);
                 if e.contains("API 401") && self.settings.backend.needs_api_key() {
-                    let _ = delete_api_key();
+                    if test_hooks::var("UNIBROW_TEST_EVAL").is_none() {
+                        let _ = delete_api_key();
+                    }
                     self.check_home_keys(cx);
                     self.drop_queued_steering();
                     self.agent = None;

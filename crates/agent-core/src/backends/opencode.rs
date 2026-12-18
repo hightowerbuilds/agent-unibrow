@@ -75,11 +75,12 @@ impl OpenCode {
             Err(e) => return self.emit(AgentEvent::Error(format!("Could not prepare OpenCode config ({e})"))),
         };
         let mut cmd = Command::new("opencode");
+        // The 2.x CLI removed --dir. Keep the isolated working directory
+        // and use a private server so each turn loads its own MCP config.
         cmd.current_dir(&dir)
             .env("OPENCODE_CONFIG", &config.path)
             .args(["run", "--format", "json"])
-            .arg("--dir")
-            .arg(&dir)
+            .arg("--standalone")
             .args(["-m", &self.model])
             .stdin(std::process::Stdio::null());
         if let Some(id) = &self.session_id {

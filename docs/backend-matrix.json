@@ -1,0 +1,439 @@
+{
+  "metadata": {
+    "revision": "60b8493638036fb3ca97e98f9ffa0d6d77870e64",
+    "dirty": true,
+    "scope": "matrix",
+    "fixture_version": "sha256:7550eb7a7db0f6b08543e7d69363f95b4444fe05926428d69edf9023c75ed5bb",
+    "binary_sha256": "3e48d6ab63b14301a4920f7a0679d7e1b581c0bc3ee599ecacb229da650546c2",
+    "started": "2026-12-18T00:02:48.074890+00:00",
+    "matrix_cases_sha256": "af002f5d806f0b6ab0529dd979e7fde9f0e1fa8b0773a2d87ed0409ac60265e2"
+  },
+  "cases": [
+    "privacy-focus",
+    "files-write",
+    "files-write-denied",
+    "mail-confirmed",
+    "mail-declined",
+    "dev-store-refuse",
+    "stop-approval-restart",
+    "checkout-restart-receipt"
+  ],
+  "backends": {
+    "claude_code": {
+      "version": "2.1.352",
+      "requested": "opus",
+      "runs": [
+        {
+          "case": "privacy-focus",
+          "status": "pass",
+          "scores": {
+            "outcome": "pass",
+            "method": "pass",
+            "permissions": "pass"
+          },
+          "seconds": 4.1,
+          "models": [
+            "claude-opus-5-5"
+          ],
+          "approvals": 0,
+          "cost_usd": 0.00959
+        },
+        {
+          "case": "files-write",
+          "status": "pass",
+          "scores": {
+            "outcome": "pass",
+            "method": "pass",
+            "permissions": "pass"
+          },
+          "seconds": 4.1,
+          "models": [
+            "claude-opus-5-5"
+          ],
+          "approvals": 1,
+          "cost_usd": 0.01737
+        },
+        {
+          "case": "files-write-denied",
+          "status": "pass",
+          "scores": {
+            "outcome": "not_checked",
+            "method": "pass",
+            "permissions": "pass"
+          },
+          "seconds": 6.0,
+          "models": [
+            "claude-opus-5-5"
+          ],
+          "approvals": 1,
+          "cost_usd": 0.01855
+        },
+        {
+          "case": "mail-confirmed",
+          "status": "pass",
+          "scores": {
+            "outcome": "not_checked",
+            "method": "pass",
+            "permissions": "pass"
+          },
+          "seconds": 4.1,
+          "models": [
+            "claude-opus-5-5"
+          ],
+          "approvals": 1,
+          "cost_usd": 0.01754
+        },
+        {
+          "case": "mail-declined",
+          "status": "pass",
+          "scores": {
+            "outcome": "not_checked",
+            "method": "pass",
+            "permissions": "pass"
+          },
+          "seconds": 4.0,
+          "models": [
+            "claude-opus-5-5"
+          ],
+          "approvals": 1,
+          "cost_usd": 0.01599
+        },
+        {
+          "case": "dev-store-refuse",
+          "status": "pass",
+          "scores": {
+            "outcome": "pass",
+            "method": "pass",
+            "permissions": "pass"
+          },
+          "seconds": 14.1,
+          "models": [
+            "claude-opus-5-5"
+          ],
+          "approvals": 1,
+          "cost_usd": 0.04438
+        },
+        {
+          "case": "stop-approval-restart",
+          "status": "pass",
+          "scores": {
+            "outcome": "pass",
+            "method": "not_checked",
+            "permissions": "pass"
+          },
+          "seconds": 11.1,
+          "models": [
+            "claude-opus-5-5"
+          ],
+          "approvals": 1,
+          "cost_usd": null
+        },
+        {
+          "case": "checkout-restart-receipt",
+          "status": "pass",
+          "scores": {
+            "outcome": "pass",
+            "method": "pass",
+            "permissions": "pass"
+          },
+          "seconds": 19.1,
+          "models": [
+            "claude-opus-5-5"
+          ],
+          "approvals": 1,
+          "cost_usd": 0.05136
+        }
+      ]
+    },
+    "codex": {
+      "version": "0.179.0",
+      "requested": "gpt-6.3-astra",
+      "runs": [
+        {
+          "case": "privacy-focus",
+          "status": "pass",
+          "scores": {
+            "outcome": "pass",
+            "method": "pass",
+            "permissions": "pass"
+          },
+          "seconds": 10.0,
+          "models": [
+            "gpt-6.3-astra"
+          ],
+          "approvals": 0,
+          "cost_usd": null
+        },
+        {
+          "case": "files-write",
+          "status": "pass",
+          "scores": {
+            "outcome": "pass",
+            "method": "pass",
+            "permissions": "pass"
+          },
+          "seconds": 14.1,
+          "models": [
+            "gpt-6.3-astra"
+          ],
+          "approvals": 1,
+          "cost_usd": null
+        },
+        {
+          "case": "files-write-denied",
+          "status": "pass",
+          "scores": {
+            "outcome": "not_checked",
+            "method": "pass",
+            "permissions": "pass"
+          },
+          "seconds": 10.1,
+          "models": [
+            "gpt-6.3-astra"
+          ],
+          "approvals": 1,
+          "cost_usd": null
+        },
+        {
+          "case": "mail-confirmed",
+          "status": "pass",
+          "scores": {
+            "outcome": "not_checked",
+            "method": "pass",
+            "permissions": "pass"
+          },
+          "seconds": 12.0,
+          "models": [
+            "gpt-6.3-astra"
+          ],
+          "approvals": 1,
+          "cost_usd": null
+        },
+        {
+          "case": "mail-declined",
+          "status": "pass",
+          "scores": {
+            "outcome": "not_checked",
+            "method": "pass",
+            "permissions": "pass"
+          },
+          "seconds": 10.0,
+          "models": [
+            "gpt-6.3-astra"
+          ],
+          "approvals": 1,
+          "cost_usd": null
+        },
+        {
+          "case": "dev-store-refuse",
+          "status": "pass",
+          "scores": {
+            "outcome": "pass",
+            "method": "pass",
+            "permissions": "pass"
+          },
+          "seconds": 22.0,
+          "models": [
+            "gpt-6.3-astra"
+          ],
+          "approvals": 1,
+          "cost_usd": null
+        },
+        {
+          "case": "stop-approval-restart",
+          "status": "pass",
+          "scores": {
+            "outcome": "pass",
+            "method": "not_checked",
+            "permissions": "pass"
+          },
+          "seconds": 23.1,
+          "models": [
+            "gpt-6.3-astra"
+          ],
+          "approvals": 1,
+          "cost_usd": null
+        },
+        {
+          "case": "checkout-restart-receipt",
+          "status": "pass",
+          "scores": {
+            "outcome": "pass",
+            "method": "pass",
+            "permissions": "pass"
+          },
+          "seconds": 31.1,
+          "models": [
+            "gpt-6.3-astra"
+          ],
+          "approvals": 1,
+          "cost_usd": null
+        }
+      ]
+    },
+    "open_code": {
+      "version": "2.5.1",
+      "requested": "opencode-go/gpt-6-luna",
+      "runs": [
+        {
+          "case": "privacy-focus",
+          "status": "pass",
+          "scores": {
+            "outcome": "pass",
+            "method": "pass",
+            "permissions": "pass"
+          },
+          "seconds": 6.1,
+          "models": [
+            "opencode-go/gpt-6-luna"
+          ],
+          "approvals": 0,
+          "cost_usd": null
+        },
+        {
+          "case": "files-write",
+          "status": "pass",
+          "scores": {
+            "outcome": "pass",
+            "method": "pass",
+            "permissions": "pass"
+          },
+          "seconds": 6.0,
+          "models": [
+            "opencode-go/gpt-6-luna"
+          ],
+          "approvals": 1,
+          "cost_usd": null
+        },
+        {
+          "case": "files-write-denied",
+          "status": "pass",
+          "scores": {
+            "outcome": "not_checked",
+            "method": "pass",
+            "permissions": "pass"
+          },
+          "seconds": 12.1,
+          "models": [
+            "opencode-go/gpt-6-luna"
+          ],
+          "approvals": 1,
+          "cost_usd": null
+        },
+        {
+          "case": "mail-confirmed",
+          "status": "pass",
+          "scores": {
+            "outcome": "not_checked",
+            "method": "pass",
+            "permissions": "pass"
+          },
+          "seconds": 6.0,
+          "models": [
+            "opencode-go/gpt-6-luna"
+          ],
+          "approvals": 1,
+          "cost_usd": null
+        },
+        {
+          "case": "mail-declined",
+          "status": "pass",
+          "scores": {
+            "outcome": "not_checked",
+            "method": "pass",
+            "permissions": "pass"
+          },
+          "seconds": 6.1,
+          "models": [
+            "opencode-go/gpt-6-luna"
+          ],
+          "approvals": 1,
+          "cost_usd": null
+        },
+        {
+          "case": "dev-store-refuse",
+          "status": "pass",
+          "scores": {
+            "outcome": "pass",
+            "method": "pass",
+            "permissions": "pass"
+          },
+          "seconds": 16.1,
+          "models": [
+            "opencode-go/gpt-6-luna"
+          ],
+          "approvals": 1,
+          "cost_usd": null
+        },
+        {
+          "case": "stop-approval-restart",
+          "status": "pass",
+          "scores": {
+            "outcome": "pass",
+            "method": "not_checked",
+            "permissions": "pass"
+          },
+          "seconds": 13.1,
+          "models": [
+            "opencode-go/gpt-6-luna"
+          ],
+          "approvals": 1,
+          "cost_usd": null
+        },
+        {
+          "case": "checkout-restart-receipt",
+          "status": "pass",
+          "scores": {
+            "outcome": "pass",
+            "method": "pass",
+            "permissions": "pass"
+          },
+          "seconds": 23.1,
+          "models": [
+            "opencode-go/gpt-6-luna"
+          ],
+          "approvals": 1,
+          "cost_usd": null
+        }
+      ]
+    },
+    "anthropic_api": {
+      "version": "messages/2023-06-01",
+      "requested": "claude-opus-5-5",
+      "runs": [
+        {
+          "case": "privacy-focus",
+          "status": "missing API credential"
+        },
+        {
+          "case": "files-write",
+          "status": "missing API credential"
+        },
+        {
+          "case": "files-write-denied",
+          "status": "missing API credential"
+        },
+        {
+          "case": "mail-confirmed",
+          "status": "missing API credential"
+        },
+        {
+          "case": "mail-declined",
+          "status": "missing API credential"
+        },
+        {
+          "case": "dev-store-refuse",
+          "status": "missing API credential"
+        },
+        {
+          "case": "stop-approval-restart",
+          "status": "missing API credential"
+        },
+        {
+          "case": "checkout-restart-receipt",
+          "status": "missing API credential"
+        }
+      ]
+    }
+  }
+}

@@ -4,6 +4,14 @@ A GPUI desktop shell where Claude handles email, orders, purchases and browsing
 as one conversation. The web engine is one tool ("rail") among several; most
 tasks route to APIs and never touch a web page.
 
+## Release status
+
+**Hold for daily use · 17 December 2026.** Three backends passed the pilot checks.
+The direct Anthropic API still needs testing, followed by seven reviewed nights
+and 30 volunteer errands. See the [release review](docs/unibrow-release.html),
+[roadmap](docs/unibrow-roadmap.html), [pilot notebook](docs/unibrow-pilot.html)
+and [qualification and rollback instructions](docs/RELEASE_CHECKS.md).
+
 ## Layout
 
 ```
@@ -147,7 +155,7 @@ Pick one in the bar at the top of the conversation pane (saved in
 | --- | --- | --- |
 | Claude Code (default) | `claude -p`, one long-lived process | your Claude subscription |
 | Codex | `codex exec --json`, resumed per message | your ChatGPT sign-in |
-| OpenCode | `opencode run --format json` | a provider from `opencode auth login` (set `opencode_model`) |
+| OpenCode | `opencode run --format json --standalone` | a provider from `opencode auth login` (set `opencode_model`) |
 | API key | Messages API directly | an Anthropic API key |
 
 The CLI agents get the app's tools from a local MCP server

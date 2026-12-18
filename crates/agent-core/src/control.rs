@@ -197,7 +197,17 @@ impl Plan {
         if let Some(target) = input["site"].as_str()
             && new_site(target)
         {
-            return true;
+            // UCP accepts a bare domain or URL and routes by host. A model
+            // may copy the open page's origin into the site argument.
+            let same_store = name.starts_with("shop_") && url::Url::parse(target).is_ok_and(|u| {
+                matches!(u.scheme(), "http" | "https")
+                    && u.username().is_empty() && u.password().is_none()
+                    && u.path() == "/" && u.query().is_none() && u.fragment().is_none()
+                    && u.host_str().is_some_and(|host| !new_site(host))
+            });
+            if !same_store {
+                return true;
+            }
         }
         if let Some(account) = input["calendar"].as_str()
             && !allowed.contains(&account.to_lowercase())
@@ -326,6 +336,20 @@ impl Drop for Action {
 mod tests {
     use super::*;
     use serde_json::json;
+    #[test]
+    fn store_origins_follow_the_reviewed_host() {
+        let p = Plan::preview("Open the store and pay once", "localhost".into()).unwrap();
+        let shop = "shop_checkout_start";
+        let input = json!({"site":"http://localhost:12345"});
+        assert!(!p.expanded(shop, None, &input));
+        assert!(p.expanded("other_tool", None, &input));
+        assert!(p.expanded(shop, Some("elsewhere.test"), &input));
+        for value in ["http://localhost.evil.test", "https://localhost@other.test", "https://user@localhost",
+                      "file://localhost", "https://localhost/path", "https://localhost?account=2"] {
+            assert!(p.expanded(shop, None, &json!({"site":value})));
+        }
+    }
+
     #[test]
     fn review_removes_email_and_detects_scope_changes() {
         let mut p = Plan::preview(

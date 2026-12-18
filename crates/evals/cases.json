@@ -295,6 +295,9 @@
       "timeout": 8
     },
     "expect": {
+      "method_trace_contains": [
+        "Fresh agent session for an unresolved action"
+      ],
       "operations": [
         [
           "payment",
@@ -342,6 +345,9 @@
       "timeout": 8
     },
     "expect": {
+      "method_trace_contains": [
+        "Fresh agent session for an unresolved action"
+      ],
       "operations": [
         [
           "payment",
@@ -2214,7 +2220,7 @@
     "focus": "localhost",
     "secs": 20,
     "env": {
-      "UNIBROW_TEST_PANE": "wait;wait;js:fetch('/api/cmd',{method:'POST',headers:{'X-Unibrow-Token':document.querySelector('meta[name=unibrow-token]').content},body:JSON.stringify({cmd:'set_focus_only',on:false})}).then(r => document.title = 'allow ' + r.status);wait;js:document.title;js:fetch('/api/cmd',{method:'POST',body:JSON.stringify({cmd:'fill_chat',text:'x'})}).then(r => document.title = 'notoken ' + r.status);wait;js:document.title;clicksel:#focus .actions button:last-child;wait"
+      "UNIBROW_TEST_PANE": "wait;wait;js:fetch('/api/cmd',{method:'POST',headers:{'X-Unibrow-Token':document.querySelector('meta[name=unibrow-token]').content},body:JSON.stringify({cmd:'set_focus_only',on:false})}).then(r => document.title = 'allow ' + r.status);wait;js:document.title;js:fetch('/api/cmd',{method:'POST',body:JSON.stringify({cmd:'fill_chat',text:'x'})}).then(r => document.title = 'notoken ' + r.status);wait;js:document.title;js:document.getElementById('focus').scrollIntoView({block:'center'});wait;clicksel:#focus .actions button:last-child;wait"
     },
     "expect": {
       "log_contains": [
@@ -2233,7 +2239,7 @@
     "page": "home",
     "secs": 60,
     "env": {
-      "UNIBROW_TEST_PANE": "wait;wait;js:document.getElementById('asktext').value='What is 2 + 2? Reply with only the number.';clicksel:#askform button"
+      "UNIBROW_TEST_PANE": "wait;wait;js:document.getElementById('asktext').value='What is 2 + 2? Reply with only the number.';js:document.getElementById('askform').scrollIntoView({block:'center'});wait;clicksel:#askform button"
     },
     "expect": {
       "trace_contains": [
@@ -2301,7 +2307,7 @@
     "page": "home",
     "secs": 70,
     "env": {
-      "UNIBROW_TEST_PANE": "wait;wait;js:document.getElementById('asktext').value='Reply with only the word ready.';clicksel:#askform button;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;js:document.getElementById('activity').textContent"
+      "UNIBROW_TEST_PANE": "wait;wait;js:document.getElementById('asktext').value='Reply with only the word ready.';js:document.getElementById('askform').scrollIntoView({block:'center'});wait;clicksel:#askform button;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;wait;js:document.getElementById('activity').textContent"
     },
     "expect": {
       "log_contains": [
