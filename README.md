@@ -11,6 +11,7 @@ The direct Anthropic API still needs testing, followed by seven reviewed nights
 and 30 volunteer errands. See the [release review](docs/unibrow-release.html),
 [roadmap](docs/unibrow-roadmap.html), [pilot notebook](docs/unibrow-pilot.html)
 and [qualification and rollback instructions](docs/RELEASE_CHECKS.md).
+A four-week [real-site trial](docs/SITE_TRIAL.md) is planned but shelved.
 
 ## Layout
 
