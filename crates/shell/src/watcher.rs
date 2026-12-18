@@ -15,7 +15,7 @@ const TICK: Duration = Duration::from_secs(30);
 /// Test hook (isolated test instances only): check every watch every few
 /// seconds instead of on its schedule.
 fn fast() -> bool {
-    std::env::var_os("UNIBROW_DATA_DIR").is_some() && std::env::var("UNIBROW_WATCH_FAST").as_deref() == Ok("1")
+    router::instance::isolated() && std::env::var("UNIBROW_WATCH_FAST").as_deref() == Ok("1")
 }
 
 /// Let the browser start before the first check.
@@ -83,7 +83,7 @@ pub fn describe(f: &WatchFired) -> String {
 
 /// A desktop notification (not from isolated test instances).
 fn notify(f: &WatchFired) {
-    if std::env::var_os("UNIBROW_DATA_DIR").is_some() {
+    if router::instance::isolated() {
         return;
     }
     let _ = std::process::Command::new("notify-send")

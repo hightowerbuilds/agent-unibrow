@@ -5,8 +5,8 @@
 //! it as the newest.
 
 use crate::sitemap::Playbook;
-use crate::{Browsing, sitemap};
-use chrono::{DateTime, Local, TimeZone};
+use crate::{Browsing, sitemap, when};
+use chrono::{DateTime, Local};
 use rusqlite::{Connection, OptionalExtension, params};
 
 pub(crate) fn init(conn: &Connection) -> rusqlite::Result<()> {
@@ -87,10 +87,6 @@ pub struct PlaybookVersion {
     pub at: DateTime<Local>,
 }
 
-fn when(ts: i64) -> DateTime<Local> {
-    Local.timestamp_opt(ts, 0).single().unwrap_or_else(Local::now)
-}
-
 fn version_row(r: &rusqlite::Row) -> rusqlite::Result<PlaybookVersion> {
     let kind: String = r.get(3)?;
     let params: String = r.get(6)?;
@@ -143,7 +139,7 @@ pub(crate) fn add_version(
 impl Browsing {
     /// Every version of a site's playbook, newest first.
     pub fn playbook_versions(&self, site: &str, name: &str) -> Vec<PlaybookVersion> {
-        let site = site.trim_start_matches("www.").to_ascii_lowercase();
+        let site = router::site::bare_host(site);
         let c = self.conn();
         let sql = format!(
             "SELECT {VERSION_COLUMNS} FROM playbook_versions WHERE site = ?1 AND name = ?2 COLLATE NOCASE ORDER BY version DESC"
@@ -155,7 +151,7 @@ impl Browsing {
     /// A site's removed playbooks: the last version of each name that has
     /// no playbook now.
     pub fn removed_playbooks(&self, site: &str) -> Vec<PlaybookVersion> {
-        let site = site.trim_start_matches("www.").to_ascii_lowercase();
+        let site = router::site::bare_host(site);
         let c = self.conn();
         let sql = format!(
             "SELECT {VERSION_COLUMNS} FROM playbook_versions v
@@ -172,7 +168,7 @@ impl Browsing {
     /// (the playbook comes back if it was removed). Its run record starts
     /// over.
     pub fn restore_playbook(&self, site: &str, name: &str, version: i64) -> Result<Playbook, String> {
-        let site = site.trim_start_matches("www.").to_ascii_lowercase();
+        let site = router::site::bare_host(site);
         {
             let c = self.conn();
             let old = c
@@ -202,7 +198,7 @@ impl Browsing {
     /// Replays of a playbook, newest first: (version, finished, why it
     /// stopped, when).
     pub fn playbook_runs(&self, site: &str, name: &str, limit: usize) -> Vec<(i64, bool, Option<String>, DateTime<Local>)> {
-        let site = site.trim_start_matches("www.").to_ascii_lowercase();
+        let site = router::site::bare_host(site);
         let c = self.conn();
         let Ok(mut stmt) = c.prepare(
             "SELECT version, ok, error, at FROM playbook_runs WHERE site = ?1 AND name = ?2 COLLATE NOCASE ORDER BY id DESC LIMIT ?3",

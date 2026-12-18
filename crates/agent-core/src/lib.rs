@@ -119,7 +119,7 @@ impl Settings {
     /// An isolated test instance's own copy (`$UNIBROW_DATA_DIR/settings.json`):
     /// it starts from the user's settings but never changes them.
     fn test_path() -> Option<PathBuf> {
-        std::env::var_os("UNIBROW_DATA_DIR").map(|d| PathBuf::from(d).join("settings.json"))
+        router::instance::data_dir().map(|d| d.join("settings.json"))
     }
 
     pub fn load() -> Self {
@@ -339,16 +339,15 @@ pub fn spawn_in_chat(
 /// Directory the CLI agents run in: empty, so no project files or
 /// instructions leak into their context.
 pub(crate) fn workspace_dir() -> PathBuf {
-    let dir = std::env::var_os("UNIBROW_DATA_DIR")
-        .map(|dir| PathBuf::from(dir).join("agent-runtime"))
+    let dir = router::instance::data_dir()
+        .map(|dir| dir.join("agent-runtime"))
         .unwrap_or_else(|| dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join("agent-unibrow/workspace"));
     let _ = std::fs::create_dir_all(&dir);
     dir
 }
 
 pub(crate) fn first_line(s: &str) -> String {
-    let line = s.lines().next().unwrap_or("");
-    if line.chars().count() > 120 { line.chars().take(117).collect::<String>() + "…" } else { line.to_string() }
+    router::args::first_line(s, 120)
 }
 
 pub fn clean_temporary_credentials() -> std::io::Result<()> {

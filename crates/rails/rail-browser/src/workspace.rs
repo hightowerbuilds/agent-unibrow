@@ -60,8 +60,8 @@ impl Folder {
 /// Worked out once: finding the Desktop reads the user's folder settings.
 pub fn root() -> PathBuf {
     static ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
-    ROOT.get_or_init(|| match std::env::var_os("UNIBROW_DATA_DIR") {
-        Some(d) => PathBuf::from(d).join("workspace"),
+    ROOT.get_or_init(|| match router::instance::data_dir() {
+        Some(d) => d.join("workspace"),
         None => dirs::desktop_dir()
             .or_else(|| dirs::home_dir().map(|h| h.join("Desktop")))
             .unwrap_or_else(crate::data_dir)

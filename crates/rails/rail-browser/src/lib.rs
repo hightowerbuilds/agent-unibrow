@@ -366,8 +366,7 @@ pub fn profile_dir() -> PathBuf {
 /// App data root: `~/.local/share/agent-unibrow`, or `$UNIBROW_DATA_DIR`
 /// (used to run an isolated test instance next to the user's).
 pub fn data_dir() -> PathBuf {
-    std::env::var_os("UNIBROW_DATA_DIR")
-        .map(PathBuf::from)
+    router::instance::data_dir()
         .unwrap_or_else(|| dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join("agent-unibrow"))
 }
 
@@ -1149,13 +1148,6 @@ impl WebView {
         let ev = self.mouse_event(x, y, m);
         if let Some(h) = self.host() {
             h.send_mouse_move_event(Some(&ev), 0);
-        }
-    }
-
-    pub fn mouse_leave(&self) {
-        let ev = self.mouse_event(-1.0, -1.0, Modifiers::default());
-        if let Some(h) = self.host() {
-            h.send_mouse_move_event(Some(&ev), 1);
         }
     }
 

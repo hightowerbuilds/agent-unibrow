@@ -165,8 +165,7 @@ pub fn free_path(dir: &std::path::Path, name: &str) -> PathBuf {
 
 impl Chats {
     pub fn default_path() -> PathBuf {
-        std::env::var_os("UNIBROW_DATA_DIR")
-            .map(PathBuf::from)
+        router::instance::data_dir()
             .unwrap_or_else(|| dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join("agent-unibrow"))
             .join("chats.sqlite3")
     }

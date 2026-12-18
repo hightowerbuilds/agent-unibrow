@@ -364,7 +364,7 @@ impl Shell {
             .focus_sites()
             .into_iter()
             .map(|f| {
-                let key = crate::jev_site_key(&f.site);
+                let key = router::site::bare_host(&f.site);
                 let line = self.jev_status_line(&key, learned.get(&key));
                 div()
                     .flex()

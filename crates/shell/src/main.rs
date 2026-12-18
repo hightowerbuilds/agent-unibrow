@@ -58,13 +58,13 @@ gpui::actions!(
 const KEYRING_SERVICE: &str = "agent-unibrow";
 const KEYRING_API_KEY: &str = "anthropic-api-key";
 fn experiment() -> bool {
-    std::env::var_os("UNIBROW_EXPERIMENT_PROFILE").is_some()
+    router::instance::experiment()
 }
 
 fn profile_label() -> &'static str {
     if experiment() {
         "Experiment"
-    } else if std::env::var_os("UNIBROW_DATA_DIR").is_some() {
+    } else if router::instance::isolated() {
         "Isolated test"
     } else {
         "Daily"
@@ -142,11 +142,6 @@ fn idle_placeholder(kind: BackendKind) -> &'static str {
         BackendKind::Codex => "Ask Codex to do something…",
         BackendKind::OpenCode => "Ask OpenCode to do something…",
     }
-}
-
-/// The key a focus site's Jev record and progress are kept under.
-fn jev_site_key(site: &str) -> String {
-    site.trim_start_matches("www.").to_ascii_lowercase()
 }
 
 const PAGE_WARNING: &str = "A page tried to give the agent instructions. Review any request to share information or take action.";
@@ -783,7 +778,7 @@ impl Shell {
         }
         if test_hooks::decision_port().is_none()
             && (!(self.home_keys.jev || self.home_keys.subq)
-                || (test_hooks::var("UNIBROW_DATA_DIR").is_some() && std::env::var("UNIBROW_ALLOW_JEV").as_deref() != Ok("1")))
+                || (router::instance::test() && std::env::var("UNIBROW_ALLOW_JEV").as_deref() != Ok("1")))
         {
             return None;
         }
@@ -801,7 +796,6 @@ impl Shell {
         }
         let (url, _) = self.browser.read(cx).location();
         let here = site_of(&url)?;
-        let here = here.trim_start_matches("www.");
         ready.into_iter().find(|s| s.site == here)
     }
 
@@ -972,7 +966,7 @@ impl Shell {
         // Isolated test instances never get the user's real Gmail: they'd
         // be signed in through the shared keyring otherwise.
         let test_instance =
-            experiment() || std::env::var_os("UNIBROW_DATA_DIR").is_some() && std::env::var("UNIBROW_ALLOW_GMAIL").as_deref() != Ok("1");
+            experiment() || router::instance::isolated() && std::env::var("UNIBROW_ALLOW_GMAIL").as_deref() != Ok("1");
         let mut codes: Option<Arc<dyn router::CodeSource>> = None;
         let notes = if test_instance {
             // Test hook: a fake inbox file stands in for Gmail's codes.
@@ -1519,7 +1513,7 @@ impl Shell {
             }
             Cmd::OpenFolder { which } => match home::folder(&which) {
                 // Test instances never open windows on the desktop.
-                Some(dir) if test_hooks::var("UNIBROW_DATA_DIR").is_some() => {
+                Some(dir) if router::instance::test() => {
                     Ok(format!("opened the {which} folder (test instance: not shown) {}", dir.display()))
                 }
                 Some(dir) => {
@@ -1628,7 +1622,7 @@ impl Shell {
                 }
             }
             Cmd::LearnJev { site } if self.store.is_focused(&site) || self.store.is_focused(&format!("www.{site}")) => {
-                let key = jev_site_key(&site);
+                let key = router::site::bare_host(&site);
                 if self.jev_progress.contains_key(&key) {
                     Err(format!("Jev is already learning {key}"))
                 } else {
@@ -1637,7 +1631,7 @@ impl Shell {
                 }
             }
             Cmd::ToggleJev { site } => {
-                let key = site.trim_start_matches("www.").to_string();
+                let key = router::site::bare_host(&site);
                 match self.store.jev_site(&key).filter(|j| j.status == "ready") {
                     Some(j) => {
                         self.store.set_jev_enabled(&key, !j.enabled);
@@ -2634,7 +2628,7 @@ impl Shell {
             self.store.jev_sites().into_iter().map(|j| (j.site.clone(), j)).collect();
         let rows = sites.into_iter().map(|f| {
             let site = f.site.clone();
-            let key = jev_site_key(&f.site);
+            let key = router::site::bare_host(&f.site);
             let learned = jev.get(&key).cloned();
             let learning = self.jev_progress.contains_key(&key);
             let ready = learned.as_ref().filter(|j| j.status == "ready").map(|j| j.enabled);
@@ -2832,7 +2826,7 @@ impl Shell {
 
 
         col = col.child(heading("JEV"));
-        let key = jev_site_key(site);
+        let key = router::site::bare_host(site);
         if let Some(note) = self.jev_notes.get(&key).filter(|_| !self.jev_progress.contains_key(&key)) {
             col = col.child(div().text_xs().text_color(rgb(theme::WARN)).child(note.clone()));
         }
@@ -3040,7 +3034,7 @@ impl Shell {
                 for input in [&self.login_site, &self.login_user, &self.login_pass] {
                     input.update(cx, |i, cx| i.set_text("", cx));
                 }
-                self.trace.push(Kind::Info, format!("Saved a login for {}", rail_browser::vault::normalize_site(&site)), None);
+                self.trace.push(Kind::Info, format!("Saved a login for {}", router::site::normalize(&site)), None);
             }
             Err(e) => self.login_error = Some(e),
         }
@@ -4003,8 +3997,7 @@ fn delete_api_key() -> Result<(), String> {
 }
 
 fn first_line(s: &str) -> String {
-    let line = s.lines().next().unwrap_or("");
-    if line.chars().count() > 90 { line.chars().take(87).collect::<String>() + "…" } else { line.to_string() }
+    router::args::first_line(s, 90)
 }
 
 /// Short single-line rendering of a tool input for the trace row.
@@ -4077,8 +4070,8 @@ fn main() -> std::process::ExitCode {
                 cmd.env_remove(name);
             }
         }
-        let err = cmd.env("UNIBROW_DATA_DIR", data.join("agent-unibrow-experiment"))
-            .env("UNIBROW_EXPERIMENT_PROFILE", "1")
+        let err = cmd.env(router::instance::DATA_DIR, data.join("agent-unibrow-experiment"))
+            .env(router::instance::EXPERIMENT, "1")
             .env("UNIBROW_APP_ID", "agent-unibrow-experiment").exec();
         eprintln!("agent-unibrow: could not start the experiment profile: {err}");
         return std::process::ExitCode::FAILURE;

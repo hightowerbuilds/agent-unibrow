@@ -61,8 +61,8 @@ impl Policy {
     /// `$UNIBROW_DATA_DIR/policy.json` for test instances, otherwise
     /// `~/.config/agent-unibrow/policy.json`.
     pub fn default_path() -> Option<PathBuf> {
-        match std::env::var_os("UNIBROW_DATA_DIR") {
-            Some(d) => Some(PathBuf::from(d).join("policy.json")),
+        match router::instance::data_dir() {
+            Some(d) => Some(d.join("policy.json")),
             None => dirs::config_dir().map(|d| d.join("agent-unibrow").join("policy.json")),
         }
     }
@@ -146,7 +146,7 @@ impl Policy {
             return None;
         }
         let focus = self.focus.as_ref().map(|f| f()).unwrap_or_default();
-        let site = scope::normalize_site(site);
+        let site = router::site::normalize(site);
         if scope::in_focus(&site, &focus) || self.is_always_allowed(scope::SCOPE_KEY, std::slice::from_ref(&site)) {
             return None;
         }
@@ -155,7 +155,7 @@ impl Policy {
 
     /// The user approved acting on `site` from now on.
     pub fn allow_site(&mut self, site: &str) {
-        self.always_allow(scope::SCOPE_KEY, vec![scope::normalize_site(site)]);
+        self.always_allow(scope::SCOPE_KEY, vec![router::site::normalize(site)]);
     }
 
     // ---------------------------------------------------------- spending

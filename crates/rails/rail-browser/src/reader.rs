@@ -52,7 +52,7 @@ pub fn reader_html(article: &Value) -> Option<String> {
         .filter(|h| !h.is_empty());
     let title = first_heading.as_deref().unwrap_or(doc_title);
     let url = article["url"].as_str().unwrap_or("");
-    let site = url::Url::parse(url).ok().and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_string()));
+    let site = url::Url::parse(url).ok().and_then(|u| u.host_str().map(router::site::bare_host));
     let mut byline: Vec<String> = Vec::new();
     if let Some(s) = site {
         byline.push(s);

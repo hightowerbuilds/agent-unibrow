@@ -9,6 +9,7 @@ use crate::bridge::{BrowserBridge, NavAction, PageState, Rect};
 use base64::Engine;
 use futures::future::BoxFuture;
 use page_model::describe_single;
+use router::args::check_keys;
 use router::{Effect, Tool, ToolContext, ToolImage, ToolOutput, ToolResult};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -504,24 +505,12 @@ impl Element {
 fn site(url: &str) -> String {
     url::Url::parse(url)
         .ok()
-        .and_then(|u| u.host_str().map(|h| h.trim_start_matches("www.").to_string()))
+        .and_then(|u| u.host_str().map(router::site::bare_host))
         .unwrap_or_else(|| "this page".into())
 }
 
 fn arg_str<'a>(input: &'a Value, key: &str) -> Result<&'a str, String> {
     input[key].as_str().filter(|s| !s.is_empty()).ok_or_else(|| format!("Invalid input: `{key}` is required"))
-}
-
-fn check_keys(input: &Value, allowed: &[&str]) -> Result<(), String> {
-    if !(input.is_object() || input.is_null()) {
-        return Err("Invalid input: expected an object".into());
-    }
-    for k in input.as_object().into_iter().flat_map(|o| o.keys()) {
-        if !allowed.contains(&k.as_str()) {
-            return Err(format!("Invalid input: unknown field `{k}`"));
-        }
-    }
-    Ok(())
 }
 
 impl Browser {

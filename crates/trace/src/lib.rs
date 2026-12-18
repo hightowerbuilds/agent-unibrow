@@ -58,9 +58,7 @@ impl Trace {
     /// Reopens a chat's audit trail across app restarts and chat switches.
     pub fn open_chat(id: i64, key: Option<u128>) -> Self {
         let Some(key) = key else { return Self::in_memory() };
-        let root = std::env::var_os("UNIBROW_DATA_DIR")
-            .map(PathBuf::from)
-            .or_else(|| dirs::data_local_dir().map(|d| d.join("agent-unibrow")));
+        let root = router::instance::data_dir().or_else(|| dirs::data_local_dir().map(|d| d.join("agent-unibrow")));
         let Some(dir) = root.map(|d| d.join("traces")) else { return Self::in_memory() };
         if std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).is_err() {
             return Self::in_memory();

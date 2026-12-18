@@ -50,7 +50,7 @@ wrap_app! {
             // (`mute-audio`, `name=value`), so real sites can be checked
             // without sound on the user's speakers. Only with
             // `$UNIBROW_DATA_DIR` set, like the shell's other test hooks.
-            let extra = std::env::var_os("UNIBROW_DATA_DIR").and_then(|_| std::env::var("UNIBROW_TEST_SWITCHES").ok());
+            let extra = router::instance::data_dir().and_then(|_| std::env::var("UNIBROW_TEST_SWITCHES").ok());
             if let Some(extra) = extra {
                 for s in extra.split(',').map(str::trim).filter(|s| !s.is_empty()) {
                     match s.split_once('=') {

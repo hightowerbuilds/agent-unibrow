@@ -155,7 +155,7 @@ impl TextInput {
         self.select_to(self.content.len(), cx);
     }
 
-    #[allow(dead_code)] // the chat box stays enabled now; other inputs may use it
+    /// Greys the box out and ignores typing, e.g. while Subq answers.
     pub fn set_disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
         self.disabled = disabled;
         cx.notify();

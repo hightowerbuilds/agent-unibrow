@@ -351,7 +351,7 @@ impl Shell {
 }
 
 fn connection() -> Result<(String, String), String> {
-    if std::env::var_os("UNIBROW_DATA_DIR").is_some() && !super::experiment() {
+    if router::instance::test() {
         let port = test_hooks::var("UNIBROW_TEST_SUBQ_PORT")
             .and_then(|port| port.parse::<u16>().ok())
             .ok_or("This isolated instance has no SubQ fixture server.")?;

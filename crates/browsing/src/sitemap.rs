@@ -14,7 +14,7 @@
 //!   replays them step by step and checks each page against the recording.
 
 use crate::playbook_versions::{self, VersionKind};
-use crate::{Browsing, site_of};
+use crate::{Browsing, site_of, when};
 use chrono::{DateTime, Local};
 use rusqlite::{Connection, params};
 use serde::{Deserialize, Serialize};
@@ -488,10 +488,6 @@ pub struct SiteMap {
     pub actions: usize,
 }
 
-fn when(ts: i64) -> DateTime<Local> {
-    crate::when(ts)
-}
-
 impl Browsing {
     /// Logs a page-changing action, if it happened on a focus site.
     pub fn record_action(&self, from_url: &str, step: &Step, to_url: &str) {
@@ -557,7 +553,7 @@ impl Browsing {
 
     /// Everything known about a site (8.1).
     pub fn site_map(&self, site: &str) -> SiteMap {
-        let site = site.trim().trim_start_matches("www.").to_ascii_lowercase();
+        let site = router::site::bare_host(site);
         // Pages from history (the user's visits and the agent's).
         let visits = self.history(&crate::HistoryQuery { site: Some(site.clone()), limit: 2_000, ..Default::default() });
         let mut pages: BTreeMap<String, MapPage> = BTreeMap::new();
@@ -657,7 +653,7 @@ impl Browsing {
         }
         let steps_json = serde_json::to_string(&steps).map_err(|e| e.to_string())?;
         let params_json = serde_json::to_string(&params).map_err(|e| e.to_string())?;
-        let site = site.trim_start_matches("www.").to_ascii_lowercase();
+        let site = router::site::bare_host(site);
         {
             // Saving under a name in use keeps the old steps as a version.
             let c = self.conn();
@@ -703,7 +699,7 @@ impl Browsing {
     }
 
     pub fn playbook(&self, site: &str, name: &str) -> Option<Playbook> {
-        let site = site.trim_start_matches("www.").to_ascii_lowercase();
+        let site = router::site::bare_host(site);
         self.playbooks(Some(&site)).into_iter().find(|p| p.name.eq_ignore_ascii_case(name))
     }
 

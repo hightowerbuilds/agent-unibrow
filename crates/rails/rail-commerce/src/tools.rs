@@ -5,6 +5,7 @@
 
 use crate::ucp::{Client, Currency, Money, Reply, idempotency_key};
 use futures::future::BoxFuture;
+use router::args::check_keys;
 use router::{Effect, Tool, ToolOutput, ToolResult};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -20,18 +21,6 @@ pub fn tools(client: Arc<Client>) -> Vec<Arc<dyn Tool>> {
         Arc::new(CartCancel(client.clone())),
         Arc::new(CheckoutStart(client)),
     ]
-}
-
-fn check_keys(input: &Value, allowed: &[&str]) -> Result<(), String> {
-    if !(input.is_object() || input.is_null()) {
-        return Err("Invalid input: expected an object".into());
-    }
-    for k in input.as_object().into_iter().flat_map(|o| o.keys()) {
-        if !allowed.contains(&k.as_str()) {
-            return Err(format!("Invalid input: unknown field `{k}`"));
-        }
-    }
-    Ok(())
 }
 
 fn arg_str<'a>(input: &'a Value, key: &str) -> Result<&'a str, String> {

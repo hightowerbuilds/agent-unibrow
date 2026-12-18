@@ -104,13 +104,6 @@ impl PageModel {
     }
 }
 
-/// Parses a ref (`e1234` or `[e1234]`) into a backend DOM node id.
-/// Refs inside out-of-process frames (`f2e1234`) aren't plain refs; see
-/// [`parse_frame_ref`].
-pub fn parse_ref(r: &str) -> Option<i64> {
-    r.trim().trim_start_matches('[').trim_end_matches(']').strip_prefix('e')?.parse().ok()
-}
-
 /// Parses any ref: `e1234` gives `(None, 1234)`, `f2e1234` (an element in
 /// out-of-process frame 2) gives `(Some(2), 1234)`.
 pub fn parse_frame_ref(r: &str) -> Option<(Option<u32>, i64)> {
@@ -791,9 +784,9 @@ mod tests {
 
     #[test]
     fn refs_round_trip() {
-        assert_eq!(parse_ref("e97"), Some(97));
-        assert_eq!(parse_ref("[e97]"), Some(97));
-        assert_eq!(parse_ref("97"), None);
+        assert_eq!(parse_frame_ref("e97"), Some((None, 97)));
+        assert_eq!(parse_frame_ref("[e97]"), Some((None, 97)));
+        assert_eq!(parse_frame_ref("97"), None);
         assert_eq!(ref_for(97), "e97");
     }
 
@@ -868,7 +861,6 @@ mod tests {
         assert_eq!(parse_frame_ref("e97"), Some((None, 97)));
         assert_eq!(parse_frame_ref("[f2e97]"), Some((Some(2), 97)));
         assert_eq!(parse_frame_ref("f2x97"), None);
-        assert_eq!(parse_ref("f2e97"), None);
     }
 
     #[test]

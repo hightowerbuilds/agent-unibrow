@@ -129,8 +129,8 @@ impl Config {
     /// [`Config::sandbox`] when `$UNIBROW_DATA_DIR` is set, otherwise
     /// [`Config::for_user`].
     pub fn from_env(workspace: PathBuf, free_dir: PathBuf) -> Self {
-        match std::env::var_os("UNIBROW_DATA_DIR") {
-            Some(d) => Self::sandbox(Path::new(&d), workspace, free_dir),
+        match router::instance::data_dir() {
+            Some(d) => Self::sandbox(&d, workspace, free_dir),
             None => Self::for_user(free_dir),
         }
     }

@@ -11,25 +11,15 @@
 /// the always-allow list.
 pub const SCOPE_KEY: &str = "site_scope";
 
-/// The host a site key compares by: lowercase, no `www.`, no port.
-pub fn normalize_site(site: &str) -> String {
-    let s = site.trim().to_ascii_lowercase();
-    let s = s.split("://").last().unwrap_or(&s).to_string();
-    let host = s.split(['/', '?', '#']).next().unwrap_or("");
-    let host = match host.rsplit_once(':') {
-        Some((h, port)) if port.chars().all(|c| c.is_ascii_digit()) => h,
-        _ => host,
-    };
-    host.strip_prefix("www.").unwrap_or(host).to_string()
-}
+use router::site::normalize;
 
 /// Whether `site` is one of `focus` or a subdomain of one.
 pub fn in_focus(site: &str, focus: &[String]) -> bool {
-    let site = normalize_site(site);
+    let site = normalize(site);
     if site.is_empty() {
         return false;
     }
-    focus.iter().map(|f| normalize_site(f)).filter(|f| !f.is_empty()).any(|f| {
+    focus.iter().map(|f| normalize(f)).filter(|f| !f.is_empty()).any(|f| {
         site == f || site.ends_with(&format!(".{f}"))
     })
 }

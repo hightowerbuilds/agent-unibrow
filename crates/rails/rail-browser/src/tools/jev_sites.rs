@@ -424,7 +424,7 @@ fn candidate_spans(text: &str, site_words: &[String]) -> Vec<String> {
 
 /// The words of a site's name: "www.sweetwater.com" → ["sweetwater"].
 pub fn site_words(site: &str) -> Vec<String> {
-    let s = site.trim_start_matches("www.").to_lowercase();
+    let s = router::site::bare_host(site);
     let stem = s.rsplit_once('.').map(|(a, _)| a).unwrap_or(&s);
     stem.split(['.', '-']).filter(|w| w.len() > 2).map(str::to_string).collect()
 }

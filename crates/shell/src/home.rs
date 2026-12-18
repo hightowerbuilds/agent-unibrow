@@ -367,7 +367,7 @@ fn theme_css(layout: &Layout) -> String {
 /// policy).
 pub fn folder(which: &str) -> Option<std::path::PathBuf> {
     let data = rail_browser::data_dir();
-    let test = std::env::var_os("UNIBROW_DATA_DIR").is_some();
+    let test = router::instance::isolated();
     Some(match which {
         "workspace" => rail_browser::workspace::ensure(),
         "data" => data,
@@ -546,7 +546,7 @@ pub fn state(store: &Browsing, chats: Option<&chats::Chats>, status: &Status) ->
         .focus_sites()
         .into_iter()
         .map(|f| {
-            let key = f.site.trim_start_matches("www.").to_ascii_lowercase();
+            let key = router::site::bare_host(&f.site);
             let line = jev_line(status.jev_progress.get(&key).map(String::as_str), jev.get(&key));
             let pb = playbooks.get(&f.site).or_else(|| playbooks.get(&key)).copied().unwrap_or(0);
             json!({"site": f.site, "label": f.label, "url": format!("https://{}/", f.site), "jev": line, "playbooks": pb})

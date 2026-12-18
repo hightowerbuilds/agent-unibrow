@@ -18,7 +18,8 @@ and [qualification and rollback instructions](docs/RELEASE_CHECKS.md).
 crates/
   shell/            GPUI app: conversation, content area, trace pane, approvals
   agent-core/       Claude session loop, tools, streaming
-  router/           Intent → rail selection (Rail trait)
+  router/           Intent → rail selection (Rail trait); shared site keys,
+                    tool-input checks and the isolated-instance check
   policy/           Vault, allowlist, spend caps, approval gates
   trace/            Append-only action log
   page-model/       A11y tree + DOM + screenshot → structured input

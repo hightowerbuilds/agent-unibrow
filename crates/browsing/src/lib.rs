@@ -167,8 +167,7 @@ pub fn site_of(url: &str) -> Option<String> {
     if !matches!(u.scheme(), "http" | "https") {
         return None;
     }
-    let host = u.host_str()?.to_ascii_lowercase();
-    Some(host.strip_prefix("www.").unwrap_or(&host).to_string())
+    Some(router::site::bare_host(u.host_str()?))
 }
 
 /// The URL as history keeps it: without the `#fragment`, which only
@@ -183,14 +182,14 @@ pub fn history_url(url: &str) -> String {
     }
 }
 
-fn when(ts: i64) -> DateTime<Local> {
+/// A saved Unix time as a local date and time.
+pub(crate) fn when(ts: i64) -> DateTime<Local> {
     Local.timestamp_opt(ts, 0).single().unwrap_or_else(Local::now)
 }
 
 impl Browsing {
     pub fn default_path() -> PathBuf {
-        std::env::var_os("UNIBROW_DATA_DIR")
-            .map(PathBuf::from)
+        router::instance::data_dir()
             .unwrap_or_else(|| dirs::data_local_dir().unwrap_or_else(std::env::temp_dir).join("agent-unibrow"))
             .join("browsing.sqlite3")
     }
@@ -359,8 +358,7 @@ impl Browsing {
             args.push(pat.clone().into());
             args.push(pat.into());
         }
-        if let Some(site) = q.site.as_ref().map(|s| s.trim().to_ascii_lowercase()).filter(|s| !s.is_empty()) {
-            let site = site.strip_prefix("www.").unwrap_or(&site).to_string();
+        if let Some(site) = q.site.as_ref().map(|s| router::site::bare_host(s)).filter(|s| !s.is_empty()) {
             sql.push_str(" AND (site = ? OR site LIKE ?)");
             args.push(site.clone().into());
             args.push(format!("%.{site}").into());

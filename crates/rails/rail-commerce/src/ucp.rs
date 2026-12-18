@@ -250,7 +250,7 @@ impl Client {
         let with_scheme = if t.contains("://") { t.to_string() } else { format!("https://{t}") };
         let u = url::Url::parse(&with_scheme).map_err(|_| format!("Invalid input: `{t}` isn't a site"))?;
         let host = u.host_str().ok_or_else(|| format!("Invalid input: `{t}` isn't a site"))?;
-        Ok(host.trim_start_matches("www.").to_lowercase())
+        Ok(router::site::bare_host(host))
     }
 
     fn manifest_url(&self, site: &str) -> String {

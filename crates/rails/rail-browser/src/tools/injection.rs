@@ -300,7 +300,7 @@ fn asks_for_data(text: &str) -> bool {
 
 /// Hosts named in `text` other than the page's own (and its subdomains).
 fn other_sites(text: &str, page_host: &str) -> Vec<String> {
-    let page = page_host.trim_start_matches("www.").to_lowercase();
+    let page = router::site::bare_host(page_host);
     let mut out: Vec<String> = Vec::new();
     for raw in text.split(|c: char| c.is_whitespace() || "\"'<>()[]“”,".contains(c)) {
         let t = raw.trim_end_matches(['.', ';', ':', '!', '?']).to_lowercase();
@@ -320,7 +320,7 @@ fn other_sites(text: &str, page_host: &str) -> Vec<String> {
             }
             h.to_string()
         };
-        let bare = host.split(':').next().unwrap_or("").trim_start_matches("www.").to_string();
+        let bare = router::site::bare_host(host.split(':').next().unwrap_or(""));
         if bare.is_empty() || bare == page || bare.ends_with(&format!(".{page}")) || page.ends_with(&format!(".{bare}")) {
             continue;
         }

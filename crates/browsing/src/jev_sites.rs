@@ -88,7 +88,7 @@ impl JevSite {
 }
 
 fn norm(site: &str) -> String {
-    site.trim_start_matches("www.").to_ascii_lowercase()
+    router::site::bare_host(site)
 }
 
 impl Browsing {

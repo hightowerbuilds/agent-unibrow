@@ -13,6 +13,7 @@ pub mod google;
 
 use chrono::{DateTime, Duration, FixedOffset, Local, NaiveDate, NaiveDateTime, TimeZone};
 use futures::future::BoxFuture;
+use router::args::check_keys;
 use router::{Effect, Tool, ToolContext, ToolOutput, ToolResult};
 use serde_json::{Value, json};
 use std::sync::Arc;
@@ -182,15 +183,6 @@ pub fn describe(event: &Value) -> String {
         line.push_str(" | tentative");
     }
     line
-}
-
-fn check_keys(input: &Value, allowed: &[&str]) -> Result<(), String> {
-    if let Some(o) = input.as_object() {
-        if let Some(k) = o.keys().find(|k| !allowed.contains(&k.as_str())) {
-            return Err(format!("Invalid input: unknown field `{k}`"));
-        }
-    }
-    Ok(())
 }
 
 fn calendar_of(input: &Value) -> String {

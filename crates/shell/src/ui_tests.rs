@@ -30,7 +30,7 @@ fn isolate() {
         let _ = std::fs::remove_dir_all(&dir);
         std::fs::create_dir_all(&dir).expect("test data folder");
         // SAFETY: set once, under `serial()`, before a shell reads it.
-        unsafe { std::env::set_var("UNIBROW_DATA_DIR", &dir) };
+        unsafe { std::env::set_var(router::instance::DATA_DIR, &dir) };
     });
 }
 

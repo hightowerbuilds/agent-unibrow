@@ -223,18 +223,6 @@ impl Chats {
     pub fn change(&self, id: i64) -> Option<ChangeRecord> {
         self.query_changes("WHERE f.id = ?1", &[&id], true).into_iter().next()
     }
-
-    /// A chat item's operation id, if it has one (items from before the
-    /// change log don't).
-    pub fn item_op(&self, item: ItemId) -> Option<OpId> {
-        self.conn()
-            .query_row("SELECT replica, lamport FROM items WHERE id = ?1 AND lamport IS NOT NULL", params![item], |r| {
-                Ok(OpId { replica: r.get(0)?, lamport: r.get(1)? })
-            })
-            .optional()
-            .ok()
-            .flatten()
-    }
 }
 
 #[cfg(test)]
@@ -279,7 +267,12 @@ mod tests {
         // with chat items.
         let ops: Vec<OpId> = [a, b, u].iter().map(|id| chats.change(*id).unwrap().op).collect();
         assert!(ops.windows(2).all(|w| w[0].replica == w[1].replica && w[0].lamport < w[1].lamport));
-        let item_op = chats.item_op(msg).unwrap();
+        let item_op = chats
+            .conn()
+            .query_row("SELECT replica, lamport FROM items WHERE id = ?1", params![msg], |r| {
+                Ok(OpId { replica: r.get(0)?, lamport: r.get(1)? })
+            })
+            .unwrap();
         assert_eq!(item_op.replica, ops[0].replica);
         assert!(item_op.lamport < ops[0].lamport);
 

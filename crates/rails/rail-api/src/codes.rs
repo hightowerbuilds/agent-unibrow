@@ -139,7 +139,7 @@ impl Gmail {
 
 /// Newest first, but a sender matching the site asking comes first.
 fn rank(codes: &mut [CodeEmail], hint: Option<&str>) {
-    let name = hint.map(|h| h.trim_start_matches("www.").split('.').next().unwrap_or("").to_lowercase());
+    let name = hint.map(|h| router::site::bare_host(h).split('.').next().unwrap_or("").to_string());
     codes.sort_by_key(|c| {
         let matches = name.as_deref().is_some_and(|n| n.len() > 2 && (c.from.to_lowercase().contains(n) || c.subject.to_lowercase().contains(n)));
         (!matches, -c.received)

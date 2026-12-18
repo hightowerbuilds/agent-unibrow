@@ -3881,10 +3881,9 @@ fn save_screenshot(shot: &serde_json::Value, site: &str) -> Result<String, Strin
     use rail_browser::workspace;
     let data = shot["data"].as_str().ok_or("the page sent no picture")?;
     let bytes = base64::engine::general_purpose::STANDARD.decode(data).map_err(|e| e.to_string())?;
-    let test = crate::test_hooks::var("UNIBROW_DATA_DIR");
     let path = workspace::write_new(workspace::Folder::Screenshots, &workspace::stamped(site), "png", &bytes)?;
     // Never the user's clipboard from a test instance.
-    let copied = test.is_none() && copy_png(&bytes);
+    let copied = !router::instance::test() && copy_png(&bytes);
     let shown = match dirs::home_dir().and_then(|h| path.strip_prefix(&h).ok().map(|p| p.to_path_buf())) {
         Some(rel) => format!("~/{}", rel.display()),
         None => path.display().to_string(),

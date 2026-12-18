@@ -89,7 +89,7 @@ pub struct GoogleAuth {
 
 impl GoogleAuth {
     pub fn from_client_file() -> Result<Self, String> {
-        if std::env::var_os("UNIBROW_EXPERIMENT_PROFILE").is_some() {
+        if router::instance::experiment() {
             return Err("Google access is disabled in Experiment.".into());
         }
         let path = client_secret_path().ok_or("no config directory")?;
@@ -295,7 +295,7 @@ fn redirect_outcome(req: &str, state: &str) -> (&'static str, String, Option<Res
 }
 
 fn entry() -> Result<keyring::Entry, String> {
-    if std::env::var_os("UNIBROW_EXPERIMENT_PROFILE").is_some() {
+    if router::instance::experiment() {
         return Err("Google credentials are unavailable in Experiment.".into());
     }
     keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER).map_err(|e| format!("keyring unavailable: {e}"))

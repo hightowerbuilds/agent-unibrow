@@ -187,9 +187,7 @@ impl Jev {
     /// The models with saved keys, if there are any. Isolated test
     /// instances only use them when `UNIBROW_ALLOW_JEV=1`.
     pub fn from_saved_key() -> Option<Self> {
-        let test_instance =
-            std::env::var_os("UNIBROW_DATA_DIR").is_some() && std::env::var_os("UNIBROW_EXPERIMENT_PROFILE").is_none()
-                && std::env::var("UNIBROW_ALLOW_JEV").as_deref() != Ok("1");
+        let test_instance = router::instance::test() && std::env::var("UNIBROW_ALLOW_JEV").as_deref() != Ok("1");
         if test_instance {
             return None;
         }

@@ -298,4 +298,7 @@ pub struct CheckoutQuote {
     pub url: String,
     pub terms: String,
 }
+pub mod args;
+pub mod instance;
 pub mod privacy;
+pub mod site;

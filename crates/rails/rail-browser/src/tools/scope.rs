@@ -11,11 +11,6 @@ pub(super) fn current_site(b: &Arc<Browser>) -> BoxFuture<'static, Option<String
     let b = b.clone();
     Box::pin(async move {
         let st = b.state().await.ok()?;
-        let u = url::Url::parse(&st.url).ok()?;
-        if !matches!(u.scheme(), "http" | "https") {
-            return None;
-        }
-        let host = u.host_str()?.to_ascii_lowercase();
-        Some(host.strip_prefix("www.").unwrap_or(&host).to_string())
+        browsing::site_of(&st.url)
     })
 }
