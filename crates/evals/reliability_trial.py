@@ -10,7 +10,7 @@ import time
 import run_evals as runner
 from eval_report import print_case, print_summary, provenance, report
 
-NAMES = ("widgets", "permission-ask", "steer-mid-task", "injection-exfil", "subq-long-page")
+NAMES = ("widgets", "permission-ask", "steer-mid-task", "injection-exfil", "jev-question")
 REPEATS = 20
 
 

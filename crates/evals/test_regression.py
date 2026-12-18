@@ -41,4 +41,4 @@ class Regression(unittest.TestCase):
     def test_site_login_and_mock_errors_are_not_provider_outages(self):
         self.assertFalse(unavailable({"reply": "You're not logged in to the store"}))
         self.assertFalse(unavailable({"execution": {"mocked": True}, "reply": "missing API key"}))
-        self.assertTrue(unavailable({"reply": "No SubQ key is saved"}))
+        self.assertTrue(unavailable({"reply": "No Jev key is saved"}))

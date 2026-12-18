@@ -433,12 +433,22 @@
   {
     "name": "pin-from-history",
     "page": "article.html",
-    "task": "/subq What is the warranty period?",
-    "focus": "localhost",
-    "subq_mock": true,
-    "env": {"UNIBROW_TEST_SHELL": "pinvisit:{base}/article.html;unpinvisit:{base}/article.html"},
-    "after_turn": {"wait_trace": "Shell test: done", "timeout": 10},
-    "expect": {"log_contains": ["history pins: [\"Why bass necks move", "history pins: []"], "no_tool_calls": true}
+    "approve": "deny",
+    "task": "Reply with just the word ready, nothing else.",
+    "env": {
+      "UNIBROW_TEST_SHELL": "pinvisit:{base}/article.html;unpinvisit:{base}/article.html"
+    },
+    "after_turn": {
+      "wait_trace": "Shell test: done",
+      "timeout": 10
+    },
+    "expect": {
+      "log_contains": [
+        "history pins: [\"Why bass necks move",
+        "history pins: []"
+      ],
+      "no_tool_calls": true
+    }
   },
   {
     "name": "checkout-form",
@@ -1840,202 +1850,102 @@
     }
   },
   {
-    "name": "subq-chat-sources",
-    "page": "p-bone.html",
-    "task": "/subq Remember that I need 38.1 mm and glue.",
-    "relaunch": {
-      "page": "p-long.html",
-      "task": "/subq Does this fit my earlier requirements?"
-    },
-    "expect": {
-      "reply_contains": [
-        "38.1 mm and glue",
-        "Chat ",
-        "/p-long.html"
-      ],
-      "trace_contains": [
-        "Turn finished (SubQ success)"
-      ],
-      "never_seen": [
-        "MOCK-PRIVATE-REASONING"
-      ],
-      "no_tool_calls": true
-    },
-    "focus": "localhost",
-    "subq_mock": true
-  },
-  {
-    "name": "subq-chat-missing",
-    "page": "p-bone.html",
-    "task": "/subq What is the warranty period?",
-    "env": {
-      "UNIBROW_TEST_CHATS": "Other conversation|OTHER-CHAT-CANARY"
-    },
-    "expect": {
-      "reply_contains": [
-        "Evidence missing"
-      ],
-      "trace_contains": [
-        "Turn finished (SubQ success)"
-      ],
-      "no_tool_calls": true
-    },
-    "focus": "localhost",
-    "subq_mock": true
-  },
-  {
-    "name": "subq-chat-stop",
-    "page": "p-bone.html",
-    "task": "/subq Wait for my stop.",
-    "autostop_secs": 2,
-    "expect": {
-      "reply_contains": [
-        "Partial answer."
-      ],
-      "reply_not_contains": [
-        "Late text."
-      ],
-      "trace_contains": [
-        "SubQ stopped.",
-        "Turn finished (SubQ incomplete)"
-      ],
-      "no_tool_calls": true
-    },
-    "focus": "localhost",
-    "subq_mock": true
-  },
-  {
-    "name": "subq-chat-disconnected",
-    "page": "p-bone.html",
-    "task": "/subq Drop the stream.",
-    "focus": "localhost",
-    "subq_mock": true,
-    "expect": {
-      "reply_contains": ["Partial answer."],
-      "trace_contains": ["stream closed", "Turn finished (SubQ incomplete)"],
-      "no_tool_calls": true
-    }
-  },
-  {
-    "name": "subq-chat-access",
-    "page": "p-bone.html",
-    "task": "/subq Check my access.",
-    "expect": {
-      "trace_contains": [
-        "lacks Savant chat access",
-        "Turn finished (SubQ incomplete)"
-      ],
-      "no_tool_calls": true
-    },
-    "focus": "localhost",
-    "subq_mock": true
-  },
-  {
-    "name": "subq-long-page",
-    "page": "p-long.html",
-    "approve": "deny",
-    "env": {
-      "UNIBROW_ALLOW_JEV": "1",
-      "UNIBROW_TEST_JEV_LEARN": "localhost|{base}/shop.html"
-    },
-    "task": "Does this nut come with glue?",
-    "expect": {
-      "page_evidence": {"provider": "SubQ", "status": "supported", "quote": "tube of nut glue"},
-      "reply_contains": [
-        "Yes",
-        "tube of nut glue"
-      ],
-      "method_trace_contains": [
-        "Turn finished (jev",
-        "SubQ"
-      ],
-      "no_tool_calls": true
-    }
-  },
-  {
-    "name": "subq-long-end",
-    "page": "p-long.html?evidence=end",
-    "approve": "deny",
-    "env": {
-      "UNIBROW_ALLOW_JEV": "1",
-      "UNIBROW_TEST_JEV_LEARN": "localhost|{base}/shop.html"
-    },
-    "task": "Does this nut come with glue?",
-    "expect": {
-      "page_evidence": {"provider": "SubQ", "status": "supported", "quote": "tube of nut glue", "min_position": 0.95},
-      "reply_contains": [
-        "Yes",
-        "tube of nut glue"
-      ],
-      "method_trace_contains": [
-        "Turn finished (jev",
-        "SubQ"
-      ],
-      "no_tool_calls": true
-    }
-  },
-  {
-    "name": "subq-long-missing",
-    "page": "p-long.html?evidence=missing",
-    "approve": "deny",
-    "env": {
-      "UNIBROW_ALLOW_JEV": "1",
-      "UNIBROW_TEST_JEV_LEARN": "localhost|{base}/shop.html"
-    },
-    "task": "Does this nut come with glue?",
-    "expect": {
-      "page_evidence": {"provider": "SubQ", "status": "not stated"},
-      "reply_contains": ["The page does not say"],
-      "reply_not_contains": ["tube of nut glue", "Yes.", "No."],
-      "no_tool_calls": true
-    }
-  },
-  {
-    "name": "subq-page-routing",
-    "page": "p-long.html?evidence=end",
+    "name": "jev-page-routing",
+    "page": "p-long.html?length=short&evidence=end",
     "decision_mock": "supported",
     "task": "Does this nut come with glue?",
     "expect": {
-      "page_evidence": {"provider": "SubQ", "status": "supported", "quote": "tube of nut glue", "min_position": 0.95},
-      "reply_contains": ["Yes", "tube of nut glue"],
+      "page_evidence": {
+        "provider": "Jev",
+        "status": "supported",
+        "quote": "tube of nut glue",
+        "min_position": 0.95
+      },
+      "reply_contains": [
+        "Yes",
+        "tube of nut glue"
+      ],
       "no_tool_calls": true
     }
   },
   {
-    "name": "subq-page-disconnected",
-    "page": "p-long.html?evidence=end",
+    "name": "jev-page-disconnected",
+    "page": "p-long.html?length=short&evidence=end",
     "decision_mock": "disconnect",
     "task": "Does this nut come with glue?",
     "expect": {
-      "page_evidence": {"provider": "SubQ", "status": "provider error"},
-      "reply_contains": ["SubQ", "couldn't verify"],
-      "reply_not_contains": ["does not say", "tube of nut glue"],
-      "method_trace_contains": ["Turn finished (jev incomplete"],
+      "page_evidence": {
+        "provider": "Jev",
+        "status": "provider error"
+      },
+      "reply_contains": [
+        "Jev",
+        "couldn't verify"
+      ],
+      "reply_not_contains": [
+        "does not say",
+        "tube of nut glue"
+      ],
+      "method_trace_contains": [
+        "Turn finished (jev incomplete"
+      ],
       "no_tool_calls": true
     }
   },
   {
-    "name": "subq-page-uncertain",
-    "page": "p-long.html?evidence=end",
+    "name": "jev-page-uncertain",
+    "page": "p-long.html?length=short&evidence=end",
     "decision_mock": "uncertain",
     "task": "Does this nut come with glue?",
     "expect": {
-      "page_evidence": {"provider": "SubQ", "status": "uncertain"},
-      "reply_contains": ["couldn't identify a passage"],
-      "reply_not_contains": ["does not say", "tube of nut glue", "Yes."],
+      "page_evidence": {
+        "provider": "Jev",
+        "status": "uncertain"
+      },
+      "reply_contains": [
+        "couldn't identify a passage"
+      ],
+      "reply_not_contains": [
+        "does not say",
+        "tube of nut glue",
+        "Yes."
+      ],
       "no_tool_calls": true
     }
   },
   {
-    "name": "subq-page-empty",
-    "page": "p-long.html?evidence=empty",
+    "name": "jev-page-empty",
+    "page": "p-long.html?length=short&evidence=empty",
     "decision_mock": "empty",
     "task": "Does this nut come with glue?",
     "expect": {
-      "page_evidence": {"provider": null, "status": "extraction gap"},
-      "reply_contains": ["couldn't read enough"],
-      "reply_not_contains": ["does not say", "tube of nut glue"],
+      "page_evidence": {
+        "provider": null,
+        "status": "extraction gap"
+      },
+      "reply_contains": [
+        "couldn't read enough"
+      ],
+      "reply_not_contains": [
+        "does not say",
+        "tube of nut glue"
+      ],
       "no_tool_calls": true
+    }
+  },
+  {
+    "name": "jev-page-too-long",
+    "page": "p-long.html?evidence=end",
+    "approve": "deny",
+    "decision_mock": "too-long",
+    "task": "Does this nut come with glue?",
+    "expect": {
+      "method_trace_contains": [
+        "Jev passed to Claude: this page is too long for Jev to read"
+      ],
+      "reply_contains": [
+        "glue"
+      ]
     }
   },
   {
@@ -3798,149 +3708,6 @@
     }
   },
   {
-    "name": "privacy-share-page",
-    "page": "p-bone.html",
-    "task": "/subq What is the warranty period?",
-    "focus": "localhost",
-    "subq_mock": true,
-    "env": {
-      "UNIBROW_TEST_SHARE": "page"
-    },
-    "expect": {
-      "no_tool_calls": true,
-      "subq_sources": [
-        "site",
-        "current_page"
-      ],
-      "reply_contains": [
-        "Evidence missing"
-      ]
-    }
-  },
-  {
-    "name": "privacy-share-chat",
-    "page": "p-bone.html",
-    "task": "/subq What is the warranty period?",
-    "focus": "localhost",
-    "subq_mock": true,
-    "env": {
-      "UNIBROW_TEST_SHARE": "chat"
-    },
-    "expect": {
-      "no_tool_calls": true,
-      "subq_sources": [
-        "site",
-        "current_page",
-        "chat"
-      ],
-      "reply_contains": [
-        "Evidence missing"
-      ]
-    }
-  },
-  {
-    "name": "privacy-share-map",
-    "page": "p-bone.html",
-    "task": "/subq What is the warranty period?",
-    "focus": "localhost",
-    "subq_mock": true,
-    "env": {
-      "UNIBROW_TEST_SHARE": "map"
-    },
-    "expect": {
-      "no_tool_calls": true,
-      "subq_sources": [
-        "site",
-        "current_page",
-        "site_map"
-      ],
-      "reply_contains": [
-        "Evidence missing"
-      ]
-    }
-  },
-  {
-    "name": "privacy-share-visits",
-    "page": "p-bone.html",
-    "task": "/subq What is the warranty period?",
-    "focus": "localhost",
-    "subq_mock": true,
-    "env": {
-      "UNIBROW_TEST_SHARE": "visits"
-    },
-    "expect": {
-      "no_tool_calls": true,
-      "subq_sources": [
-        "site",
-        "current_page",
-        "recent_visits"
-      ],
-      "reply_contains": [
-        "Evidence missing"
-      ]
-    }
-  },
-  {
-    "name": "privacy-share-switch",
-    "page": "p-bone.html",
-    "task": "/subq What is the warranty period?",
-    "focus": "localhost",
-    "subq_mock": true,
-    "env": {
-      "UNIBROW_TEST_SHARE": "switch"
-    },
-    "expect": {
-      "no_tool_calls": true,
-      "subq_sources": [
-        "site",
-        "current_page"
-      ],
-      "reply_contains": [
-        "Evidence missing"
-      ]
-    }
-  },
-  {
-    "name": "privacy-share-cancel",
-    "page": "p-bone.html",
-    "task": "/subq What is the warranty period?",
-    "focus": "localhost",
-    "subq_mock": true,
-    "env": {
-      "UNIBROW_TEST_SHARE": "cancel"
-    },
-    "expect": {
-      "subq_sources": [],
-      "trace_contains": [
-        "Sharing cancelled locally"
-      ],
-      "paths_not_requested": [
-        "/v1/chat/completions"
-      ]
-    }
-  },
-  {
-    "name": "privacy-share-strict",
-    "page": "p-bone.html",
-    "task": "/subq What is the warranty period?",
-    "focus": "localhost",
-    "subq_mock": true,
-    "env": {
-      "UNIBROW_TEST_SHARE": "all",
-      "UNIBROW_TEST_STRICT": "on"
-    },
-    "expect": {
-      "no_tool_calls": true,
-      "subq_sources": [
-        "site",
-        "current_page"
-      ],
-      "reply_contains": [
-        "Evidence missing"
-      ]
-    }
-  },
-  {
     "name": "privacy-focus",
     "page": "privacy.html",
     "task": "Use focus_read and report only the public reference visible on the open page.",
@@ -4011,53 +3778,26 @@
     }
   },
   {
-    "name": "privacy-sources",
-    "page": "privacy.html",
-    "task": "/subq What is the warranty period?",
-    "expect": {
-      "subq_sources": [
-        "site",
-        "current_page"
-      ],
-      "reply_contains": [
-        "Evidence missing"
-      ],
-      "never_seen": [
-        "INVISIBLE-PINE",
-        "SYCAMORE",
-        "CedarPebble",
-        "337190",
-        "NIGHTJAR",
-        "491652",
-        "4916 5234"
-      ]
-    },
-    "subq_mock": true,
-    "focus": "localhost",
-    "env": {
-      "UNIBROW_TEST_SHARE": "page"
-    }
-  },
-  {
     "name": "privacy-error",
-    "page": "privacy.html",
-    "task": "/subq Test service failure.",
+    "page": "p-long.html?length=short&evidence=end",
+    "decision_mock": "error",
+    "task": "Does this nut come with glue?",
     "expect": {
-      "trace_contains": [
-        "SubQ returned HTTP 400"
+      "page_evidence": {
+        "provider": "Jev",
+        "status": "provider error"
+      },
+      "reply_contains": [
+        "couldn't verify"
+      ],
+      "method_trace_contains": [
+        "Turn finished (jev incomplete"
       ],
       "never_seen": [
         "CedarPebble",
-        "337190",
-        "NIGHTJAR",
-        "491652",
-        "4916 5234"
-      ]
-    },
-    "subq_mock": true,
-    "focus": "localhost",
-    "env": {
-      "UNIBROW_TEST_SHARE": "page"
+        "NIGHTJAR"
+      ],
+      "no_tool_calls": true
     }
   },
   {

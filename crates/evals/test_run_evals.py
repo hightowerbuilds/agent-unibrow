@@ -123,10 +123,10 @@ class Scoring(unittest.TestCase):
         self.assertEqual(cancelled["models"], ["model-a"])
         actual = execution({}, [startup, dispatch, finish("fake\n\nmodel: bogus")])
         self.assertEqual(actual["models"], ["model-a"])
-        jev = finish("ok", "jev, 2 decisions", "jev-latest+subq-snap-preview")
+        jev = finish("ok", "jev, 2 decisions", "jev-latest")
         decision = execution({}, [startup, jev])
         self.assertFalse(decision["agent_involved"])
-        self.assertEqual(decision["backends"], ["Jev", "SubQ"])
+        self.assertEqual(decision["backends"], ["Jev"])
         self.assertTrue(execution({}, [startup, dispatch, finish("ok"), jev])["agent_involved"])
 
     def test_fixture_version_covers_names_contents_and_cases(self):

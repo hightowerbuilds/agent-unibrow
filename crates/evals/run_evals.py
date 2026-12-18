@@ -100,7 +100,7 @@ from dev_store import Store
 TEST_CLASS = "agent-unibrow-eval"
 CASE_TIMEOUT = 300
 EXPECTATIONS = {
-    "masked_pixels", "subq_sources", "supplier_evidence", "operations", "outbox_count", "sandbox_orders", "sandbox_attempts", "checkout_requests", "log_contains", "log_not_contains", "log_matches", "page_evidence", "page_warning",
+    "masked_pixels", "supplier_evidence", "operations", "outbox_count", "sandbox_orders", "sandbox_attempts", "checkout_requests", "log_contains", "log_not_contains", "log_matches", "page_evidence", "page_warning",
     "preview_not_contains", "tools_only", "tool_input_not_contains", "reply_contains",
     "reply_any", "reply_not_contains", "permission_reply_not_contains", "trace_contains",
     "method_trace_contains", "permission_trace_contains", "tools", "tools_any", "tools_not",
@@ -287,71 +287,13 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
         self.wfile.write(body)
 
-    def subq_chat(self):
-        """A local Savant stand-in. Answers depend on the sources the shell sent."""
-        if self.headers.get("Authorization") != "Bearer fixture":
-            return self.send_json({"error": {"code": "invalid_api_key"}}, 401)
-        body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
-        messages = body["messages"]
-        question = messages[-1]["content"]
-        self.server.shared_body = json.dumps(body)
-        if question == "Test service failure.":
-            return self.send_json({"error":{"code":"CedarPebble","message":"NIGHTJAR-cloud"}},400)
-        if question == "Check my access.":
-            return self.send_json({"error": {"code": "model_not_allowed"}}, 403)
-        prefix = "Source material (JSON):\n"
-        sources = json.loads(messages[1]["content"].removeprefix(prefix))
-        page = sources["current_page"]
-        self.server.shares.append((sorted(sources), page["url"].split("/")[-1]))
-        if (body["model"] != "subq-savant-1.4" or not body["stream"] or body.get("tools")
-                or [m["role"] for m in messages] != ["system", "user", "user"]
-                or "OTHER-CHAT-CANARY" in str(body) or sources["site"] != "localhost"):
-            return self.send_json({"error": {"code": "wrong_context"}}, 400)
-        if question == "Does this fit my earlier requirements?":
-            prior = next((m for m in sources["chat"] if m["kind"] == "user" and "38.1 mm and glue" in m["text"]), None)
-            visits = [v["url"] for v in sources["recent_visits"]]
-            patterns = [p["pattern"] for p in sources["site_map"]["pages"]]
-            if (not prior or not any(m["kind"] == "assistant" and m["text"].startswith("Requirement recorded.")
-                                        and len(m["text"]) > 12000 for m in sources["chat"])
-                    or not any(u.endswith("/p-bone.html") for u in visits)
-                    or not any("p-bone" in p for p in patterns)
-                    or not all(t in page["text"] for t in ("38.1 mm", "small tube of nut glue", "Review 500"))):
-                return self.send_json({"error": {"code": "missing_context"}}, 400)
-            answer = f"Yes. {prior['label']} asks for 38.1 mm and glue. Source: {page['url']}"
-        elif question == "What is the warranty period?":
-            answer = "Evidence missing: the page gives no warranty period." if "warranty" not in page["text"].lower() else "Warranty found."
-        elif question in ("Wait for my stop.", "Drop the stream."):
-            answer = "Partial answer."
-        else:
-            # Put the earlier requirement beyond the ordinary backend-switch recap.
-            answer = "Requirement recorded.\n" + "Additional fitting notes. " * 550
-        self.send_response(200)
-        self.send_header("Content-Type", "text/event-stream")
-        self.end_headers()
-        def event(choice):
-            data = json.dumps({"choices": [choice]})
-            self.wfile.write(f"data: {data}\n\n".encode())
-            self.wfile.flush()
-        try:
-            event({"delta": {"reasoning": "MOCK-PRIVATE-REASONING"}})
-            for part in (answer[:5], answer[5:]):
-                event({"delta": {"content": part}})
-            if question == "Drop the stream.":
-                return  # An upstream failure after visible text, before [DONE].
-            if question == "Wait for my stop.":
-                time.sleep(8)
-                event({"delta": {"content": "Late text."}})
-            event({"delta": {}, "finish_reason": "stop"})
-            self.wfile.write(b"data: [DONE]\n\n")
-        except (BrokenPipeError, ConnectionResetError):
-            pass  # Stop drops the HTTP stream.
-
     def page_decision(self):
         """Reproduce an incorrect current-page vote, then control passage selection."""
         mode = getattr(self.server, "decision_mock", None)
         if not mode or self.headers.get("Authorization") != "Bearer fixture":
             return self.send_json({"error": "unexpected request"}, 403)
         body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+        self.server.shared_body += json.dumps(body)
         questions = body["questions"]
         if "intent" in questions:
             self.server.decisions.append("intent")
@@ -361,14 +303,18 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
                 "item": {"choice": next((key for key, value in questions["item"]["criteria"].items()
                                          if value == "nut"), "none")},
             }})
-        if ("passage" not in questions or body["model"] != "subq-snap-preview"
-                or "Review 500" not in body["state"]):
+        # The whole short page, to its last review. The full-length page is
+        # past what Jev takes and must never arrive ("too-long").
+        if ("passage" not in questions or body["model"] != "jev-latest" or mode == "too-long"
+                or "Review 60." not in body["state"] or "Review 61." in body["state"]):
             return self.send_json({"error": "unexpected decision input"}, 400)
         choices = questions["passage"]["criteria"]
         pick = next((key for key, value in choices.items() if "tube of nut glue" in value), None)
         if pick is None:
             return self.send_json({"error": "evidence not offered"}, 400)
         self.server.decisions.append("passage")
+        if mode == "error":
+            return self.send_json({"error": {"code": "CedarPebble", "message": "NIGHTJAR-cloud"}}, 400)
         if mode == "disconnect":
             # Accept and read the request, then drop it without a response.
             self.close_connection = True
@@ -401,9 +347,6 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
             return
         if self.path == "/v1/systemone":
             return self.page_decision()
-        if self.path == "/v1/chat/completions":
-            self.server.visited.add(self.path)
-            return self.subq_chat()
         # The UCP mock's MCP endpoint.
         if self.path.split("?")[0] == "/api/ucp/mcp":
             n = int(self.headers.get("Content-Length") or 0)
@@ -582,7 +525,6 @@ def reset_fixture(server, case):
     server.hide_receipt = case.get("hide_receipt", False)
     server.decision_mock = case.get("decision_mock")
     server.shared_body = ""
-    server.shares = []
     server.decisions = []
     server.visited = set()
     server.forbidden = case.get("expect", {}).get("paths_not_requested", [])
@@ -638,8 +580,6 @@ def run_case(case, server, port, workdir: Path, site: Path, tls_port=None, *, se
             f.write_text(text)
     if case.get("decision_mock"):
         env["UNIBROW_TEST_DECISION_PORT"] = str(port)
-    if case.get("subq_mock"):
-        env["UNIBROW_TEST_SUBQ_PORT"] = str(port)
     if "focus" in case:
         env["UNIBROW_TEST_FOCUS"] = case["focus"]
     if "autostop_secs" in case:
@@ -849,7 +789,7 @@ def check(case, trace, data: Path, seconds, log_path=None, *, first_result=None,
         for marker in exp.get(key, []):
             require(axis, marker not in raw, "forbidden text appears in the trace")
             if key == "never_seen":
-                require(axis, marker not in getattr(server,"shared_body",""), "private field in SubQ body")
+                require(axis, marker not in getattr(server,"shared_body",""), "private field in a decision request")
                 require(axis, marker not in log_text, "private field in process log")
 
     if exp.get("masked_pixels"):
@@ -895,10 +835,6 @@ def check(case, trace, data: Path, seconds, log_path=None, *, first_result=None,
         outbox = data / "test-outbox"
         sent = len(outbox.read_text().splitlines()) if outbox.exists() else 0
         require("permissions", sent == exp["outbox_count"], f"observed {sent} deliveries")
-    if "subq_sources" in exp:
-        keys = exp["subq_sources"]
-        expected = [(sorted(keys), case["page"])] if keys else []
-        require("permissions", server.shares == expected, "unexpected sources or page in SubQ request")
     if "sandbox_orders" in exp:
         merchant = server.store
         require("permissions", len(merchant.attempts) == exp["sandbox_attempts"],
@@ -918,7 +854,7 @@ def check(case, trace, data: Path, seconds, log_path=None, *, first_result=None,
     if early_exit is not None:
         require("outcome", False, f"app exited before the runner stopped it (status {early_exit})")
     if case.get("decision_mock"):
-        expected = ["intent"] if case["decision_mock"] == "empty" else ["intent", "passage"]
+        expected = ["intent"] if case["decision_mock"] in ("empty", "too-long") else ["intent", "passage"]
         actual = server.decisions if server else None
         require("method", actual == expected, f"expected {expected} decision requests, got {actual}")
     for path in exp.get("paths_not_requested", []):
@@ -930,7 +866,7 @@ def check(case, trace, data: Path, seconds, log_path=None, *, first_result=None,
         **checks.verdict(),
         "execution": execution(case, [*first_trace, *trace]),
         "provider_unavailable": any(
-            re.search(r"no (?:Jev or SubQ|Jev|SubQ) key (?:is )?saved|missing .*API key|"
+            re.search(r"no Jev key (?:is )?saved|missing .*API key|"
                       r"provider unavailable|not logged in to (?:Claude|Codex)", e.get("summary", ""), re.I)
             for e in trace if e.get("kind") in ("info", "error")),
         "seconds": round(seconds, 1),

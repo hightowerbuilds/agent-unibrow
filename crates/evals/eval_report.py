@@ -87,16 +87,11 @@ def execution(case, trace):
         elif kind == "assistant" and summary.startswith("Turn finished"):
             # The reply itself can contain text resembling a model label.
             model = detail.rpartition("\n\nmodel: ")[2].partition("\n")[0].strip()
-            if summary in ("Turn finished (share cancelled)", "Turn finished (local order)"):
+            if summary == "Turn finished (local order)":
                 routes.append({"backend":"none","model":"none","agent_involved":False})
             elif summary.startswith("Turn finished (jev"):
-                for name in model.split("+"):
-                    backend = {"jev": "Jev", "subq": "SubQ", "no provider": "none"}.get(
-                        name.lower().split("-")[0], "unknown")
-                    routes.append({"backend": backend, "model": name or "unknown",
-                                   "agent_involved": False})
-            elif summary.startswith("Turn finished (SubQ "):
-                routes.append({"backend": "SubQ", "model": model or "unknown", "agent_involved": False})
+                backend = {"jev": "Jev", "no provider": "none"}.get(model.lower().split("-")[0], "unknown")
+                routes.append({"backend": backend, "model": model or "unknown", "agent_involved": False})
             else:
                 if pending is None:
                     pending = {"backend": configured, "model": "unknown", "agent_involved": True}
@@ -111,7 +106,7 @@ def execution(case, trace):
         "backends": sorted({r["backend"] for r in routes}) or [fallback],
         "models": sorted({r["model"] for r in routes}) or [fallback],
         "agent_involved": None if unknown else any(r["agent_involved"] for r in routes),
-        "mocked": bool(case.get("decision_mock") or case.get("subq_mock")),
+        "mocked": bool(case.get("decision_mock")),
     }
 
 

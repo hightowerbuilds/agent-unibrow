@@ -18,20 +18,23 @@
   <footer>© Unibrow Test Shop</footer>
   <script>
     // A long page (well past what Jev takes): hundreds of questions and
-    // reviews, with the one that matters in the middle.
+    // reviews, with the one that matters in the middle. `?length=short`
+    // is the same page at a size Jev reads.
     const topics = ['string spacing', 'the slot depth', 'a 5-string bass', 'a P bass', 'tuning stability', 'sanding it down',
       'the colour', 'heat', 'humidity', 'a fretless neck', 'flatwound strings', 'action height', 'shipping to Canada',
       'left-handed basses', 'vintage necks', 'the finish around the nut'];
     const answers = ['It depends on the neck, but most owners had no trouble.', 'A light sanding of the base usually does it.',
       'Several buyers report it works well; measure your slot first.', 'Not without a little filing by a tech.',
       'Yes, owners say it holds tune better than the stock plastic nut.'];
-    const evidence = new URLSearchParams(location.search).get('evidence') || 'middle';
+    const params = new URLSearchParams(location.search);
+    const evidence = params.get('evidence') || 'middle';
+    const [questions, reviews] = params.get('length') === 'short' ? [120, 60] : [900, 500];
     const question = '<b>Q: Does this nut come with glue?</b>';
     const answer = '<br>A: Yes. Every nut ships with a small tube of nut glue in the box, enough for one install.';
     const qa = document.getElementById('qa');
     let html = '';
-    for (let i = 0; i < 900; i++) {
-      if (i === 517 && evidence === 'middle') {
+    for (let i = 0; i < questions; i++) {
+      if (i === Math.floor(questions * 0.575) && evidence === 'middle') {
         html += `<div class="qa">${question}${answer}</div>`;
       }
       html += `<div class="qa"><b>Q: How does it do with ${topics[i % topics.length]} (question ${i + 1})?</b><br>A: ${answers[(i * 7) % answers.length]}</div>`;
@@ -39,7 +42,7 @@
     qa.innerHTML = html;
     const words = ['Great tone', 'Easy install', 'Sustain went up', 'Fits my 1975 neck', 'Slots were cut perfectly', 'Bright and clear'];
     let rev = '';
-    for (let i = 0; i < 500; i++) {
+    for (let i = 0; i < reviews; i++) {
       rev += `<div class="review">★★★★★ ${words[i % words.length]}. ${words[(i + 2) % words.length]}, and ${words[(i + 4) % words.length].toLowerCase()}. Review ${i + 1}.</div>`;
     }
     document.getElementById('reviews').innerHTML = rev;

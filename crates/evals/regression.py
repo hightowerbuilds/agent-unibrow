@@ -15,8 +15,8 @@ def unavailable(case):
         return True
     # Legacy results have no typed provider status. Only classify explicit
     # setup errors, never infer availability from a missing tool call.
-    return bool(re.search(r"(?:missing|no|invalid) (?:\w+ )?api key|no (?:jev or subq|jev|subq) key (?:is )?saved|"
-                          r"(?:jev|subq|claude|codex|opencode) (?:is )?(?:not configured|unavailable)|"
+    return bool(re.search(r"(?:missing|no|invalid) (?:\w+ )?api key|no jev key (?:is )?saved|"
+                          r"(?:jev|claude|codex|opencode) (?:is )?(?:not configured|unavailable)|"
                           r"provider (?:unavailable|not configured)|sign in to (?:claude|codex)",
                           case.get("reply", "") or "", re.I))
 
