@@ -227,9 +227,7 @@ impl Shell {
         if self.busy {
             children.push((STATUS, node(Role::Status, &self.status)));
             children.push((STOP, node(Role::Button, "Stop, Escape")));
-            if self.subq_task.is_none() {
-                children.push((TAKE, node(Role::Button, "Take over, Alt T")));
-            }
+            children.push((TAKE, node(Role::Button, "Take over, Alt T")));
         }
         if let Some(a) = self.approvals.first() {
             let announcement = router::privacy::redact(&format!(

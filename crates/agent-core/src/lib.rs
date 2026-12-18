@@ -23,7 +23,6 @@ pub mod models;
 mod prompt;
 mod sse;
 mod steering;
-pub mod subq;
 
 pub use client::ModelConfig;
 pub use steering::Steering;

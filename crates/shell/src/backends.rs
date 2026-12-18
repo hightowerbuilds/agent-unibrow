@@ -132,12 +132,8 @@ impl Shell {
 
     /// Ends the running agent before another starts.
     pub(super) fn end_agent(&mut self, cx: &mut Context<Self>) {
-        if self.subq_task.is_some() {
-            self.finish_subq(Err("SubQ stopped.".into()), cx);
-        }
         // Dropping the handle ends the old agent; dropping pending approval
         // senders answers them with Deny.
-        self.share = None;
         self.recap_preview = None;
         self.read_exception = false;
         self.drop_queued_steering();
@@ -237,10 +233,12 @@ impl Shell {
             self.trace.push(Kind::Info, "Fresh agent session for an unresolved action", None);
         }
         let resume = chat.as_ref().filter(|c| !fresh && c.backend.as_deref() == Some(backend_key.as_str())).and_then(|c| c.resume.clone());
-        let latest_turn_was_subq = self.items.iter().rev().take_while(|i| i.kind != ItemKind::User).any(|i| i.kind == ItemKind::SubqSource);
+        // A chat saved by an earlier version can end on an answer its agent
+        // session never saw; the recap carries it over.
+        let unseen_answer = self.items.iter().rev().take_while(|i| i.kind != ItemKind::User).any(|i| i.kind == ItemKind::Source);
         if strict || recovering {
             self.pending_recap = None;
-        } else if self.pending_recap.is_none() && (resume.is_none() || latest_turn_was_subq) {
+        } else if self.pending_recap.is_none() && (resume.is_none() || unseen_answer) {
             self.pending_recap = self.chats.recap(self.chat_id, RECAP_CHARS);
         }
         let (handle, events) = agent_core::spawn_in_chat(

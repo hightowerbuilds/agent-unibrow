@@ -30,14 +30,6 @@ impl Shell {
             self.check_home_keys(cx);
             return;
         }
-        if let Some(question) = text.trim().strip_prefix("/subq")
-            .filter(|s| s.is_empty() || s.starts_with(char::is_whitespace))
-        {
-            if !self.ask_subq(question.trim().to_string(), cx) && !self.needs_key {
-                self.input.update(cx, |i, cx| i.set_text(&text, cx));
-            }
-            return;
-        }
         let filtered = router::privacy::redact(&text);
         if filtered != text {
             self.notice(
@@ -46,11 +38,6 @@ impl Shell {
             self.trace.push(Kind::Info, "Private information hidden before sending", None);
         }
         let text = filtered;
-        if self.subq_task.is_some() {
-            self.notice("SubQ is answering. Press Stop to ask another question.".into());
-            cx.notify();
-            return;
-        }
         if self.jev_pending.is_some() {
             self.notice("Jev is still on your last request. One moment.".into());
             cx.notify();
@@ -370,8 +357,7 @@ impl Shell {
         self.status = status.to_string().into();
         // The box stays open while the agent works: Enter steers it.
         self.refresh_placeholder(cx);
-        let driving = busy && self.subq_task.is_none();
-        self.browser.update(cx, |b, cx| b.set_agent_busy(driving, cx));
+        self.browser.update(cx, |b, cx| b.set_agent_busy(busy, cx));
         self.publish_home(cx);
     }
 
@@ -383,10 +369,6 @@ impl Shell {
             return;
         }
         if !self.busy {
-            return;
-        }
-        if self.subq_task.is_some() {
-            self.finish_subq(Err("SubQ stopped.".into()), cx);
             return;
         }
         if self.order_task.is_some() {
@@ -604,8 +586,8 @@ impl Shell {
                 // Otherwise the agent sends the queued messages as its next
                 // turn and stays busy.
             }
-            AgentEvent::Error(e) if self.subq_task.is_some() || self.order_task.is_some() => {
-                // The selected backend may still be starting up while SubQ answers.
+            AgentEvent::Error(e) if self.order_task.is_some() => {
+                // The selected backend may still be starting up while an order check runs.
                 self.trace.push(Kind::Error, first_line(&e), Some(e.clone()));
                 self.notice(format!("{}: {e}", self.settings.backend.label()));
             }

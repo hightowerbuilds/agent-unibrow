@@ -95,20 +95,7 @@ impl Shell {
                         }))
                     })
                     .child(self.input.clone())
-                    .when(!self.busy && !self.needs_key, |d| d.child(
-                        Self::small_button("ask-subq".into(), "Ask SubQ", false)
-                            .on_click(cx.listener(|this, _, _, cx| {
-                                let question = this.input.read(cx).text().trim().to_string();
-                                if this.ask_subq(question, cx) {
-                                    this.input.update(cx, |i, cx| i.set_text("", cx));
-                                }
-                            })),
-                    ))
-                    .when(self.subq_task.is_some(), |d| d.child(
-                        Self::small_button("stop-subq".into(), "Stop SubQ", false)
-                            .on_click(cx.listener(|this, _, _, cx| this.stop_agent("Stopped.", cx))),
-                    ))
-                    .when(self.busy && self.subq_task.is_none(), |d| {
+                    .when(self.busy, |d| {
                         d.child(
                             div()
                                 .flex()
@@ -353,10 +340,10 @@ impl Shell {
                             .child(if copied { "Copied" } else { "Copy" }),
                     )
             }
-            ItemKind::SubqSource => {
+            ItemKind::Source => {
                 let url = item.text.clone();
-                div().child(div().id(("subq-source", ix)).text_xs().text_color(rgb(theme::ACCENT))
-                    .cursor_pointer().child(format!("SubQ · {url}"))
+                div().child(div().id(("source", ix)).text_xs().text_color(rgb(theme::ACCENT))
+                    .cursor_pointer().child(format!("Source · {url}"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if site_of(&url).is_some() { this.open_url(url.clone(), cx); }
                     })))
@@ -426,7 +413,6 @@ impl Shell {
             self.end_agent(cx);
         }
         self.end_stream();
-        self.share = None;
         self.recap_preview = None;
         self.read_exception = false;
         self.save_draft(cx);

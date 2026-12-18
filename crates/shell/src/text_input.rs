@@ -71,7 +71,6 @@ pub struct TextInput {
     content: SharedString,
     placeholder: SharedString,
     masked: bool,
-    disabled: bool,
     selected_range: Range<usize>,
     selection_reversed: bool,
     marked_range: Option<Range<usize>>,
@@ -97,7 +96,6 @@ impl TextInput {
             content: "".into(),
             placeholder: placeholder.into(),
             masked: false,
-            disabled: false,
             selected_range: 0..0,
             selection_reversed: false,
             marked_range: None,
@@ -155,16 +153,7 @@ impl TextInput {
         self.select_to(self.content.len(), cx);
     }
 
-    /// Greys the box out and ignores typing, e.g. while Subq answers.
-    pub fn set_disabled(&mut self, disabled: bool, cx: &mut Context<Self>) {
-        self.disabled = disabled;
-        cx.notify();
-    }
-
     fn enter(&mut self, _: &Enter, _: &mut Window, cx: &mut Context<Self>) {
-        if self.disabled {
-            return;
-        }
         let text = self.content.trim().to_string();
         if text.is_empty() {
             return;
@@ -299,9 +288,6 @@ impl TextInput {
     /// Inserts `text` at the cursor (replacing any selection), as if
     /// typed or pasted.
     pub fn insert_text(&mut self, text: &str, cx: &mut Context<Self>) {
-        if self.disabled {
-            return;
-        }
         let text = single_line(text);
         let range = self.marked_range.take().unwrap_or(self.selected_range.clone());
         let range = clamp_range(&self.content, range);
@@ -495,9 +481,6 @@ impl EntityInputHandler for TextInput {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.disabled {
-            return;
-        }
         let range = range_utf16
             .as_ref()
             .map(|r| self.range_from_utf16(r))
@@ -518,9 +501,6 @@ impl EntityInputHandler for TextInput {
         _window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.disabled {
-            return;
-        }
         let range = range_utf16
             .as_ref()
             .map(|r| self.range_from_utf16(r))
@@ -892,7 +872,7 @@ impl Render for TextInput {
             .border_1()
             .border_color(rgb(if focused { theme::ACCENT } else { theme::RULE }))
             .text_sm()
-            .text_color(rgb(if self.disabled { theme::MUTED } else { theme::FG }))
+            .text_color(rgb(theme::FG))
             .line_height(px(20.))
             .child(TextElement { input: cx.entity() })
     }

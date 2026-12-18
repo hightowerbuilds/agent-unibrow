@@ -1188,12 +1188,6 @@ impl BrowserPane {
         cx.notify();
     }
 
-    /// Snapshot static, rendered text from the selected tab. Read the URL and
-    /// text together so a navigation cannot misattribute a different document.
-    pub(super) fn subq_snapshot(&self) -> Option<futures::channel::oneshot::Receiver<Result<serde_json::Value, String>>> {
-        Some(self.view()?.evaluate(rail_browser::tools::PAGE_TEXT))
-    }
-
     /// The page's current URL and title.
     pub fn location(&self) -> (String, String) {
         (self.chrome.url.clone(), self.chrome.title.clone())

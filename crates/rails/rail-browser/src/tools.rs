@@ -266,7 +266,6 @@ mod forms;
 mod focus_read;
 mod frames;
 pub use focus_read::FocusRead;
-pub const PAGE_TEXT: &str = include_str!("tools/page_text.js");
 mod gate;
 mod history;
 mod jev_sites;

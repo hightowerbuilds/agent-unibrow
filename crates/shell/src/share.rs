@@ -15,16 +15,11 @@ pub(super) struct Request {
 
 impl Shell {
     pub(super) fn sharing(&self) -> bool {
-        self.share.is_some() || self.recap_preview.is_some()
+        self.recap_preview.is_some()
     }
 
     pub(super) fn cancel_share(&mut self, cx: &mut Context<Self>) {
-        let draft = self
-            .share
-            .take()
-            .map(|p| p.draft())
-            .or_else(|| self.recap_preview.take().map(|r| r.display.unwrap_or(r.text)));
-        if let Some(text) = draft {
+        if let Some(text) = self.recap_preview.take().map(|r| r.display.unwrap_or(r.text)) {
             self.input.update(cx, |i, cx| i.set_text(&text, cx));
         }
         self.trace.push(Kind::Info, "Sharing cancelled locally", None);
@@ -42,9 +37,7 @@ impl Shell {
             .border_1()
             .border_color(rgb(theme::RULE))
             .bg(rgb(theme::RAISED));
-        if let Some(p) = &self.share {
-            card = self.subq_rows(card, p, cx);
-        } else if let Some(r) = &self.recap_preview {
+        if let Some(r) = &self.recap_preview {
             let prompt = r.display.as_ref().unwrap_or(&r.text).clone();
             if let Some(site) = &r.site {
                 card = card.child("Share with Jev or SubQ Snap").child(format!(
@@ -75,8 +68,6 @@ impl Shell {
                     Self::small_button("share-send".into(), "Send", true).on_click(cx.listener(|s, _, _, cx| {
                         if let Some(request) = s.recap_preview.take() {
                             s.confirm_message(request, cx)
-                        } else {
-                            s.send_subq(cx)
                         }
                     })),
                 )

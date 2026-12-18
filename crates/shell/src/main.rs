@@ -31,7 +31,6 @@ mod home;
 mod jev_worker;
 mod kept;
 mod share;
-mod subq;
 mod safety;
 mod settings_tab;
 mod site_icons;
@@ -96,7 +95,9 @@ const DETAIL_CHARS: usize = 6000;
 enum ItemKind {
     User,
     Assistant,
-    SubqSource,
+    /// A page an answer was read from. Kept so chats saved by earlier
+    /// versions still show their source links.
+    Source,
     Note,
     Error,
     PageWarning,
@@ -121,7 +122,7 @@ impl ItemKind {
         match self {
             ItemKind::User => "user",
             ItemKind::Assistant => "assistant",
-            ItemKind::SubqSource => "subq_source",
+            ItemKind::Source => "subq_source",
             ItemKind::Note => "note",
             ItemKind::Error => "error",
             ItemKind::PageWarning => "page_warning",
@@ -137,7 +138,7 @@ impl ItemKind {
         match key {
             "user" => ItemKind::User,
             "assistant" => ItemKind::Assistant,
-            "subq_source" => ItemKind::SubqSource,
+            "subq_source" => ItemKind::Source,
             "note" => ItemKind::Note,
             "error" => ItemKind::Error,
             "page_warning" => ItemKind::PageWarning,
@@ -267,10 +268,8 @@ struct Shell {
     jev_next_id: u64,
     /// Requests Jev answered, for Claude's context with the next message.
     jev_context: Vec<String>,
-    share: Option<subq::Preview>,
     recap_preview: Option<share::Request>,
     read_exception: bool,
-    subq_task: Option<Task<()>>,
     /// The playbook (id) whose versions are listed in the site view.
     playbook_versions_open: Option<i64>,
     repair: Option<repair::Repair>,
@@ -462,10 +461,8 @@ impl Shell {
             jev_pending: None,
             jev_next_id: 1,
             jev_context: Vec::new(),
-            share: None,
             recap_preview: None,
             read_exception: test_hooks::var("UNIBROW_TEST_STRICT").as_deref() == Some("once"),
-            subq_task: None,
             confirm_delete: None,
             playbook_versions_open: None,
             repair: None,
