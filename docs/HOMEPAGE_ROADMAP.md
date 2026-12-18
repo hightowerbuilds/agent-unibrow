@@ -230,7 +230,6 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial (started; what is le
   - Anthropic API key: keyring `agent-unibrow`/`anthropic-api-key`, or
     `ANTHROPIC_API_KEY`
   - Jev: `agent-unibrow-models`/`jev`, or `JEV_API_KEY`
-  - SubQ
   - Gmail: `google_client.json` present, and a refresh token in the
     keyring
 - Key status is computed by the shell at startup and whenever a key

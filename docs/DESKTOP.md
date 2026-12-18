@@ -39,7 +39,7 @@ To uninstall, quit Unibrow and remove only the installed directory. Daily and Ex
 
 1. On Home, expand **Get started**. With the default quantities, select **Save sample quote**. Two $13.98 nuts and three $9.50 saddles total **$56.46** before tax and shipping. The calculation runs locally, without a provider request or an order.
 2. Reopen **Sample quote · $56.46** in Recent chats to see the line items. Use **Finish later** to close setup. The summary remains available on Home.
-3. To connect an agent, sign in through its CLI and select it on Home. The installed indication checks the executable on PATH. Account status still depends on that CLI. For Anthropic API access use the sidebar model menu and the masked field. Esc cancels key entry. Expand **Optional services** for Google, Jev and SubQ. See [agent setup](../README.md#agents).
+3. To connect an agent, sign in through its CLI and select it on Home. The installed indication checks the executable on PATH. Account status still depends on that CLI. For Anthropic API access use the sidebar model menu and the masked field. Esc cancels key entry. Expand **Optional services** for Google and Jev. See [agent setup](../README.md#agents).
 
 ## Keep control
 

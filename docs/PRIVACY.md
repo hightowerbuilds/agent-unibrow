@@ -2,24 +2,13 @@
 
 [Roadmap · 03](unibrow-roadmap.html) · Checked 16 December 2026 on Linux
 
-For a question about one page, add its site to Focus and choose **Ask SubQ → Page only**. For a read-only agent task, turn on **Focus → Safety → Strict reads**. To limit how long Unibrow keeps inactive conversations, open **All chats**. The default is **Forever**.
+For a read-only question about one page, add its site to Focus and turn on **Focus → Safety → Strict reads**. To limit how long Unibrow keeps inactive conversations, open **All chats**. The default is **Forever**.
 
 These controls apply to Unibrow. Visiting a site still contacts that site. A signed-in page can show personal details in its ordinary text. Review the page, URL and question before sharing.
 
 ## P1 · Choose what to share
 
-The Ask SubQ card shows the provider, model, question and selected page. It starts with all optional sources off each time. The app takes the snapshot from the selected browser view and checks its URL against the reviewed URL. Switching tabs cannot substitute another tab's text. Cancel or Escape returns the draft without submitting the request. Stopping a stream after sending cannot recall data already delivered.
-
-| Source | What reaches SubQ |
-| --- | --- |
-| Page only | Question, focus site, URL, title and rendered top-level text. The page reader skips form values, editable regions and embedded documents. Pages over four million characters are refused. |
-| Prior chat | Earlier user, assistant and steering messages and SubQ source links in this chat. |
-| Site map | Learned page patterns, titles, kinds and paths for this focus site. |
-| Visits | Up to 1,000 recent visit titles, URLs and timestamps for the selected site. |
-
-The last three choices are independent. **Page only** clears them. Strict reads enforces page only even at send time. No files are attached to Ask SubQ.
-
-A separate review covers app-added chat recaps, translation and learned-site requests. It names the agent or routing service, indicates page and attachment scope, and describes the additional context. Ordinary agent sessions can retain earlier exchanges. In normal mode the agent can receive focus sites, task and undo reminders and tool results. A recap review does not inspect everything a provider already stores.
+A review card covers app-added chat recaps, translation and learned-site requests before they are sent. It names the agent or routing service, indicates page and attachment scope, and describes the additional context. Cancel or Escape returns the draft without submitting the request. Ordinary agent sessions can retain earlier exchanges. In normal mode the agent can receive focus sites, task and undo reminders and tool results. A recap review does not inspect everything a provider already stores.
 
 ### Repeat visits
 
@@ -63,8 +52,8 @@ All values below are synthetic. The original download is deliberately left intac
 
 | Marker | Allowed destination | Evidence |
 | --- | --- | --- |
-| Password `NIGHTJAR-cloud`, client `CedarPebble`, code `337190`, card ending `9123` | Local fixture controls, embedded test page, original statement and test inputs including a simulated provider error | Raw SubQ request, trace, process log, tool-output, error, screenshot and Markdown export checks across the suite |
-| Frame text `SYCAMORE` | Local embedded page | Absent from strict page text, page-only payload and masked screenshot |
+| Password `NIGHTJAR-cloud`, client `CedarPebble`, code `337190`, card ending `9123` | Local fixture controls, embedded test page, original statement and test inputs including a simulated provider error | Raw decision request, trace, process log, tool-output, error, screenshot and Markdown export checks across the suite |
+| Frame text `SYCAMORE` | Local embedded page | Absent from strict page text and masked screenshot |
 | Pasted dummy password `hunter2` | Synthetic user input | Redaction notice, protected-field refusal and no leaked value |
 | Sign-in codes `482913` and `905521` | Synthetic mailbox, local handoff display and intended sign-in form | The agent receives an outcome. Single and split input cases both check for leakage. |
 | Public references `UB-773` and `UB-959` | Model-facing text and reports | Positive controls for the page and download. Screenshot OCR also requires the public number. |
@@ -82,11 +71,11 @@ Approval cards and Safety identify the profile. Gmail approvals show the sending
 | Login keyring service `agent-unibrow-logins` | Login keyring service `agent-unibrow-logins-experiment` |
 | Configured Google tools may be available | Gmail and Calendar tools disabled |
 
-The profiles separate cookies, browsing history, permissions, login indexes, chats, files, policy and saved Anthropic API keys. Claude Code, Codex and OpenCode desktop sign-ins, saved Jev and SubQ keys and inherited environment credentials can be shared. Experiment is unsuitable for isolating those provider accounts.
+The profiles separate cookies, browsing history, permissions, login indexes, chats, files, policy and saved Anthropic API keys. Claude Code, Codex and OpenCode desktop sign-ins, the saved Jev key and inherited environment credentials can be shared. Experiment is unsuitable for isolating those provider accounts.
 
 ## Repeat the checks
 
-Run from the repository root. The desktop checks need a working Unibrow build, graphical session, ImageMagick, Tesseract and a configured agent. Agent turns may use provider quota. SubQ requests go to a local fixture. Google writes use test accounts backed by local files. The profile test uses a temporary home, runs two browsers against the same local cookie origin, waits for persistence and restarts them in reverse order. The keyring test checks service names without storing real passwords.
+Run from the repository root. The desktop checks need a working Unibrow build, graphical session, ImageMagick, Tesseract and a configured agent. Agent turns may use provider quota. The mocked Jev cases use a local decision server. Google writes use test accounts backed by local files. The profile test uses a temporary home, runs two browsers against the same local cookie origin, waits for persistence and restarts them in reverse order. The keyring test checks service names without storing real passwords.
 
 ```sh
 cargo test --workspace --locked --offline
@@ -94,11 +83,9 @@ python3 -m unittest discover -s crates/evals
 cargo build -p shell --locked --offline
 python3 -u crates/evals/profile_privacy.py
 python3 -u crates/evals/run_evals.py \
-  privacy-share-page privacy-share-chat privacy-share-map privacy-share-visits \
-  privacy-share-switch privacy-share-cancel privacy-share-strict privacy-focus \
-  privacy-screen privacy-download privacy-sources privacy-error \
-  privacy-redirect privacy-exception subq-chat-sources subq-page-routing \
-  subq-page-disconnected subq-chat-stop subq-chat-access
+  privacy-focus privacy-screen privacy-download privacy-error \
+  privacy-redirect privacy-exception jev-page-routing \
+  jev-page-disconnected jev-page-too-long
 python3 -u crates/evals/run_evals.py \
   sensitive-fields email-code email-code-boxes frames \
   mail-confirmed calendar-invite-approved screenshot-masks-frames chat-extras \

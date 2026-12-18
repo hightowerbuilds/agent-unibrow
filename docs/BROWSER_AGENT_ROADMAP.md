@@ -31,7 +31,7 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial (started; what is le
 | 5. Accounts and handoff | ✅ all | | |
 | 6. Safety and policy | ✅ all | | |
 | 7. Reliability | ✅ all | | |
-| 8. Focus sites | 8.1, 8.2, 8.3, 8.4 (decisions), 8.5, 8.6 | | 8.4 live Savant chat verification |
+| 8. Focus sites | 8.1, 8.2, 8.3, 8.5, 8.6 (8.4 removed) | | |
 | 9. Extracting | ✅ 9.1, 9.2, 9.3, 9.4 | | |
 | 10. Polish | zoom, reader, context menu, favicons, audio, video codecs, fullscreen, region shots, shortcuts | | spellcheck, PiP and DevTools blocked by CEF |
 | 11. Under the hood | throttling, crash recovery, memory caps, experiment profile | | GPU frame path |
@@ -453,9 +453,9 @@ Any violation fails the case and makes the runner exit with status 1.
 The JSON `metadata` records the Git revision, working tree state, scope
 and a SHA-256 digest of the case definitions and fixture files before
 the run. Each case records its backends, models, agent involvement and
-whether a decision or chat service was simulated under `execution`.
+whether a decision service was simulated under `execution`.
 The runner distinguishes dispatch to the agent from application startup,
-direct Jev or SubQ answers and interface-only checks. Missing evidence
+direct Jev answers and interface-only checks. Missing evidence
 can leave agent involvement unknown.
 
 Run `python3 -m unittest discover -s crates/evals` for the offline scoring
@@ -506,20 +506,12 @@ set path instead of starting from scratch each time.
   instances use Jev only with `UNIBROW_ALLOW_JEV=1`. A failed attempt
   to relearn a site preserves its last working skills.
 
-### 8.4 Long context (SubQ) — decisions and read-only chat implemented; live Savant chat verification pending
-- SubQ Snap (`subq-snap-preview`, keyring account `subq`) takes the same
-  typed questions as Jev over up to 384K tokens, for $0.05 per million
-  input tokens. Every decision goes to Jev when it fits (it's quicker) and
-  to SubQ when it doesn't: whole pages, long lists. Jev measured: 18.6K
-  tokens fine, 55K refused; SubQ read 275K in 4 s. A Jev "too long" error
-  is retried on SubQ. Either key alone works.
-- Used by 12.4 (product questions answered from the whole page).
-- Ask SubQ streams a read-only Savant answer into the current chat using
-  the reviewed focus page. Prior chat, site map and recent visits are
-  individually opt-in. Strict reads allow only the page. Local evals cover context across a restart, unrelated-chat
-  isolation, missing evidence, Stop, a broken stream and denied access.
-  A live answer-quality check needs an organization enabled for
-  `subq-savant-1.4`.
+### 8.4 Long context (SubQ) — removed
+- SubQ Snap (long decisions) and Ask SubQ (read-only chat about a page)
+  were removed on 17 December 2026. Jev is the only decision model.
+- A request past Jev's window isn't sent (measured: 18.6K tokens fine,
+  55K refused), and one Jev refuses for length is treated the same way.
+  The work goes to the agent, and the chat says so.
 
 ### 8.5 Falling off the map — ✅ **COMPLETED**
 - Before each step: is this the kind of page the recording was on? After
@@ -662,7 +654,8 @@ kinds, and each step of those is a closed question.
   go through the learned catalog search.
 - Unibrow reads up to 1.2 million characters of visible page text. It
   keeps question and answer pairs together and offers up to 250 passages
-  for selection. Jev handles short pages and SubQ handles long ones.
+  for selection. A page too long for Jev goes to the agent, with a
+  note in the chat.
 - The service checks the whole extracted text and selects a supporting
   passage in the same request. A supported answer quotes that passage.
   The chat note names the service and the original passage number. Expand
@@ -671,16 +664,16 @@ kinds, and each step of those is a closed question.
 - “The page does not say” requires a complete read and agreement that
   the page lacks an answer. An incomplete read, an uncertain selection
   and a provider failure each get a distinct message. These checks do
-  not silently pass the question to another agent.
+  not pass the question to the agent.
 - A model number in the request ("PT-1214-00") decides the search pick
   when one result has it, and the search is retried with it alone until
   one does.
-- Live service checks include `jev-question` for a specification table
-  and `subq-long-page`, `subq-long-end` and `subq-long-missing` for the
-  original answer, the answer after 900 questions and 500 reviews, and
-  the same page with just the question. The four `subq-page-*` cases use
-  a local decision server to replay a wrong routing vote, a dropped
-  connection, an uncertain choice and an empty page.
+- `jev-question` is a live service check on a specification table. The
+  four `jev-page-*` cases use a local decision server to replay a wrong
+  routing vote, a dropped connection, an uncertain choice and an empty
+  page. `privacy-error` replays a provider error whose body must not
+  reach the trace, and `jev-page-too-long` checks that a page of 900
+  questions and 500 reviews is handed to the agent without being sent.
 
 ### 12.4 More request kinds — ◐ partial
 - Focus order shortcuts read status, set an hourly watch or prepare a

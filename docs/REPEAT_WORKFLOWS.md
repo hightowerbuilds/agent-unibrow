@@ -101,7 +101,7 @@ cargo build --locked -p shell
 cargo test --workspace --locked
 python3 -m unittest discover -s crates/evals
 python3 crates/evals/run_evals.py supplier-repeat order-status order-ambiguous order-proposal order-refuse order-stop order-watch order-changed order-table order-strict
-python3 crates/evals/run_evals.py playbook-replay playbook-off-map playbook-versions download-price-quote watch-price home-watch subq-page-routing subq-page-disconnected privacy-focus
+python3 crates/evals/run_evals.py playbook-replay playbook-off-map playbook-versions download-price-quote watch-price home-watch jev-page-routing jev-page-disconnected privacy-focus
 python3 crates/evals/run_evals.py dev-store-paid dev-store-refuse dev-store-stock dev-store-expired dev-store-decline dev-store-disconnect ucp-cart-checkout ucp-pay-asks checkout-terms-changed checkout-restart-receipt checkout-restart-unknown
 python3 crates/evals/watch_recovery.py
 python3 crates/evals/repeat_trials.py

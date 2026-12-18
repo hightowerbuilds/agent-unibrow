@@ -53,7 +53,7 @@ See [Repeat visits](docs/REPEAT_WORKFLOWS.md) for dated supplier quotes, playboo
 watch recovery, order shortcuts and the measured cost of each route.
 
 The sidebar's **Settings** tab (Alt+7) has four pages: **Models** (which agent and model
-do the work), **Credentials** (what is set up for each agent, Jev, SubQ and Google, shown
+do the work), **Credentials** (what is set up for each agent, Jev and Google, shown
 as status only, never the keys), **Appearance**, and **Explained** (Alt+5), the in-app
 guide: what the agent can do, how to ask well, approvals and Stop, what it won't do, and
 shortcuts. Its example requests drop straight into the chat box.
@@ -94,20 +94,6 @@ scores are stored alongside the chat trace in `*.decisions.jsonl`.
 
 To translate an article, open it and enter `/translate English` (or another language) in chat. The selected agent extracts the article and returns the translation in the conversation.
 
-**Ask SubQ** starts with the open focus page and your question. Type
-`/subq <question>` or click **Ask SubQ**. Review the provider and page,
-then optionally add **Prior chat**, **Site map** or **Visits**. **Page only**
-clears the extras. Choose **Send** to stream an answer with a source link.
-**Cancel** sends nothing. **Stop SubQ** keeps text received so far.
-
-Ask SubQ uses `subq-savant-1.4`. Supply `SUBQ_API_KEY` or the existing
-`subq` keyring entry (service `agent-unibrow-models`). Savant requires
-organization-level access in addition to a valid key. The request includes
-the current page's rendered text (up to four million characters) and, if
-selected, up to 1,000 visits to that site. Visits include titles, URLs
-and timestamps. The SubQ chat evals use a local streaming fixture and
-need no provider key.
-
 **Shopping over UCP**: stores that publish a Universal Commerce Protocol manifest (most
 Shopify stores do) can be shopped without their web pages. `shop_discover` says whether a
 store does; `shop_search` and `shop_product` find products and variant ids;
@@ -146,7 +132,7 @@ profile. The window is titled **Agent-Unibrow · Experiment**. Its cookies,
 saved site logins, chats, history, file workspace and policy live separately
 from the daily profile. On Linux its data directory is
 `~/.local/share/agent-unibrow-experiment/`. CLI agents still use their
-configured accounts. Jev and SubQ can use their configured model keys.
+configured accounts. Jev can use its configured model key.
 Gmail and Calendar tools are disabled in this profile.
 
 Under **Focus → Safety**, **Strict reads** limits agent requests to the
