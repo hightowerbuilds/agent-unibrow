@@ -1253,14 +1253,14 @@ fn main() -> std::process::ExitCode {
         cx.open_window(
             WindowOptions {
                 window_bounds: Some(WindowBounds::Windowed(bounds)),
-                titlebar: Some(TitlebarOptions { title: Some("agent-unibrow".into()), ..Default::default() }),
+                titlebar: Some(TitlebarOptions { title: Some("Agent-Unibrow".into()), ..Default::default() }),
                 // A test instance can run under its own class (window rules).
                 app_id: Some(std::env::var("UNIBROW_APP_ID").unwrap_or_else(|_| "agent-unibrow".into())),
                 ..Default::default()
             },
             |window, cx| {
                 // TitlebarOptions alone doesn't reach the Wayland toplevel title.
-                window.set_window_title(if experiment() { "Agent Unibrow · Experiment" } else { "agent-unibrow" });
+                window.set_window_title(if experiment() { "Agent-Unibrow · Experiment" } else { "Agent-Unibrow" });
                 cx.new(|cx| Shell::new(cef.clone(), store.clone(), window, cx))
             },
         )

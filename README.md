@@ -142,7 +142,7 @@ On Home, open **Get started** and choose **Save sample quote** to try the
 app without a provider account. Look for the $56.46 receipt in Recent chats.
 
 Use `cargo run -p shell -- --experiment` for a separate, persistent browser
-profile. The window is titled **Agent Unibrow · Experiment**. Its cookies,
+profile. The window is titled **Agent-Unibrow · Experiment**. Its cookies,
 saved site logins, chats, history, file workspace and policy live separately
 from the daily profile. On Linux its data directory is
 `~/.local/share/agent-unibrow-experiment/`. CLI agents still use their

@@ -55,7 +55,7 @@ fn node(role: Role, label: &str) -> Node {
 }
 
 fn tree(mut children: Vec<(NodeId, Node)>, focus: NodeId) -> TreeUpdate {
-    let mut root = node(Role::Window, "Agent Unibrow");
+    let mut root = node(Role::Window, "Agent-Unibrow");
     root.set_children(children.iter().map(|(id, _)| *id).collect::<Vec<_>>());
     children.insert(0, (ROOT, root));
     TreeUpdate {
