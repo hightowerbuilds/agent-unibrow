@@ -696,12 +696,9 @@ fn model_numbers(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// The page's visible text.
-const PAGE_TEXT_JS: &str = r#"(() => {
-  const body = document.body?.innerText || '';
-  return {title: document.title || '', url: location.href,
-          text: body.slice(0, 1200000), truncated: body.length > 1200000};
-})()"#;
+/// Characters of page text read for a question (about 300K tokens; Jev
+/// itself takes far fewer, and a longer page goes to the agent).
+const PAGE_CHARS: usize = 1_200_000;
 
 /// Splits page text into passages of up to `PASSAGE_CHARS` for quoting:
 /// short lines (headings, table rows) are joined to the next line or two,
@@ -839,7 +836,9 @@ fn extraction_gap(reason: &str) -> PageAnswer {
 /// Answers `question` from the open page, or hands it to Claude when the
 /// page is too long for Jev.
 async fn answer_from_page(b: &Browser, jev: &Jev, question: &str, site: &str, expected: Option<&str>) -> Handled {
-    let Ok(page) = b.isolated_read(PAGE_TEXT_JS).await else {
+    // What a person sees: no hidden text that could plant an answer, and
+    // no form values or private fields sent to Jev.
+    let Ok(page) = super::visible_text(&b.bridge, PAGE_CHARS).await else {
         return Handled::Page(extraction_gap("page read failed"));
     };
     if expected.is_some_and(|url| url != s(&page, "url")) || browsing::site_of(s(&page, "url")).as_deref() != Some(site) {

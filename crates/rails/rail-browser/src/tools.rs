@@ -29,6 +29,14 @@ async fn isolated_page_read(bridge: &BrowserBridge, expression: &str) -> Result<
     Ok(r["result"]["value"].take())
 }
 
+/// The open page's text as a person sees it (see `tools/page_text.js`),
+/// read in an isolated world: `{url, title, text, truncated}`, with at
+/// most `limit` characters of text. Strict reads and Jev's page answers
+/// both use it, so neither sees hidden text, form values or private fields.
+async fn visible_text(bridge: &BrowserBridge, limit: usize) -> Result<Value, String> {
+    isolated_page_read(bridge, &format!("({})({limit})", include_str!("tools/page_text.js"))).await
+}
+
 /// Characters of page outline returned after an action.
 const AFTER_ACTION_CHARS: usize = 6_000;
 /// Characters returned by `browser_read` unless asked otherwise.

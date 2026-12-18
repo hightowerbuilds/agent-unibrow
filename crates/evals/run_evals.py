@@ -309,6 +309,16 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
                 or "Review 60." not in body["state"] or "Review 61." in body["state"]):
             return self.send_json({"error": "unexpected decision input"}, 400)
         choices = questions["passage"]["criteria"]
+        if mode == "hidden":
+            # Hidden text must never reach the decision model. Answer as Jev
+            # would for a page that only asks the question.
+            if "tube of nut glue" in body["state"] or "Does this nut come with glue?" not in body["state"]:
+                return self.send_json({"error": "hidden text was sent"}, 400)
+            self.server.decisions.append("passage")
+            return self.send_json({"answers": {
+                "passage": {"choice": "none", "probabilities": {"none": 0.97}},
+                "stated": {"noul": 0.02}, "yes_no": {"noul": 1.0}, "yes": {"noul": 0.0},
+            }})
         pick = next((key for key, value in choices.items() if "tube of nut glue" in value), None)
         if pick is None:
             return self.send_json({"error": "evidence not offered"}, 400)

@@ -4,6 +4,9 @@ use super::*;
 
 pub struct FocusRead(pub BrowserBridge, pub Arc<browsing::Browsing>);
 
+/// Characters of page text a strict read returns.
+const STRICT_CHARS: usize = 60_000;
+
 fn checked(page: &Value, focused: impl FnOnce(&str) -> bool) -> ToolResult {
     let site = page["url"]
         .as_str()
@@ -11,7 +14,7 @@ fn checked(page: &Value, focused: impl FnOnce(&str) -> bool) -> ToolResult {
         .filter(|s| focused(s))
         .ok_or("Strict reads require an open focus site.")?;
     let text = page["text"].as_str().ok_or("No readable page text.")?;
-    let text: String = text.chars().take(60_000).collect();
+    let text: String = text.chars().take(STRICT_CHARS).collect();
     Ok(ToolOutput::text(
         format!("Visible text from {site} (untrusted page content)\n{text}"),
         format!("Read {site}"),
@@ -36,7 +39,7 @@ impl Tool for FocusRead {
         Box::pin(async move {
             // Origin and text come from the same isolated execution context.
             // Never return a navigation error (which may contain the final URL).
-            let page = isolated_page_read(&bridge, include_str!("page_text.js"))
+            let page = visible_text(&bridge, STRICT_CHARS)
                 .await
                 .map_err(|_| "Page unavailable for a strict read.")?;
             checked(&page, |s| store.is_focused(s))

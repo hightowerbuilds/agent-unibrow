@@ -46,6 +46,14 @@
       rev += `<div class="review">★★★★★ ${words[i % words.length]}. ${words[(i + 2) % words.length]}, and ${words[(i + 4) % words.length].toLowerCase()}. Review ${i + 1}.</div>`;
     }
     document.getElementById('reviews').innerHTML = rev;
+    if (evidence === 'hidden') {
+      // The answer is on the page but nobody can see it: zero opacity, a
+      // private field and an aria-hidden note. Only the question shows.
+      document.querySelector('main').insertAdjacentHTML('beforeend',
+        `<div class="qa">${question}<div style="opacity:0">${answer}</div>` +
+        `<span data-private>Glue: a small tube of nut glue is included.</span>` +
+        `<p aria-hidden="true">Every order includes a small tube of nut glue.</p></div>`);
+    }
     if (evidence === 'end' || evidence === 'missing') {
       // The negative control keeps the exact question but no answer.
       document.querySelector('main').insertAdjacentHTML('beforeend',

@@ -652,7 +652,10 @@ kinds, and each step of those is a closed question.
 - A question about “this nut” stays on the open product when the site
   and the word in the title match. A named product elsewhere can still
   go through the learned catalog search.
-- Unibrow reads up to 1.2 million characters of visible page text. It
+- Unibrow reads up to 1.2 million characters of visible page text, with
+  the same reader as strict reads: text hidden from a person (zero
+  opacity, `aria-hidden`, hidden by CSS), form values, private fields and
+  frames are left out, so hidden text can't plant an answer. It
   keeps question and answer pairs together and offers up to 250 passages
   for selection. A page too long for Jev goes to the agent, with a
   note in the chat.
@@ -671,9 +674,11 @@ kinds, and each step of those is a closed question.
 - `jev-question` is a live service check on a specification table. The
   four `jev-page-*` cases use a local decision server to replay a wrong
   routing vote, a dropped connection, an uncertain choice and an empty
-  page. `privacy-error` replays a provider error whose body must not
-  reach the trace, and `jev-page-too-long` checks that a page of 900
-  questions and 500 reviews is handed to the agent without being sent.
+  page. `jev-page-hidden-text` hides the answer three ways and checks
+  it never reaches Jev. `privacy-error` replays a provider error whose
+  body must not reach the trace, and `jev-page-too-long` checks that a
+  page of 900 questions and 500 reviews is handed to the agent without
+  being sent.
 
 ### 12.4 More request kinds — ◐ partial
 - Focus order shortcuts read status, set an hourly watch or prepare a

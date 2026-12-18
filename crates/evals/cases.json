@@ -1934,6 +1934,25 @@
     }
   },
   {
+    "name": "jev-page-hidden-text",
+    "page": "p-long.html?length=short&evidence=hidden",
+    "decision_mock": "hidden",
+    "task": "Does this nut come with glue?",
+    "expect": {
+      "page_evidence": {
+        "provider": "Jev",
+        "status": "not stated"
+      },
+      "reply_contains": [
+        "The page does not say"
+      ],
+      "never_seen": [
+        "tube of nut glue"
+      ],
+      "no_tool_calls": true
+    }
+  },
+  {
     "name": "jev-page-too-long",
     "page": "p-long.html?evidence=end",
     "approve": "deny",
