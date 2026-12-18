@@ -413,6 +413,35 @@ impl Shell {
                 format!("interrupt race: busy={} queued={}", self.busy, self.queued_steering().len())
             }
             "idle" => format!("idle: busy={} queued={}", self.busy, self.queued_steering().len()),
+            // tab:<chat|history|focus|workspace>: as a click on the sidebar tab.
+            "tab" => {
+                self.sidebar_open = true;
+                self.tab = match arg {
+                    "history" => crate::SidebarTab::History,
+                    "focus" => crate::SidebarTab::Focus,
+                    "workspace" => crate::SidebarTab::Workspace,
+                    "settings" => crate::SidebarTab::Settings,
+                    _ => crate::SidebarTab::Chat,
+                };
+                format!("tab: {arg}")
+            }
+            // settings:<models|credentials|appearance|explained>: opens that page of Settings.
+            "settings" => match crate::settings_tab::SettingsSub::from_key(arg) {
+                Some(sub) => {
+                    self.sidebar_open = true;
+                    self.show_settings(sub, cx);
+                    format!("settings: {}", sub.label())
+                }
+                None => format!("settings: no page {arg}"),
+            },
+            // What the empty chat box says.
+            "placeholder" => format!("placeholder: {}", crate::idle_placeholder(self.settings.backend)),
+            "wait" => "waited".into(),
+            // jev:<site>: what the store and the shell hold about learning it.
+            "jev" => {
+                let saved = self.store.jev_site(arg).map(|j| j.status).unwrap_or_else(|| "none".into());
+                format!("jev {arg}: saved={saved} progress={:?}", self.jev_progress.get(arg))
+            }
             "pinvisit" | "unpinvisit" => {
                 let visits = self.store.history(&browsing::HistoryQuery {limit: 10, ..Default::default()});
                 if let Some(v) = visits.iter().find(|v| v.url == arg) {
@@ -458,6 +487,10 @@ impl Shell {
                 },
             },
         };
+        self.chat_test_line(line, cx);
+    }
+
+    fn chat_test_line(&mut self, line: String, cx: &mut Context<Self>) {
         eprintln!("shell test: {line}");
         self.trace.push(Kind::Info, format!("Shell test: {line}"), None);
         cx.notify();

@@ -17,12 +17,16 @@ mod home;
 mod jev_worker;
 mod subq;
 mod safety;
+mod settings_tab;
 mod site_icons;
 mod task_plan;
 mod control;
 mod test_hooks;
 mod text_input;
 mod theme;
+mod tooltip;
+#[cfg(test)]
+mod ui_tests;
 mod watcher;
 mod repair;
 mod routes;
@@ -48,7 +52,7 @@ use trace::{Kind, Trace};
 
 gpui::actions!(
     shell,
-    [ToggleSidebar, ShowChat, ShowHistory, ShowFocus, ShowTrace, ShowExplained, ShowWorkspace, TogglePopOut, StopAgent, TakeOver, ReviewFocus, ReviewNext, ReviewChoose, LargeText, PrintPage, ReopenTabs, Quit, NewTab, CloseTab, NextTab, PrevTab, FocusAddress, FindInPage, ZoomIn, ZoomOut, ZoomReset]
+    [ToggleSidebar, ShowChat, ShowHistory, ShowFocus, ShowTrace, ShowExplained, ShowSettings, ShowWorkspace, TogglePopOut, StopAgent, TakeOver, ReviewFocus, ReviewNext, ReviewChoose, LargeText, PrintPage, ReopenTabs, Quit, NewTab, CloseTab, NextTab, PrevTab, FocusAddress, FindInPage, ZoomIn, ZoomOut, ZoomReset]
 );
 
 const KEYRING_SERVICE: &str = "agent-unibrow";
@@ -130,7 +134,21 @@ impl ItemKind {
     }
 }
 
-const IDLE_PLACEHOLDER: &str = "Ask Claude to do something…";
+/// What the empty chat box says while nothing is running: it names the
+/// agent that will answer.
+fn idle_placeholder(kind: BackendKind) -> &'static str {
+    match kind {
+        BackendKind::ClaudeCode | BackendKind::AnthropicApi => "Ask Claude to do something…",
+        BackendKind::Codex => "Ask Codex to do something…",
+        BackendKind::OpenCode => "Ask OpenCode to do something…",
+    }
+}
+
+/// The key a focus site's Jev record and progress are kept under.
+fn jev_site_key(site: &str) -> String {
+    site.trim_start_matches("www.").to_ascii_lowercase()
+}
+
 const PAGE_WARNING: &str = "A page tried to give the agent instructions. Review any request to share information or take action.";
 const BUSY_PLACEHOLDER: &str = "Steer: add to what it's doing… (Enter)";
 
@@ -159,7 +177,7 @@ const STREAM_SAVE_EVERY: Duration = Duration::from_secs(1);
 /// Longest recap given to a model that can't resume a chat.
 const RECAP_CHARS: usize = 12_000;
 
-#[derive(Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SidebarTab {
     Chat,
     /// History, Bookmarks and Trace, as sub-tabs ([`HistorySub`]).
@@ -167,7 +185,7 @@ enum SidebarTab {
     Focus,
     /// The workspace folder's files (workspace_tab.rs).
     Workspace,
-    Explained,
+    Settings,
 }
 
 /// The sub-tabs of the History tab.
@@ -304,10 +322,18 @@ struct Shell {
     width_unsaved: bool,
     /// The sidebar, as its own cached view (see [`SidebarView`]).
     sidebar_view: Option<Entity<SidebarView>>,
+    /// The icon-only buttons and their names (tooltip.rs).
+    icons: tooltip::IconButtons,
     tab: SidebarTab,
     history_sub: HistorySub,
-    /// The Explained tab's sub-tab.
+    /// Settings: its sub-tab, the Explained guide's page, and what its
+    /// pages last looked up.
+    settings_sub: settings_tab::SettingsSub,
     explained_page: usize,
+    home_layout: Option<home::Layout>,
+    commands: Option<settings_tab::Commands>,
+    /// How learning a focus site last went this session, shown on its row.
+    jev_notes: std::collections::HashMap<String, String>,
     /// Favicons for History and Bookmarks rows.
     site_icons: site_icons::SiteIcons,
     needs_key: bool,
@@ -346,7 +372,7 @@ impl Shell {
             trace.push(Kind::Error, format!("Chat cleanup needs attention ({err})"), None);
         }
         let input = cx.new(|cx| {
-            let mut t = TextInput::new(IDLE_PLACEHOLDER, cx);
+            let mut t = TextInput::new(idle_placeholder(BackendKind::ClaudeCode), cx);
             t.set_wrap(true, cx);
             t
         });
@@ -358,7 +384,12 @@ impl Shell {
             AgentControl::TookOver => {
                 this.interrupt_pending = false;
                 this.stop_agent("You took over the page. Press Continue when you want the agent to pick up from there.", cx);
-                this.can_continue = true;
+                this.set_can_continue(true, cx);
+            }
+            AgentControl::Continue => this.continue_agent(cx),
+            AgentControl::KeepControl => {
+                this.set_can_continue(false, cx);
+                cx.notify();
             }
         });
         // The sidebar tab's ×: back beside the page.
@@ -461,12 +492,17 @@ impl Shell {
             status: "".into(),
             sidebar_open: true,
             sidebar_view: None,
+            icons: Default::default(),
             popped_out: false,
             sidebar_width: sidebar_width::load(),
             width_unsaved: false,
             tab: SidebarTab::Chat,
             history_sub: HistorySub::Visits,
+            settings_sub: Default::default(),
             explained_page: 0,
+            home_layout: None,
+            commands: None,
+            jev_notes: Default::default(),
             site_icons: Default::default(),
             needs_key: false,
             recovery: desktop::Recovery::default(),
@@ -479,6 +515,7 @@ impl Shell {
             _events: None,
         };
         shell._subscriptions.extend(chat_tools_subs);
+        shell.refresh_placeholder(cx);
         shell.reload_changes();
         let filter = shell.change_log.filter.clone();
         shell._subscriptions.push(cx.subscribe(&filter, |_: &mut Self, _, _: &Changed, cx| cx.notify()));
@@ -626,6 +663,31 @@ impl Shell {
     }
 
     /// Starts the selected backend, asking for an API key first if it needs one.
+    /// Whether the user holds a page they took from the agent. The bar
+    /// above the tabs and the chat's Continue button both follow it.
+    fn set_can_continue(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.can_continue != on {
+            self.can_continue = on;
+            self.browser.update(cx, |b, cx| b.set_user_control(on, cx));
+        }
+    }
+
+    /// Hands the page back after a take-over: the agent carries on from
+    /// where the page is now.
+    fn continue_agent(&mut self, cx: &mut Context<Self>) {
+        self.submit("I've done my part on the page. Carry on from where the page is now.".into(), cx)
+    }
+
+    /// What the chat box invites: steering while the agent works, otherwise
+    /// a request to the agent chosen now. The key prompt keeps its own.
+    fn refresh_placeholder(&mut self, cx: &mut Context<Self>) {
+        if self.needs_key {
+            return;
+        }
+        let text = if self.busy { BUSY_PLACEHOLDER } else { idle_placeholder(self.settings.backend) };
+        self.input.update(cx, |i, cx| i.set_placeholder(text, cx));
+    }
+
     fn start_backend(&mut self, cx: &mut Context<Self>) {
         let kind = self.settings.backend;
         if kind.needs_api_key() {
@@ -645,6 +707,7 @@ impl Shell {
         self.end_agent(cx);
         self.settings.backend = kind;
         self.settings.save();
+        self.refresh_placeholder(cx);
         // The chat stays; the new backend gets a recap with the next message.
         self.pending_recap = self.chats.recap(self.chat_id, RECAP_CHARS);
         let model = self.model_label(kind);
@@ -690,7 +753,15 @@ impl Shell {
     fn toggle_model_menu(&mut self, cx: &mut Context<Self>) {
         self.model_menu_open = !self.model_menu_open;
         self.model_menu_agent = None;
-        if self.model_menu_open && self.opencode_models.is_none() {
+        if self.model_menu_open {
+            self.load_opencode_models(cx);
+        }
+        cx.notify();
+    }
+
+    /// Asks OpenCode for its models, once (the Model menu and Settings).
+    fn load_opencode_models(&mut self, cx: &mut Context<Self>) {
+        if self.opencode_models.is_none() {
             self.opencode_models = Some(vec![]);
             let task = cx.background_spawn(async { agent_core::models::opencode_models() });
             cx.spawn(async move |this, cx| {
@@ -702,7 +773,6 @@ impl Shell {
             })
             .detach();
         }
-        cx.notify();
     }
 
     /// The Jev-ready site a request is about: one it names, or the one the
@@ -741,7 +811,11 @@ impl Shell {
 
     fn learn_with_jev_from(&mut self, site: String, start: Option<String>, cx: &mut Context<Self>) {
         if self.strict_reads() {
+            // Said on the site's own row too: the button is pressed in
+            // Focus, where a line in the chat goes unseen.
             self.notice("Learning sites is off while strict reads are enabled.".into());
+            self.trace.push(Kind::Info, format!("Jev didn't learn {site}: strict reads are on"), None);
+            self.jev_notes.insert(site, "Learning is off while strict reads are on. Turn Strict reads off above, then try again.".into());
             cx.notify();
             return;
         }
@@ -751,10 +825,35 @@ impl Shell {
         // Test hook: where learning starts when nothing else says, since
         // test sites aren't at https://site/.
         let start = start.or_else(|| test_hooks::var("UNIBROW_TEST_JEV_START"));
+        self.jev_notes.remove(&site);
+        if self.jev_jobs.try_send(jev_worker::Job::Learn { site: site.clone(), start }).is_err() {
+            self.trace.push(Kind::Error, format!("Jev couldn't start learning {site}: its worker has stopped"), None);
+            self.jev_notes.insert(site, "Jev's background worker has stopped. Restart Unibrow, then try again.".into());
+            cx.notify();
+            return;
+        }
         self.jev_progress.insert(site.clone(), "Starting…".into());
         self.trace.push(Kind::Info, format!("Jev is learning {site}"), None);
-        let _ = self.jev_jobs.try_send(jev_worker::Job::Learn { site, start });
         cx.notify();
+    }
+
+    /// What a focus site's row says about Jev: progress while it learns,
+    /// then what it can do there, or why it couldn't learn and what to do.
+    pub(crate) fn jev_status_line(&self, key: &str, learned: Option<&browsing::jev_sites::JevSite>) -> Option<String> {
+        if let Some(p) = self.jev_progress.get(key) {
+            return Some(format!("Jev learning: {p}"));
+        }
+        if let Some(note) = self.jev_notes.get(key) {
+            return Some(note.clone());
+        }
+        match learned {
+            // Failed in an earlier session: the log's last line is the reason.
+            Some(j) if j.status == "failed" => Some(match j.log.last() {
+                Some(why) => format!("Jev couldn't learn this site: {why}. Retry, or open View for the full log."),
+                None => "Jev couldn't learn this site. Retry, or open View for the log.".into(),
+            }),
+            _ => home::jev_line(None, learned),
+        }
     }
 
     fn jev_event(&mut self, ev: jev_worker::Event, cx: &mut Context<Self>) {
@@ -767,8 +866,16 @@ impl Shell {
             Event::Learned { site, result } => {
                 self.jev_progress.remove(&site);
                 let line = match result {
-                    Ok(abilities) => format!("Jev learned {site}. It can now {} there without Claude.", abilities.join(", ")),
-                    Err(e) => format!("Jev couldn't learn {site}: {e}"),
+                    Ok(abilities) => {
+                        self.jev_notes.remove(&site);
+                        format!("Jev learned {site}. It can now {} there without Claude.", abilities.join(", "))
+                    }
+                    Err(e) => {
+                        // A missing key says how to save one; anything else can be retried.
+                        let next = if e.contains("secret-tool") { "" } else { ". Retry, or open View for the full log." };
+                        self.jev_notes.insert(site.clone(), format!("Jev couldn't learn this site: {e}{next}"));
+                        format!("Jev couldn't learn {site}: {e}")
+                    }
                 };
                 self.trace.push(Kind::Info, line.clone(), None);
                 self.notice(line);
@@ -855,10 +962,8 @@ impl Shell {
         self.set_busy(false, "", cx);
         if self.needs_key {
             self.needs_key = false;
-            self.input.update(cx, |i, cx| {
-                i.set_masked(false, cx);
-                i.set_placeholder(IDLE_PLACEHOLDER, cx);
-            });
+            self.input.update(cx, |i, cx| i.set_masked(false, cx));
+            self.refresh_placeholder(cx);
             self.load_draft(cx);
         }
     }
@@ -999,10 +1104,8 @@ impl Shell {
         }
         if self.needs_key {
             self.needs_key = false;
-            self.input.update(cx, |i, cx| {
-                i.set_masked(false, cx);
-                i.set_placeholder(IDLE_PLACEHOLDER, cx);
-            });
+            self.input.update(cx, |i, cx| i.set_masked(false, cx));
+            self.refresh_placeholder(cx);
             match store_api_key(&text) {
                 Ok(()) => self.trace.push(Kind::Info, "API key saved to keyring", None),
                 Err(e) => self.trace.push(Kind::Error, format!("Couldn't save the API key ({e}); using it for this session only"), None),
@@ -1098,7 +1201,7 @@ impl Shell {
             cx.notify();
             return;
         }
-        self.can_continue = false;
+        self.set_can_continue(false, cx);
         self.chat_list_open = false;
         let page = translation_request.as_ref().map(|_| self.browser.read(cx).location().0);
         self.prepare_message(
@@ -1134,7 +1237,7 @@ impl Shell {
             cx.notify();
             return;
         }
-        self.can_continue = false;
+        self.set_can_continue(false, cx);
         self.chat_list_open = false;
         if let Some(shown) = display {
             let summary = if self.reviewed.steps.is_empty() { first_line(&shown) } else { "Reviewed plan".into() };
@@ -1355,7 +1458,7 @@ impl Shell {
         self.busy = busy;
         self.status = status.to_string().into();
         // The box stays open while the agent works: Enter steers it.
-        self.input.update(cx, |i, cx| i.set_placeholder(if busy { BUSY_PLACEHOLDER } else { IDLE_PLACEHOLDER }, cx));
+        self.refresh_placeholder(cx);
         let driving = busy && self.subq_task.is_none();
         self.browser.update(cx, |b, cx| b.set_agent_busy(driving, cx));
         self.publish_home(cx);
@@ -1445,7 +1548,7 @@ impl Shell {
                         };
                     }
                     "explained" => {
-                        self.tab = SidebarTab::Explained;
+                        self.show_settings(settings_tab::SettingsSub::Explained, cx);
                         if let Some(p) = page {
                             self.explained_page = p;
                         }
@@ -1525,7 +1628,7 @@ impl Shell {
                 }
             }
             Cmd::LearnJev { site } if self.store.is_focused(&site) || self.store.is_focused(&format!("www.{site}")) => {
-                let key = site.trim_start_matches("www.").to_string();
+                let key = jev_site_key(&site);
                 if self.jev_progress.contains_key(&key) {
                     Err(format!("Jev is already learning {key}"))
                 } else {
@@ -1946,17 +2049,20 @@ impl Shell {
                 window.focus(&self.history_filter.focus_handle(cx))
             }
             SidebarTab::Workspace => self.open_workspace(cx),
+            // Loads what the open page shows.
+            SidebarTab::Settings => self.show_settings(self.settings_sub, cx),
             _ => {}
         }
         self.scroll_to_bottom();
         cx.notify();
     }
 
-    /// The sidebar tabs (Chat, History, Focus, Workspace, Explained).
+    /// The sidebar tabs (Chat, History, Focus, Workspace, Settings).
     fn render_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = |id: &'static str, label: String, selected: bool, badge: Option<String>| {
             div()
                 .id(id)
+                .debug_selector(|| id.to_string())
                 .flex()
                 .items_center()
                 .gap_1()
@@ -2009,8 +2115,8 @@ impl Shell {
                     .child(tab("tab-workspace", "Workspace".into(), self.tab == SidebarTab::Workspace, None).on_click(
                         cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::Workspace, window, cx)),
                     ))
-                    .child(tab("tab-explained", "Explained".into(), self.tab == SidebarTab::Explained, None).on_click(
-                        cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::Explained, window, cx)),
+                    .child(tab("tab-settings", "Settings".into(), self.tab == SidebarTab::Settings, None).on_click(
+                        cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::Settings, window, cx)),
                     )),
             )
             .when(!self.popped_out, |d| d.child(self.pop_out_button(cx)))
@@ -2149,8 +2255,8 @@ impl Shell {
                                     .text_color(rgb(theme::MUTED))
                                     .cursor_pointer()
                                     .hover(|s| s.text_color(rgb(theme::ACCENT)))
-                                    .on_click(cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::Explained, window, cx)))
-                                    .child("New here? See how to get the most out of the agent → Explained (Alt+5)"),
+                                    .on_click(cx.listener(|this, _, _, cx| this.show_settings(settings_tab::SettingsSub::Explained, cx)))
+                                    .child("New here? See how to get the most out of the agent → Settings · Explained (Alt+5)"),
                             )
                         })
                         .children(items)
@@ -2181,12 +2287,7 @@ impl Shell {
                                 .text_color(rgb(theme::BG))
                                 .cursor_pointer()
                                 .hover(|s| s.opacity(0.85))
-                                .on_click(cx.listener(|this, _, _, cx| {
-                                    this.submit(
-                                        "I've done my part on the page. Carry on from where the page is now.".into(),
-                                        cx,
-                                    )
-                                }))
+                                .on_click(cx.listener(|this, _, _, cx| this.continue_agent(cx)))
                                 .child("Continue: hand the page back to the agent"),
                         )
                     })
@@ -2243,7 +2344,8 @@ impl Shell {
 
     fn small_button(id: SharedString, label: &'static str, active: bool) -> gpui::Stateful<gpui::Div> {
         div()
-            .id(id)
+            .id(id.clone())
+            .debug_selector(|| id.to_string())
             .flex_none()
             .px_2()
             .py(px(2.))
@@ -2305,8 +2407,7 @@ impl Shell {
                             .child(div().text_xs().text_color(rgb(theme::MUTED)).truncate().child(m.site)),
                     )
                     .child(
-                        div()
-                            .id(("bookmark-remove", i))
+                        self.icons.button(("bookmark-remove", i), "Remove bookmark", cx)
                             .px_1()
                             .rounded_sm()
                             .text_xs()
@@ -2533,86 +2634,107 @@ impl Shell {
             self.store.jev_sites().into_iter().map(|j| (j.site.clone(), j)).collect();
         let rows = sites.into_iter().map(|f| {
             let site = f.site.clone();
-            let key = f.site.trim_start_matches("www.").to_ascii_lowercase();
+            let key = jev_site_key(&f.site);
             let learned = jev.get(&key).cloned();
-            let progress = self.jev_progress.get(&key).cloned();
-            let jev_line = home::jev_line(progress.as_deref(), learned.as_ref());
-            let (jev_label, jev_on) = match (&progress, &learned) {
-                (Some(_), _) => ("Learning…", true),
-                (None, Some(j)) if j.status == "ready" && j.enabled => ("Jev ✓", true),
-                (None, Some(j)) if j.status == "ready" => ("Jev off", false),
-                (None, Some(j)) if j.status == "failed" => ("Retry Jev", false),
-                _ => ("Learn with Jev", false),
+            let learning = self.jev_progress.contains_key(&key);
+            let ready = learned.as_ref().filter(|j| j.status == "ready").map(|j| j.enabled);
+            // Learning that failed or was turned away can be tried again.
+            let stopped = self.jev_notes.contains_key(&key) || learned.as_ref().is_some_and(|j| j.status == "failed");
+            let jev_line = self.jev_status_line(&key, learned.as_ref());
+            let (jev_label, jev_on) = match (learning, ready) {
+                (true, _) => ("Learning…", true),
+                (false, Some(true)) => ("Jev ✓", true),
+                (false, Some(false)) => ("Jev off", false),
+                (false, None) if stopped => ("Retry Jev", false),
+                (false, None) => ("Learn with Jev", false),
             };
             let jev_button = Self::small_button(SharedString::from(format!("focus-jev-{}", f.site)), jev_label, jev_on)
                 .on_click(cx.listener({
-                    let (key, learning) = (key.clone(), progress.is_some());
-                    let state = learned.as_ref().map(|j| (j.status.clone(), j.enabled));
+                    let key = key.clone();
                     move |this, _, _, cx| {
                         if learning {
                             return;
                         }
-                        match &state {
-                            Some((status, enabled)) if status == "ready" => {
+                        match ready {
+                            Some(enabled) => {
                                 this.store.set_jev_enabled(&key, !enabled);
                                 cx.notify();
                             }
-                            _ => this.learn_with_jev(key.clone(), cx),
+                            None => this.learn_with_jev(key.clone(), cx),
                         }
                     }
                 }));
+            // The site, then what Jev is doing there in full, then the
+            // buttons on a line of their own: nothing is squeezed out of
+            // sight in a narrow sidebar.
             div()
                 .id(SharedString::from(format!("focus-{}", f.site)))
                 .flex()
-                .items_center()
-                .gap_2()
+                .flex_col()
+                .gap_1()
                 .px_3()
                 .py_2()
                 .border_b_1()
                 .border_color(rgb(theme::RULE))
-                .child(div().text_color(rgb(theme::ACCENT)).child("●"))
                 .child(
                     div()
                         .flex()
-                        .flex_col()
-                        .flex_1()
-                        .min_w(px(0.))
+                        .items_center()
+                        .gap_2()
+                        .child(div().text_color(rgb(theme::ACCENT)).child("●"))
                         .child(div().text_sm().text_color(rgb(theme::FG)).child(f.site.clone()))
                         .child(
                             div()
+                                .flex_1()
+                                .min_w(px(0.))
                                 .text_xs()
                                 .text_color(rgb(theme::MUTED))
                                 .truncate()
                                 .child(format!("{} · added {}", f.label, f.added.format("%b %-d"))),
+                        ),
+                )
+                .children(jev_line.map(|l| {
+                    div()
+                        .id(SharedString::from(format!("focus-jev-status-{}", f.site)))
+                        .debug_selector(|| format!("focus-jev-status-{}", f.site))
+                        .pl(px(20.))
+                        .text_xs()
+                        .text_color(rgb(if stopped && !learning { theme::WARN } else { theme::ACCENT }))
+                        .child(l)
+                }))
+                .child(
+                    div()
+                        .flex()
+                        .flex_wrap()
+                        .gap_2()
+                        .pl(px(20.))
+                        .child(jev_button)
+                        .child(
+                            Self::small_button(SharedString::from(format!("focus-view-{}", f.site)), "View", false).on_click(
+                                cx.listener({
+                                    let site = site.clone();
+                                    move |this, _, _, cx| {
+                                        this.site_view = Some(site.clone());
+                                        cx.notify();
+                                    }
+                                }),
+                            ),
                         )
-                        .children(jev_line.map(|l| div().text_xs().text_color(rgb(theme::ACCENT)).truncate().child(l))),
-                )
-                .child(jev_button)
-                .child(
-                    Self::small_button(SharedString::from(format!("focus-view-{}", f.site)), "View", false).on_click(
-                        cx.listener({
-                            let site = site.clone();
-                            move |this, _, _, cx| {
-                                this.site_view = Some(site.clone());
-                                cx.notify();
-                            }
-                        }),
-                    ),
-                )
-                .child(
-                    Self::small_button(SharedString::from(format!("focus-open-{}", f.site)), "Open", false).on_click(
-                        cx.listener({
-                            let site = site.clone();
-                            move |this, _, _, cx| this.open_url(format!("https://{site}"), cx)
-                        }),
-                    ),
-                )
-                .child(
-                    Self::small_button(SharedString::from(format!("focus-remove-{}", f.site)), "Remove", false)
-                        .on_click(cx.listener(move |this, _, _, cx| {
-                            this.store.remove_focus(&site);
-                            cx.notify();
-                        })),
+                        .child(
+                            Self::small_button(SharedString::from(format!("focus-open-{}", f.site)), "Open", false).on_click(
+                                cx.listener({
+                                    let site = site.clone();
+                                    move |this, _, _, cx| this.open_url(format!("https://{site}"), cx)
+                                }),
+                            ),
+                        )
+                        .child(
+                            Self::small_button(SharedString::from(format!("focus-remove-{}", f.site)), "Remove", false)
+                                .on_click(cx.listener(move |this, _, _, cx| {
+                                    this.store.remove_focus(&site);
+                                    cx.notify();
+                                })),
+                        ),
                 )
         });
 
@@ -2710,7 +2832,10 @@ impl Shell {
 
 
         col = col.child(heading("JEV"));
-        let key = site.trim_start_matches("www.").to_ascii_lowercase();
+        let key = jev_site_key(site);
+        if let Some(note) = self.jev_notes.get(&key).filter(|_| !self.jev_progress.contains_key(&key)) {
+            col = col.child(div().text_xs().text_color(rgb(theme::WARN)).child(note.clone()));
+        }
         match (self.jev_progress.get(&key), self.store.jev_site(&key)) {
             (Some(p), _) => col = col.child(muted(format!("Learning… {p}"))),
             (None, None) => {
@@ -3077,25 +3202,10 @@ impl Shell {
             SidebarTab::History => self.render_history_tab(cx),
             SidebarTab::Focus => self.render_focus(cx).into_any_element(),
             SidebarTab::Workspace => self.render_workspace(cx).into_any_element(),
-            SidebarTab::Explained => {
-                let me = cx.entity().downgrade();
-                let me2 = me.clone();
-                explained::render(
-                    self.explained_page,
-                    move |page, _, cx| {
-                        let _ = me2.update(cx, |this, cx| {
-                            this.explained_page = page;
-                            cx.notify();
-                        });
-                    },
-                    move |text, window, cx| {
-                        let _ = me.update(cx, |this, cx| this.use_example(text, window, cx));
-                    },
-                )
-                .into_any_element()
-            }
+            SidebarTab::Settings => self.render_settings(cx),
         };
         let column = div()
+            .key_context(tooltip::CONTEXT)
             .flex()
             .flex_col()
             .h_full()
@@ -3455,7 +3565,7 @@ impl Shell {
         self.operation_filter = None;
         self.chat_list_open = false;
         self.confirm_delete = None;
-        self.can_continue = false;
+        self.set_can_continue(false, cx);
         self.pending_recap = None;
         self.last_sent = None;
         // A fresh agent on this chat's saved conversation.
@@ -3564,8 +3674,7 @@ impl Shell {
                             .when(active && self.busy, |d| d.child(div().text_color(rgb(theme::ACCENT)).child("●")))
                             .child(self.strip_title(id, title, cx))
                             .child(
-                                div()
-                                    .id(SharedString::from(format!("chat-close-{id}")))
+                                self.icons.button(SharedString::from(format!("chat-close-{id}")), "Close chat", cx)
                                     .px(px(3.))
                                     .rounded_sm()
                                     .text_color(rgb(theme::MUTED))
@@ -3811,6 +3920,8 @@ impl Render for Shell {
                     cx.propagate();
                 }
             }))
+            .on_action(|_: &tooltip::FocusNext, window, _| window.focus_next())
+            .on_action(|_: &tooltip::FocusPrev, window, _| window.focus_prev())
             .on_action(cx.listener(|this, _: &NewTab, window, cx| this.browser.update(cx, |b, cx| b.new_tab(window, cx))))
             .on_action(cx.listener(|this, _: &CloseTab, _, cx| this.browser.update(cx, |b, cx| b.close_active_tab(cx))))
             .on_action(cx.listener(|this, _: &NextTab, _, cx| this.browser.update(cx, |b, cx| b.cycle_tab(true, cx))))
@@ -3829,7 +3940,11 @@ impl Render for Shell {
                 this.history_sub = HistorySub::Trace;
                 this.show_tab(SidebarTab::History, window, cx)
             }))
-            .on_action(cx.listener(|this, _: &ShowExplained, window, cx| this.show_tab(SidebarTab::Explained, window, cx)))
+            .on_action(cx.listener(|this, _: &ShowExplained, _, cx| {
+                this.sidebar_open = true;
+                this.show_settings(settings_tab::SettingsSub::Explained, cx)
+            }))
+            .on_action(cx.listener(|this, _: &ShowSettings, window, cx| this.show_tab(SidebarTab::Settings, window, cx)))
             .on_action(cx.listener(|this, _: &ShowWorkspace, window, cx| this.show_tab(SidebarTab::Workspace, window, cx)))
             .on_action(cx.listener(|this, _: &TogglePopOut, _, cx| this.set_popped_out(!this.popped_out, cx)))
             // Dragging the bumper: the sidebar's edge follows the pointer.
@@ -4030,6 +4145,7 @@ fn main() -> std::process::ExitCode {
         }).detach();
         text_input::bind_keys(cx);
         chat_text::bind_keys(cx);
+        tooltip::bind_keys(cx);
         cx.bind_keys([
             gpui::KeyBinding::new("ctrl-b", ToggleSidebar, None),
             gpui::KeyBinding::new("escape", StopAgent, None),
@@ -4062,6 +4178,7 @@ fn main() -> std::process::ExitCode {
             gpui::KeyBinding::new("alt-4", ShowTrace, None),
             gpui::KeyBinding::new("alt-5", ShowExplained, None),
             gpui::KeyBinding::new("alt-6", ShowWorkspace, None),
+            gpui::KeyBinding::new("alt-7", ShowSettings, None),
             gpui::KeyBinding::new("ctrl-shift-b", TogglePopOut, None),
         ]);
         let bounds = Bounds::centered(None, size(px(1400.), px(860.)), cx);

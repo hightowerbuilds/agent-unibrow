@@ -36,7 +36,7 @@ pub(super) struct Access {
     current: Option<String>,
     generation: u64,
     approve: bool,
-    large: bool,
+    pub(super) large: bool,
 }
 
 fn node(role: Role, label: &str) -> Node {

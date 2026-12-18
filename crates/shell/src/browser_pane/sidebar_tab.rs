@@ -71,8 +71,7 @@ impl BrowserPane {
                 .child(div().flex_none().text_color(rgb(theme::ACCENT)).child("☰"))
                 .child(div().flex_1().min_w(px(0.)).truncate().child("Sidebar"))
                 .child(
-                    div()
-                        .id("tab-sidebar-close")
+                    self.icons.button("tab-sidebar-close", "Dock the sidebar", cx)
                         .px_1()
                         .rounded_sm()
                         .text_color(rgb(theme::MUTED))

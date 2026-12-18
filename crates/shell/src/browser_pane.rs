@@ -147,6 +147,52 @@ pub struct FullscreenChanged;
 pub enum AgentControl {
     Stop,
     TookOver,
+    /// After taking over: hand the page back to the agent.
+    Continue,
+    /// After taking over: the user keeps the page; put the bar away.
+    KeepControl,
+}
+
+/// Who has the page right now, for the bar above the tabs. One place says
+/// it in both directions: the agent working, the agent waiting for the
+/// user, and the user having taken the page from the agent.
+#[derive(Clone, Debug, PartialEq)]
+pub(crate) enum Control {
+    /// The agent is working. `show` is its tab, when that isn't the one
+    /// on screen.
+    Agent { place: String, step: String, show: Option<usize> },
+    /// The agent asked the user to do something and is waiting.
+    YourTurn { message: String },
+    /// The user took the page; the agent has stopped.
+    You,
+}
+
+impl Control {
+    /// Who has control, in two or three words.
+    pub(crate) fn who(&self) -> &'static str {
+        match self {
+            Control::Agent { .. } => "Agent has control",
+            Control::YourTurn { .. } => "Your turn",
+            Control::You => "You have control",
+        }
+    }
+
+    /// What is going on, and what the user does to pass control on.
+    pub(crate) fn lines(&self) -> (String, &'static str) {
+        match self {
+            Control::Agent { place, step, .. } => (
+                if step.is_empty() { place.clone() } else { format!("{place} · {step}") },
+                "Take over to use the page yourself. Stop ends the agent's turn.",
+            ),
+            Control::YourTurn { message } => {
+                (message.clone(), "The agent is waiting. Do this on the page, then press Done to hand it back.")
+            }
+            Control::You => (
+                "The agent stopped when you took over the page.".into(),
+                "Press Continue to hand the page back to the agent where it is now.",
+            ),
+        }
+    }
 }
 
 /// The sidebar tab's × was clicked: the shell puts the sidebar back
@@ -488,6 +534,10 @@ pub struct BrowserPane {
     /// A short notice over the page (blocked permission requests).
     notice: Option<(String, Instant)>,
     handoff: Option<Handoff>,
+    /// The user took the page from the agent and can hand it back.
+    user_control: bool,
+    /// The icon-only buttons and their names (tooltip.rs).
+    pub(super) icons: crate::tooltip::IconButtons,
     /// A verification code from the user's email, shown for them to paste (5.2).
     code_card: Option<CodeShown>,
     /// Zoom levels the user set this session, by site.
@@ -620,6 +670,8 @@ impl BrowserPane {
             downloads_open: false,
             notice: None,
             handoff: None,
+            user_control: false,
+            icons: Default::default(),
             code_card: None,
             site_zoom: HashMap::new(),
             zoom_wheel: 0.0,
@@ -1929,6 +1981,7 @@ impl BrowserPane {
         let agent_tab = self.agent_marked();
         let split = self.split_shown().to_vec();
         div()
+            .key_context(crate::tooltip::CONTEXT)
             .flex()
             .items_end()
             .gap_1()
@@ -1966,8 +2019,7 @@ impl BrowserPane {
                 };
                 let sound = (t.audio.audible || t.audio.muted || t.view.has_running_audio_context()).then(|| {
                     let muted = t.audio.muted;
-                    div()
-                        .id(("tab-sound", t.id as usize))
+                    self.icons.button(("tab-sound", t.id as usize), if muted { "Unmute tab" } else { "Mute tab" }, cx)
                         .flex_none()
                         .px_1()
                         .rounded_sm()
@@ -2037,8 +2089,7 @@ impl BrowserPane {
                         .child(if t.audio.playing { "Pause" } else { "Play" })))
                     .children(sound)
                     .child(
-                        div()
-                            .id(("tab-close", t.id as usize))
+                        self.icons.button(("tab-close", t.id as usize), "Close tab", cx)
                             .px_1()
                             .rounded_sm()
                             .text_color(rgb(theme::MUTED))
@@ -2053,8 +2104,7 @@ impl BrowserPane {
                     )
             }))
             .child(
-                div()
-                    .id("tab-new")
+                self.icons.button("tab-new", "New tab", cx)
                     .px_2()
                     .py_1()
                     .rounded_md()
@@ -2089,36 +2139,155 @@ impl BrowserPane {
         cx.emit(AgentControl::TookOver);
     }
 
-    // This row stays outside the page surface and the popped-out sidebar.
-    fn work_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+    /// Who has the page now, if the agent is involved at all.
+    pub(crate) fn control(&self) -> Option<Control> {
+        if let Some(h) = self.handoff.as_ref() {
+            return Some(Control::YourTurn { message: h.message.clone() });
+        }
         if !self.agent_busy {
-            return None;
+            return self.user_control.then_some(Control::You);
         }
         let target = self.agent_index().filter(|_| !self.agent_tab_gone);
-        let label = target.map(|i| {
-            let t = &self.tabs[i];
-            let site = site_of(&t.chrome.url).unwrap_or_else(|| t.chrome.title.clone());
-            format!("Tab {} · {}", i + 1, site)
-        }).unwrap_or_else(|| "Tab closed".into());
-        let count = self.background.len();
-        let extra = if count == 0 { String::new() } else { format!(" · {count} background") };
-        let button = |id: &'static str, name: &'static str| {
-            div().id(id).flex_none().rounded_md().px_2().py_1().cursor_pointer()
-                .bg(rgb(theme::RAISED)).hover(|s| s.bg(rgb(theme::RULE))).child(name)
-        };
-        Some(div().flex().flex_none().items_center().gap_2().px_2().py_1()
-            .bg(rgb(theme::PANE)).text_color(rgb(theme::FG)).text_xs()
-            .child(div().truncate().flex_1().min_w(px(0.)).child(format!("{label} · {}{extra}", self.agent_step)))
-            .when_some(target.filter(|i| *i != self.active || self.sidebar_tab_shown()), |d, i| {
-                d.child(button("agent-show-tab", "Show").on_click(cx.listener(move |pane, _, _, cx| {
-                    pane.show_page(cx);
-                    pane.activate(i, cx);
-                })))
+        let place = target
+            .map(|i| {
+                let t = &self.tabs[i];
+                let site = site_of(&t.chrome.url).unwrap_or_else(|| t.chrome.title.clone());
+                format!("Tab {} · {}", i + 1, site)
             })
-            .child(button("agent-takeover", "Take over · Alt+T")
-                .on_click(cx.listener(|pane, _, window, cx| pane.take_over(window, cx))))
-            .child(button("agent-stop", "Stop · Esc").text_color(rgb(theme::ERROR))
-                .on_click(cx.listener(|_, _, _, cx| cx.emit(AgentControl::Stop)))))
+            .unwrap_or_else(|| "Tab closed".into());
+        let step = match self.background.len() {
+            0 => self.agent_step.to_string(),
+            n if self.agent_step.is_empty() => format!("{n} background"),
+            n => format!("{} · {n} background", self.agent_step),
+        };
+        Some(Control::Agent { place, step, show: target.filter(|i| *i != self.active || self.sidebar_tab_shown()) })
+    }
+
+    /// The control bar: who has the page, what the user needs to do, and
+    /// the buttons that pass control either way. A row of its own above
+    /// the tabs, so it never covers the page, the toolbar or the
+    /// popped-out sidebar; in a narrow pane the buttons wrap under the text.
+    fn control_bar(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let control = self.control()?;
+        let (text, hint) = control.lines();
+        let color = rgb(if matches!(control, Control::Agent { .. }) { theme::ACCENT } else { theme::WARN });
+        let button = |id: &'static str, name: &'static str, primary: bool| {
+            div()
+                .id(id)
+                .debug_selector(|| id.to_string())
+                .flex_none()
+                .rounded_md()
+                .px_2()
+                .py_1()
+                .cursor_pointer()
+                .when(primary, |d| d.bg(rgb(theme::ACCENT)).text_color(rgb(theme::BG)).hover(|s| s.opacity(0.85)))
+                .when(!primary, |d| d.bg(rgb(theme::RAISED)).hover(|s| s.bg(rgb(theme::RULE))))
+                .child(name)
+        };
+        let stop = || {
+            button("agent-stop", "Stop · Esc", false)
+                .text_color(rgb(theme::ERROR))
+                .on_click(cx.listener(|_, _, _, cx| cx.emit(AgentControl::Stop)))
+        };
+        // Not `flex_none`: in a narrow pane the buttons wrap among themselves
+        // instead of running off the edge.
+        let buttons = div().debug_selector(|| "control-buttons".into()).flex().flex_wrap().max_w_full().gap_2();
+        let buttons = match &control {
+            Control::Agent { show, .. } => buttons
+                .when_some(*show, |d, i| {
+                    d.child(button("agent-show-tab", "Show", false).on_click(cx.listener(move |pane, _, _, cx| {
+                        pane.show_page(cx);
+                        pane.activate(i, cx);
+                    })))
+                })
+                .child(
+                    button("agent-takeover", "Take over · Alt+T", false)
+                        .on_click(cx.listener(|pane, _, window, cx| pane.take_over(window, cx))),
+                )
+                .child(stop()),
+            Control::YourTurn { .. } => buttons
+                .child(
+                    button("handoff-done", "Done: hand back to the agent", true)
+                        .on_click(cx.listener(|pane, _, _, cx| pane.finish_handoff(true, cx))),
+                )
+                .child(
+                    button("handoff-later", "Not now", false)
+                        .on_click(cx.listener(|pane, _, _, cx| pane.finish_handoff(false, cx))),
+                )
+                .child(stop()),
+            Control::You => buttons
+                .child(
+                    button("agent-continue", "Continue: hand back to the agent", true)
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(AgentControl::Continue))),
+                )
+                .child(
+                    button("control-keep", "Keep control", false)
+                        .on_click(cx.listener(|_, _, _, cx| cx.emit(AgentControl::KeepControl))),
+                ),
+        };
+        Some(
+            div()
+                .id("control-bar")
+                .debug_selector(|| "control-bar".into())
+                .flex()
+                .flex_none()
+                .flex_wrap()
+                .items_center()
+                .gap_x_2()
+                .gap_y_1()
+                .px_2()
+                .py_1()
+                .bg(rgb(theme::PANE))
+                .border_b_2()
+                .border_color(color)
+                .text_color(rgb(theme::FG))
+                .text_xs()
+                .child(
+                    div()
+                        .debug_selector(|| "control-who".into())
+                        .flex_none()
+                        .px_2()
+                        .py(px(2.))
+                        .rounded_sm()
+                        .bg(color)
+                        .text_color(rgb(theme::BG))
+                        .child(control.who()),
+                )
+                .child(
+                    div()
+                        .debug_selector(|| "control-text".into())
+                        .flex()
+                        .flex_col()
+                        .flex_1()
+                        .min_w(px(200.))
+                        .child(div().child(text))
+                        .child(div().text_color(rgb(theme::MUTED)).child(hint)),
+                )
+                .child(buttons),
+        )
+    }
+
+    /// A handoff as the agent's tool starts one; the answer comes back on
+    /// the returned channel.
+    #[cfg(test)]
+    pub(crate) fn test_handoff(
+        &mut self,
+        message: &str,
+        cx: &mut Context<Self>,
+    ) -> futures::channel::oneshot::Receiver<Result<bool, String>> {
+        let (reply, answer) = futures::channel::oneshot::channel();
+        self.handoff = Some(Handoff { message: message.into(), reply: Some(reply) });
+        cx.notify();
+        answer
+    }
+
+    /// The user took the page from the agent (or gave it back): the bar
+    /// offers Continue until they do.
+    pub fn set_user_control(&mut self, on: bool, cx: &mut Context<Self>) {
+        if self.user_control != on {
+            self.user_control = on;
+            cx.notify();
+        }
     }
 
     /// Tells the pane whether an agent turn is running (for the agent bar).
@@ -2308,9 +2477,8 @@ impl BrowserPane {
     // --------------------------------------------------------- views
 
     fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let nav = |id: &'static str, label: &'static str, enabled: bool| {
-            div()
-                .id(id)
+        let nav = |button: gpui::Stateful<gpui::Div>, label: &'static str, enabled: bool| {
+            button
                 .w(px(28.))
                 .h(px(28.))
                 .flex()
@@ -2324,6 +2492,7 @@ impl BrowserPane {
         };
         let loading = self.chrome.loading;
         div()
+            .key_context(crate::tooltip::CONTEXT)
             .flex()
             .items_center()
             .gap_1()
@@ -2332,9 +2501,18 @@ impl BrowserPane {
             .bg(rgb(theme::PANE))
             .border_b_1()
             .border_color(rgb(theme::RULE))
-            .child(self.history_button(nav("back", "←", self.chrome.can_go_back), true, cx))
-            .child(self.history_button(nav("forward", "→", self.chrome.can_go_forward), false, cx))
-            .child(nav("reload", if loading { "✕" } else { "↻" }, !self.tabs.is_empty()).on_click(cx.listener(
+            .child(self.history_button(nav(self.icons.button("back", "Back", cx), "←", self.chrome.can_go_back), true, cx))
+            .child(self.history_button(
+                nav(self.icons.button("forward", "Forward", cx), "→", self.chrome.can_go_forward),
+                false,
+                cx,
+            ))
+            .child(nav(
+                self.icons.button("reload", if loading { "Stop loading" } else { "Reload" }, cx),
+                if loading { "✕" } else { "↻" },
+                !self.tabs.is_empty(),
+            )
+            .on_click(cx.listener(
                 move |this, _, _, _| {
                     if let Some(v) = this.view() {
                         if loading { v.stop() } else { v.reload() }
@@ -2486,8 +2664,7 @@ impl BrowserPane {
         }
         let percent = (zoom_factor(t.zoom) * 100.0).round();
         Some(
-            div()
-                .id("zoom-reset")
+            self.icons.button("zoom-reset", "Reset zoom", cx)
                 .h(px(28.))
                 .flex()
                 .items_center()
@@ -2540,8 +2717,7 @@ impl BrowserPane {
         let active = all.iter().filter(|d| !d.complete && !d.canceled).count();
         let label = if active > 0 { format!("↓ {active}") } else { format!("↓ {}", all.len()) };
         Some(
-            div()
-                .id("downloads")
+            self.icons.button("downloads", if self.downloads_open { "Hide downloads" } else { "Show downloads" }, cx)
                 .h(px(28.))
                 .flex()
                 .items_center()
@@ -2581,8 +2757,7 @@ impl BrowserPane {
                 .child(div().w(px(280.)).child(self.find_input.clone()))
                 .child(div().text_xs().text_color(rgb(theme::MUTED)).child(count))
                 .child(
-                    div()
-                        .id("find-close")
+                    self.icons.button("find-close", "Close find", cx)
                         .px_2()
                         .rounded_sm()
                         .text_sm()
@@ -2639,8 +2814,7 @@ impl BrowserPane {
     fn screenshot_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let can = self.view().is_some();
         let ink = rgb(if can { theme::MUTED } else { theme::RULE });
-        div()
-            .id("screenshot-page")
+        self.icons.button("screenshot-page", "Screenshot", cx)
             .w(px(28.))
             .h(px(28.))
             .flex()
@@ -2671,8 +2845,7 @@ impl BrowserPane {
     fn bookmark_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let can = site_of(&self.chrome.url).is_some();
         let marked = can && self.store.is_bookmarked(&self.chrome.url);
-        div()
-            .id("bookmark-page")
+        self.icons.button("bookmark-page", if marked { "Remove bookmark" } else { "Bookmark this page" }, cx)
             .w(px(28.))
             .h(px(28.))
             .flex()
@@ -2832,7 +3005,6 @@ impl BrowserPane {
                 own.extend(self.crash_overlay(cx).map(|e| e.into_any_element()));
                 self.over_focused(own)
             })
-            .children(self.handoff_banner(cx))
             .children(self.code_card_view(cx))
             .child(self.over_focused(self.context_menu_view(cx).map(|e| e.into_any_element()).into_iter().collect()))
             .children(self.nav_menu_view(cx))
@@ -2930,7 +3102,7 @@ impl BrowserPane {
         Some(
             div()
                 .absolute()
-                .top(px(if self.handoff.is_some() { 56. } else { 8. }))
+                .top(px(8.))
                 .left_0()
                 .right_0()
                 .flex()
@@ -2962,8 +3134,7 @@ impl BrowserPane {
                                 })))
                                 .child(button("code-fill", "Fill the code field", true).on_click(cx.listener(|this, _, _, cx| this.fill_code(cx))))
                                 .child(
-                                    div()
-                                        .id("code-dismiss")
+                                    self.icons.button("code-dismiss", "Hide code", cx)
                                         .px_1()
                                         .text_color(rgb(theme::MUTED))
                                         .cursor_pointer()
@@ -2976,66 +3147,6 @@ impl BrowserPane {
                                 ),
                         )
                         .children(shown.status.clone().map(|t| div().text_xs().text_color(rgb(theme::ACCENT)).child(t))),
-                ),
-        )
-    }
-
-    /// "Your turn": the agent is waiting for the user to do something.
-    fn handoff_banner(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        let h = self.handoff.as_ref()?;
-        Some(
-            div()
-                .absolute()
-                .top(px(8.))
-                .left_0()
-                .right_0()
-                .flex()
-                .justify_center()
-                .child(
-                    div()
-                        .max_w(px(560.))
-                        .flex()
-                        .items_center()
-                        .gap_3()
-                        .pl_3()
-                        .pr_1()
-                        .py_1()
-                        .rounded_md()
-                        .bg(rgb(theme::PANE))
-                        .border_1()
-                        .border_color(rgb(theme::WARN))
-                        .shadow_lg()
-                        .child(div().text_xs().text_color(rgb(theme::WARN)).child("Your turn"))
-                        .child(div().flex_1().text_sm().text_color(rgb(theme::FG)).child(SharedString::from(h.message.clone())))
-                        .child(
-                            div()
-                                .id("handoff-later")
-                                .px_2()
-                                .py(px(2.))
-                                .rounded_md()
-                                .text_xs()
-                                .text_color(rgb(theme::MUTED))
-                                .cursor_pointer()
-                                .hover(|s| s.bg(rgb(theme::RAISED)))
-                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                .on_click(cx.listener(|this, _, _, cx| this.finish_handoff(false, cx)))
-                                .child("Not now"),
-                        )
-                        .child(
-                            div()
-                                .id("handoff-done")
-                                .px_3()
-                                .py(px(2.))
-                                .rounded_md()
-                                .text_xs()
-                                .bg(rgb(theme::ACCENT))
-                                .text_color(rgb(theme::BG))
-                                .cursor_pointer()
-                                .hover(|s| s.opacity(0.85))
-                                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                                .on_click(cx.listener(|this, _, _, cx| this.finish_handoff(true, cx)))
-                                .child("Done"),
-                        ),
                 ),
         )
     }
@@ -3503,19 +3614,28 @@ impl Focusable for BrowserPane {
 
 impl Render for BrowserPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        let mut root = div().flex().flex_col().flex_1().h_full().min_w(px(0.)).bg(rgb(theme::BG));
+        let mut root = div()
+            .debug_selector(|| "browser-pane".into())
+            .flex()
+            .flex_col()
+            .flex_1()
+            .h_full()
+            .min_w(px(0.))
+            .bg(rgb(theme::BG));
+        root = root.children(self.control_bar(cx));
         if let Some(reason) = &self.unavailable {
-            return root.justify_center().items_center().gap_2().child(
-                div()
-                    .max_w(px(520.))
-                    .p_4()
-                    .text_sm()
-                    .text_color(rgb(theme::ERROR))
-                    .child(SharedString::from(format!("The browser couldn't start: {reason}"))),
+            return root.child(
+                div().flex().flex_1().justify_center().items_center().child(
+                    div()
+                        .max_w(px(520.))
+                        .p_4()
+                        .text_sm()
+                        .text_color(rgb(theme::ERROR))
+                        .child(SharedString::from(format!("The browser couldn't start: {reason}"))),
+                ),
             );
         }
         self.sync_window_fullscreen(window);
-        root = root.children(self.work_bar(cx));
         if self.fullscreen {
             return root.child(self.page(window, cx));
         }

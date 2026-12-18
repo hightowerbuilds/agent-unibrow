@@ -121,6 +121,11 @@ impl TextInput {
         self.wrap && !self.masked
     }
 
+    #[cfg(test)]
+    pub fn placeholder(&self) -> &str {
+        &self.placeholder
+    }
+
     pub fn set_placeholder(&mut self, p: impl Into<SharedString>, cx: &mut Context<Self>) {
         self.placeholder = p.into();
         cx.notify();

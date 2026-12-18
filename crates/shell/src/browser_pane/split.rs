@@ -247,8 +247,7 @@ impl BrowserPane {
         let on = !self.split_shown().is_empty();
         let color = rgb(if on { theme::ACCENT } else { theme::MUTED });
         let half = || div().w(px(7.)).h(px(12.)).border_1().border_color(color).rounded_sm();
-        div()
-            .id("split-view")
+        self.icons.button("split-view", if on { "Close split view" } else { "Split view" }, cx)
             .w(px(28.))
             .h(px(28.))
             .flex()
@@ -298,8 +297,7 @@ impl BrowserPane {
                     }))
                     .child(div().flex_1().min_w(px(0.)).truncate().child(SharedString::from(title)))
                     .child(
-                        div()
-                            .id(("split-close", id as usize))
+                        self.icons.button(("split-close", id as usize), "Remove from split view", cx)
                             .px_1()
                             .rounded_sm()
                             .text_color(rgb(theme::MUTED))

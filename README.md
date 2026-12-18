@@ -50,9 +50,16 @@ The full list of browser-agent capabilities, phased, is in
 See [Repeat visits](docs/REPEAT_WORKFLOWS.md) for dated supplier quotes, playbook repair,
 watch recovery, order shortcuts and the measured cost of each route.
 
-The sidebar's **Explained** tab (Alt+5) is the in-app guide: what the agent can do, how
-to ask well, approvals and Stop, what it won't do, and shortcuts. Its example requests
-drop straight into the chat box.
+The sidebar's **Settings** tab (Alt+7) has four pages: **Models** (which agent and model
+do the work), **Credentials** (what is set up for each agent, Jev, SubQ and Google, shown
+as status only, never the keys), **Appearance**, and **Explained** (Alt+5), the in-app
+guide: what the agent can do, how to ask well, approvals and Stop, what it won't do, and
+shortcuts. Its example requests drop straight into the chat box.
+
+A bar above the tabs says who has the page: the agent working ("Agent has control", with
+Take over and Stop), the agent waiting for you ("Your turn", with what to do and Done),
+or you after taking over ("You have control", with Continue). Icon-only buttons show
+their name when you point at them or reach them with Tab.
 
 Everything the app saves goes to one folder, `~/Desktop/unibrow-workspace`:
 `Screenshots` (the toolbar camera), `Downloads`, `Pages` (pages saved as PDF), `Chats`
@@ -179,6 +186,11 @@ requests that don't come from OpenCode's own app.
   added asks once more, the first time the agent uses the calendar.
 - **API key agent only**: set `ANTHROPIC_API_KEY`, or paste a key into the app
   when it asks (saved to the GNOME keyring).
+
+`cargo test --workspace` includes UI tests (`crates/shell/src/ui_tests.rs`) that open the
+real shell view in a GPUI test window and click its buttons where they are drawn: Learn
+with Jev, the Settings pages, the control bar at narrow and full widths, and the names of
+icon buttons on hover and keyboard focus. They need no browser, key or network.
 
 Run the browser-agent eval suite (real agent turns on hidden, isolated
 instances against the local test pages in `crates/evals/fixtures`):

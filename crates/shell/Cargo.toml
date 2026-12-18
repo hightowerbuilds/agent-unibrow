@@ -35,3 +35,6 @@ url.workspace = true
 tempfile = "3"
 accesskit = "0.24.1"
 accesskit_unix = "0.22.1"
+
+[dev-dependencies]
+gpui = { workspace = true, features = ["test-support"] }

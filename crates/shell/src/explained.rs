@@ -1,6 +1,6 @@
-//! The "Explained" sidebar tab: a short guide to getting the most out of
-//! the agent, one sub-tab per part of the app. Example requests are
-//! clickable and drop into the chat box.
+//! The "Explained" guide, a page of the sidebar's Settings tab: a short
+//! guide to getting the most out of the agent, one sub-tab per part of the
+//! app. Example requests are clickable and drop into the chat box.
 
 use crate::theme;
 use gpui::{AnyElement, ClickEvent, IntoElement, ParentElement, SharedString, Styled, Window, div, prelude::*, px, rgb};
@@ -50,7 +50,8 @@ const BASICS: &[Section] = &[
                  anything that buys, sends, posts or deletes waits for your OK.",
             ),
             Block::Para(
-                "Choose which agent and model do the work with the Model button at the bottom of the sidebar. \
+                "Choose which agent and model do the work with the Model button at the bottom of the sidebar, or in \
+                 Settings → Models. Settings → Credentials shows what is set up, never the keys themselves. \
                  Claude Code and Codex use your own subscriptions; OpenCode uses whatever provider you've signed \
                  it into.",
             ),
@@ -347,8 +348,10 @@ const KEYS: &[Section] = &[
             ("Ctrl+Shift+B", "Pop the sidebar out into a tab, or back"),
             ("Alt+1 … Alt+3", "Chat, History, Focus"),
             ("Alt+4", "History → Trace"),
-            ("Alt+5", "Explained"),
+            ("Alt+5", "Settings → Explained (this guide)"),
             ("Alt+6", "Workspace (your saved files)"),
+            ("Alt+7", "Settings"),
+            ("Tab / Shift+Tab", "Move between icon buttons; each shows its name. Enter presses it"),
             ("Esc", "Stop the agent"),
             ("Alt+T", "Stop and take over the agent’s tab"),
             ("F6", "Move between chat, address and page, or focus a pending approval"),
