@@ -213,22 +213,7 @@ impl Policy {
 
     fn persist(&self) -> std::io::Result<()> {
         let Some(path) = &self.path else { return Ok(()) };
-        if let Some(dir) = path.parent() {
-            std::fs::create_dir_all(dir)?;
-        }
-        let tmp = path.with_extension(format!("{}.tmp", std::process::id()));
-        use std::io::Write;
-        use std::os::unix::fs::OpenOptionsExt;
-        let mut file = std::fs::OpenOptions::new().create_new(true).write(true).mode(0o600).open(&tmp)?;
-        let result = (|| {
-            file.write_all(&serde_json::to_vec_pretty(&self.stored)?)?;
-            file.sync_all()?;
-            std::fs::rename(&tmp, path)
-        })();
-        if result.is_err() {
-            let _ = std::fs::remove_file(tmp);
-        }
-        result
+        router::save::write_atomic(path, serde_json::to_vec_pretty(&self.stored)?)
     }
 }
 

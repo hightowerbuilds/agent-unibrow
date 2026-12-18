@@ -514,7 +514,7 @@ impl Browsing {
     /// Recorded actions on `site`, oldest first (the last `limit`).
     pub fn site_actions(&self, site: &str, limit: usize) -> Vec<RecordedAction> {
         let c = self.conn();
-        let Ok(mut stmt) = c.prepare(
+        let Ok(mut stmt) = c.prepare_cached(
             "SELECT id, site, from_url, step, to_url, at FROM site_actions WHERE site = ?1 ORDER BY id DESC LIMIT ?2",
         ) else {
             return Vec::new();
@@ -675,7 +675,7 @@ impl Browsing {
         let c = self.conn();
         let sql = "SELECT id, site, name, description, params, steps, created, runs, successes, last_run, last_error, version
                    FROM playbooks WHERE (?1 IS NULL OR site = ?1) ORDER BY site, name";
-        let Ok(mut stmt) = c.prepare(sql) else { return Vec::new() };
+        let Ok(mut stmt) = c.prepare_cached(sql) else { return Vec::new() };
         stmt.query_map(params![site], |r| {
             let params: String = r.get(4)?;
             let steps: String = r.get(5)?;

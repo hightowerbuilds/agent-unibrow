@@ -301,4 +301,5 @@ pub struct CheckoutQuote {
 pub mod args;
 pub mod instance;
 pub mod privacy;
+pub mod save;
 pub mod site;

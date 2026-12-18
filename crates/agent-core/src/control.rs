@@ -250,12 +250,7 @@ impl Control {
         // The model cannot turn a lost reply into a second delivery. A new
         // user request can reopen the decision with an explicit warning.
         if op.tool == "gmail_send_email" || op.tool.starts_with("file_") {
-            let item = db
-                .items(*chat)
-                .into_iter()
-                .rev()
-                .find(|i| i.kind == "user")
-                .map(|i| i.id);
+            let item = db.last_user_item(*chat);
             let prior = db.operations(*chat).map_err(|_| "Cannot check prior submissions.")?;
             if prior.iter().any(|o| {
                 o.tool == op.tool

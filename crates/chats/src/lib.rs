@@ -21,6 +21,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 pub mod changes;
 pub mod operations;
@@ -68,6 +69,35 @@ pub struct StoredItem {
 pub struct Chats {
     record_actions: bool,
     conn: Mutex<Connection>,
+    /// Rows changed so far (see [`Chats::revision`]).
+    revision: AtomicU64,
+}
+
+/// The store's connection, held for one read or write. Letting go of it
+/// notes how many rows the connection has changed so far: that count is
+/// the store's revision.
+pub(crate) struct Conn<'a> {
+    guard: std::sync::MutexGuard<'a, Connection>,
+    revision: &'a AtomicU64,
+}
+
+impl std::ops::Deref for Conn<'_> {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        &self.guard
+    }
+}
+
+impl std::ops::DerefMut for Conn<'_> {
+    fn deref_mut(&mut self) -> &mut Connection {
+        &mut self.guard
+    }
+}
+
+impl Drop for Conn<'_> {
+    fn drop(&mut self) {
+        self.revision.store(self.guard.total_changes(), Ordering::Relaxed);
+    }
 }
 
 fn when(ts: i64) -> DateTime<Local> {
@@ -235,11 +265,18 @@ impl Chats {
         for col in ["replica TEXT", "lamport INTEGER"] {
             let _ = conn.execute(&format!("ALTER TABLE items ADD COLUMN {col}"), []);
         }
-        Ok(Self { record_actions: true, conn: Mutex::new(conn) })
+        let revision = AtomicU64::new(conn.total_changes());
+        Ok(Self { record_actions: true, conn: Mutex::new(conn), revision })
     }
 
-    fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
-        self.conn.lock().unwrap_or_else(|e| e.into_inner())
+    fn conn(&self) -> Conn<'_> {
+        Conn { guard: self.conn.lock().unwrap_or_else(|e| e.into_inner()), revision: &self.revision }
+    }
+
+    /// A number that changes whenever anything in the store does, so the
+    /// UI can keep what it read until then.
+    pub fn revision(&self) -> u64 {
+        self.revision.load(Ordering::Relaxed)
     }
 
     /// SQLite can reuse a deleted chat's row id. Give each chat a separate
@@ -336,7 +373,7 @@ impl Chats {
         let pattern = like_pattern(text);
         let ids: Vec<(ChatId, Option<String>)> = {
             let c = self.conn();
-            let Ok(mut stmt) = c.prepare(
+            let Ok(mut stmt) = c.prepare_cached(
                 "SELECT c.id,
                         (SELECT i.text FROM items i
                          WHERE i.chat_id = c.id AND i.kind NOT IN ('system', 'note')
@@ -400,12 +437,22 @@ impl Chats {
 
     pub fn items(&self, id: ChatId) -> Vec<StoredItem> {
         let c = self.conn();
-        let Ok(mut stmt) = c.prepare("SELECT id, kind, text, at FROM items WHERE chat_id = ?1 ORDER BY id") else {
+        let Ok(mut stmt) = c.prepare_cached("SELECT id, kind, text, at FROM items WHERE chat_id = ?1 ORDER BY id") else {
             return Vec::new();
         };
         stmt.query_map(params![id], |r| Ok(StoredItem { id: r.get(0)?, kind: r.get(1)?, text: r.get(2)?, at: when(r.get(3)?) }))
             .map(|rows| rows.filter_map(Result::ok).collect())
             .unwrap_or_default()
+    }
+
+    /// The chat's newest message from the user. Looked up before every
+    /// send and purchase, so it reads one row and not the whole chat.
+    pub fn last_user_item(&self, id: ChatId) -> Option<ItemId> {
+        self.conn()
+            .prepare_cached("SELECT MAX(id) FROM items WHERE chat_id = ?1 AND kind = 'user'")
+            .and_then(|mut stmt| stmt.query_row(params![id], |r| r.get(0)))
+            .ok()
+            .flatten()
     }
 
     /// Adds an item. The chat's first user message becomes its title.
@@ -472,6 +519,21 @@ mod tests {
     use super::*;
 
     #[test]
+    fn the_revision_moves_with_every_change_and_only_then() {
+        let chats = Chats::in_memory();
+        let start = chats.revision();
+        assert!(chats.open_chats().is_empty());
+        assert_eq!(chats.revision(), start);
+        let id = chats.create();
+        let created = chats.revision();
+        assert_ne!(created, start);
+        assert_eq!(chats.open_chats().len(), 1);
+        assert_eq!(chats.revision(), created);
+        chats.set_open(id, false);
+        assert_ne!(chats.revision(), created);
+    }
+
+    #[test]
     fn deleting_a_chat_never_reuses_its_trace() {
         let chats = Chats::in_memory();
         let id = chats.create();
@@ -506,6 +568,10 @@ mod tests {
         assert_eq!(chat.items, 3);
         assert_eq!(chat.resume, Some(json!({"session": "abc"})));
         assert_eq!(s.items(a)[1].text, "Looking at Sweetwater now.");
+        let last_user = s.items(a).into_iter().rev().find(|i| i.kind == "user").map(|i| i.id);
+        assert!(last_user.is_some());
+        assert_eq!(s.last_user_item(a), last_user);
+        assert_eq!(s.last_user_item(a + 1000), None);
         assert!(i > 0);
 
         s.mark_active(b);

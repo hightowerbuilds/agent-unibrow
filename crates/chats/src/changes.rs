@@ -198,7 +198,7 @@ impl Chats {
 
     fn query_changes(&self, sql_tail: &str, args: &[&dyn rusqlite::ToSql], contents: bool) -> Vec<ChangeRecord> {
         let c = self.conn();
-        let Ok(mut stmt) = c.prepare(&format!("{} {sql_tail}", select(contents))) else { return Vec::new() };
+        let Ok(mut stmt) = c.prepare_cached(&format!("{} {sql_tail}", select(contents))) else { return Vec::new() };
         stmt.query_map(args, record).map(|rows| rows.filter_map(|r| r.ok().flatten()).collect()).unwrap_or_default()
     }
 

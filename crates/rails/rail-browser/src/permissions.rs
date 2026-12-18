@@ -70,12 +70,8 @@ fn store() -> &'static Mutex<Stored> {
 }
 
 fn save(stored: &Stored) {
-    let p = path();
-    if let Some(dir) = p.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
     if let Ok(s) = serde_json::to_string_pretty(stored) {
-        let _ = std::fs::write(p, s);
+        let _ = router::save::write_atomic(&path(), s);
     }
 }
 

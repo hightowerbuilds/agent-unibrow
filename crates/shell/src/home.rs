@@ -263,11 +263,8 @@ impl Layout {
 
     pub fn save(&self) -> Result<(), String> {
         let p = Self::path().ok_or("no config folder")?;
-        if let Some(d) = p.parent() {
-            std::fs::create_dir_all(d).map_err(|e| e.to_string())?;
-        }
         let text = serde_json::to_string_pretty(&self.to_value()).map_err(|e| e.to_string())?;
-        std::fs::write(p, text).map_err(|e| e.to_string())
+        router::save::write_atomic(&p, text).map_err(|e| e.to_string())
     }
 }
 

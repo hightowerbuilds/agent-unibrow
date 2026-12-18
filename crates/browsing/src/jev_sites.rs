@@ -94,7 +94,7 @@ fn norm(site: &str) -> String {
 impl Browsing {
     pub fn jev_sites(&self) -> Vec<JevSite> {
         let c = self.conn();
-        let Ok(mut stmt) = c.prepare("SELECT site, status, skills, log, updated, enabled FROM jev_sites ORDER BY site") else {
+        let Ok(mut stmt) = c.prepare_cached("SELECT site, status, skills, log, updated, enabled FROM jev_sites ORDER BY site") else {
             return Vec::new();
         };
         stmt.query_map([], |r| {

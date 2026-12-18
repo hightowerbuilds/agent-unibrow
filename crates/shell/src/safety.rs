@@ -25,7 +25,7 @@ impl Shell {
             (p.focus_only(), p.purchase_limit(), p.limits())
         };
         let strict = self.strict_reads();
-        let no_focus = self.store.focus_sites().is_empty();
+        let no_focus = self.lists.focus_sites(&self.store).is_empty();
         let perms = permissions::list();
 
         let scope = div().flex().items_center().gap_2().child(

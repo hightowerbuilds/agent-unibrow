@@ -538,6 +538,10 @@ pub struct BrowserPane {
     user_control: bool,
     /// The icon-only buttons and their names (tooltip.rs).
     pub(super) icons: crate::tooltip::IconButtons,
+    /// Whether the page is bookmarked, and whether its site is in focus,
+    /// as last read from the store (see [`crate::kept`]).
+    kept_marked: crate::kept::Kept<bool>,
+    kept_focused: crate::kept::Kept<bool>,
     /// A verification code from the user's email, shown for them to paste (5.2).
     code_card: Option<CodeShown>,
     /// Zoom levels the user set this session, by site.
@@ -672,6 +676,8 @@ impl BrowserPane {
             handoff: None,
             user_control: false,
             icons: Default::default(),
+            kept_marked: Default::default(),
+            kept_focused: Default::default(),
             code_card: None,
             site_zoom: HashMap::new(),
             zoom_wheel: 0.0,
@@ -2844,7 +2850,8 @@ impl BrowserPane {
 
     fn bookmark_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let can = site_of(&self.chrome.url).is_some();
-        let marked = can && self.store.is_bookmarked(&self.chrome.url);
+        let marked = can
+            && *self.kept_marked.get(self.store.revision(), &self.chrome.url, || self.store.is_bookmarked(&self.chrome.url));
         self.icons.button("bookmark-page", if marked { "Remove bookmark" } else { "Bookmark this page" }, cx)
             .w(px(28.))
             .h(px(28.))
@@ -2870,7 +2877,9 @@ impl BrowserPane {
 
     fn focus_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let site = site_of(&self.chrome.url);
-        let focused = site.as_deref().is_some_and(|s| self.store.is_focused(s));
+        let focused = site
+            .as_deref()
+            .is_some_and(|s| *self.kept_focused.get(self.store.revision(), s, || self.store.is_focused(s)));
         div()
             .id("focus-site")
             .flex()

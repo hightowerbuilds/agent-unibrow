@@ -15,6 +15,7 @@ mod sidebar_width;
 mod explained;
 mod home;
 mod jev_worker;
+mod kept;
 mod subq;
 mod safety;
 mod settings_tab;
@@ -46,7 +47,7 @@ use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
 use browser_pane::{AgentControl, BrowserPane, BrowsingChanged, FullscreenChanged};
 use rail_browser::BrowserBridge;
-use browsing::{Browsing, HistoryQuery, site_of};
+use browsing::{Browsing, site_of};
 use text_input::{Changed, Submit, TextInput};
 use trace::{Kind, Trace};
 
@@ -319,6 +320,8 @@ struct Shell {
     sidebar_view: Option<Entity<SidebarView>>,
     /// The icon-only buttons and their names (tooltip.rs).
     icons: tooltip::IconButtons,
+    /// The stores' lists as last read (see [`kept`]).
+    lists: kept::Lists,
     tab: SidebarTab,
     history_sub: HistorySub,
     /// Settings: its sub-tab, the Explained guide's page, and what its
@@ -488,6 +491,7 @@ impl Shell {
             sidebar_open: true,
             sidebar_view: None,
             icons: Default::default(),
+            lists: Default::default(),
             popped_out: false,
             sidebar_width: sidebar_width::load(),
             width_unsaved: false,
@@ -2097,7 +2101,7 @@ impl Shell {
                     .child(
                         tab(
                             "tab-focus",
-                            match self.store.focus_sites().len() {
+                            match self.lists.focus_sites(&self.store).len() {
                                 0 => "Focus".to_string(),
                                 n => format!("Focus · {n}"),
                             },
@@ -2355,7 +2359,7 @@ impl Shell {
 
     /// The Bookmarks sub-tab.
     fn render_bookmarks(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let marks = self.store.bookmarks();
+        let marks = self.lists.bookmarks(&self.store);
         let empty = marks.is_empty();
         div()
             .id("bookmarks-list")
@@ -2375,7 +2379,7 @@ impl Shell {
                         .child("No bookmarks yet. Use ☆ in the browser toolbar to bookmark the page you're on."),
                 )
             })
-            .children(marks.into_iter().enumerate().map(|(i, m)| {
+            .children(marks.iter().cloned().enumerate().map(|(i, m)| {
                 let url = m.url.clone();
                 let remove = m.url.clone();
                 let title = if m.title.is_empty() { m.url.clone() } else { m.title.clone() };
@@ -2421,7 +2425,7 @@ impl Shell {
     /// The History tab: History, Bookmarks and Trace sub-tabs.
     fn render_history_tab(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let sub = self.history_sub;
-        let marks = self.store.bookmarks().len();
+        let marks = self.lists.bookmarks(&self.store).len();
         let pill = |key: HistorySub, id: &'static str, label: String| {
             let selected = sub == key;
             div()
@@ -2480,20 +2484,15 @@ impl Shell {
     }
 
     fn render_history(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let pinned: HashSet<_> = self.store.pins().into_iter().map(|p| p.url).collect();
+        let pinned = self.lists.pinned(&self.store);
         let filter = self.history_filter.read(cx).text().to_string();
-        let visits = self.store.history(&HistoryQuery {
-            text: (!filter.trim().is_empty()).then_some(filter.clone()),
-            limit: 300,
-            ..Default::default()
-        });
-        let focused: std::collections::HashSet<String> =
-            self.store.focus_sites().into_iter().map(|f| f.site).collect();
+        let visits = self.lists.history(&self.store, &filter);
+        let focused: HashSet<String> = self.lists.focus_sites(&self.store).iter().map(|f| f.site.clone()).collect();
         let today = chrono::Local::now().date_naive();
 
         let mut rows: Vec<gpui::AnyElement> = Vec::new();
         let mut last_day = None;
-        for v in visits {
+        for v in visits.iter().cloned() {
             let day = v.at.date_naive();
             if last_day != Some(day) {
                 last_day = Some(day);
@@ -2616,17 +2615,16 @@ impl Shell {
         if let Some(site) = self.site_view.clone() {
             return self.render_site_view(&site, cx).into_any_element();
         }
-        let sites = self.store.focus_sites();
+        let sites = self.lists.focus_sites(&self.store);
         let (current_url, current_title) = self.browser.read(cx).location();
         let current_site = site_of(&current_url);
-        let current_in_focus = current_site.as_deref().is_some_and(|s| self.store.is_focused(s));
+        let current_in_focus = current_site.as_deref().is_some_and(|s| sites.iter().any(|f| f.site == s));
 
         let safety = self.render_safety(cx).into_any_element();
         let logins = self.render_logins(cx).into_any_element();
         let watches = self.render_watches(cx).into_any_element();
-        let jev: std::collections::HashMap<String, browsing::jev_sites::JevSite> =
-            self.store.jev_sites().into_iter().map(|j| (j.site.clone(), j)).collect();
-        let rows = sites.into_iter().map(|f| {
+        let jev = self.lists.jev_sites(&self.store);
+        let rows = sites.iter().cloned().map(|f| {
             let site = f.site.clone();
             let key = router::site::bare_host(&f.site);
             let learned = jev.get(&key).cloned();
@@ -2777,7 +2775,7 @@ impl Shell {
                     .min_h(px(0.))
                     .overflow_y_scroll()
                     .children(rows)
-                    .when(self.store.focus_sites().is_empty(), |d| {
+                    .when(sites.is_empty(), |d| {
                         d.child(div().p_3().text_sm().text_color(rgb(theme::MUTED)).child(
                             "No sites in focus yet. Use ◎ Focus in the browser toolbar, or ◎ next to any page in History.",
                         ))
@@ -2789,10 +2787,8 @@ impl Shell {
     /// Everything about one focus site in one place (8.6): its playbooks,
     /// the site map's pages, the agent's recent actions, and history.
     fn render_site_view(&self, site: &str, cx: &mut Context<Self>) -> impl IntoElement {
-        let map = self.store.site_map(site);
-        let actions = self.store.site_actions(site, 25);
-        let visits =
-            self.store.history(&HistoryQuery { site: Some(site.to_string()), limit: 40, ..Default::default() });
+        let page = self.lists.site(&self.store, site);
+        let (map, actions, visits) = (&page.map, &page.actions, &page.visits);
         let heading = |t: &'static str| div().pt_2().text_xs().text_color(rgb(theme::ACCENT)).child(t);
         let muted = |t: String| div().text_xs().text_color(rgb(theme::MUTED)).child(t);
         let mut col = div()
@@ -2830,7 +2826,8 @@ impl Shell {
         if let Some(note) = self.jev_notes.get(&key).filter(|_| !self.jev_progress.contains_key(&key)) {
             col = col.child(div().text_xs().text_color(rgb(theme::WARN)).child(note.clone()));
         }
-        match (self.jev_progress.get(&key), self.store.jev_site(&key)) {
+        let jev_site = self.lists.jev_sites(&self.store).get(&key).cloned();
+        match (self.jev_progress.get(&key), jev_site.clone()) {
             (Some(p), _) => col = col.child(muted(format!("Learning… {p}"))),
             (None, None) => {
                 col = col.child(muted(
@@ -2861,7 +2858,7 @@ impl Shell {
         }
         {
             let (k1, k2) = (key.clone(), key.clone());
-            let learned = self.store.jev_site(&key).is_some();
+            let learned = jev_site.is_some();
             col = col.child(
                 div()
                     .flex()
@@ -2952,10 +2949,10 @@ impl Shell {
                     .children(versions),
             );
         }
-        let removed = self.store.removed_playbooks(&map.site);
+        let removed = &page.removed;
         if !removed.is_empty() {
             col = col.child(muted("Removed (they can come back):".into()));
-            for v in removed {
+            for v in removed.iter().cloned() {
                 col = col.child(self.playbook_version_row(v, cx));
             }
         }
@@ -3004,7 +3001,7 @@ impl Shell {
         if visits.is_empty() {
             col = col.child(muted("No visits yet.".into()));
         }
-        for v in visits {
+        for v in visits.iter().cloned() {
             let url = v.url.clone();
             let title = if v.title.is_empty() { v.url.clone() } else { v.title.clone() };
             col = col.child(
@@ -3044,7 +3041,7 @@ impl Shell {
     /// Saved logins (roadmap 5.1): the agent can fill these with
     /// browser_sign_in but never sees the passwords.
     fn render_logins(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let logins = rail_browser::vault::list();
+        let logins = self.lists.logins();
         let form = self.login_form_open.then(|| {
             div()
                 .flex()
@@ -3103,7 +3100,7 @@ impl Shell {
             .when(logins.is_empty() && !self.login_form_open, |d| {
                 d.child(div().text_xs().text_color(rgb(theme::MUTED)).child("None yet. Add one to let the agent sign in for you."))
             })
-            .children(logins.into_iter().enumerate().map(|(i, l)| {
+            .children(logins.iter().cloned().enumerate().map(|(i, l)| {
                 let (site, user) = (l.site.clone(), l.username.clone());
                 div()
                     .flex()
@@ -3126,7 +3123,7 @@ impl Shell {
     /// Watches (roadmap 9.4): pages the app re-checks for the user. Agents
     /// add them with browser_watch; the user can remove them here.
     fn render_watches(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let watches = self.store.watches();
+        let watches = self.lists.watches(&self.store);
         div()
             .flex()
             .flex_col()
@@ -3140,7 +3137,7 @@ impl Shell {
                     "None yet. Ask the agent things like \"tell me when this price drops\" or \"let me know when it's back in stock\".",
                 ))
             })
-            .children(watches.into_iter().map(|w| {
+            .children(watches.iter().cloned().map(|w| {
                 let id = w.id;
                 let url = w.url.clone();
                 let mut status = match (&w.last_value, &w.last_success) {
@@ -3623,7 +3620,7 @@ impl Shell {
 
     /// Open chats as tabs, with new chat and All chats (C2.1).
     fn render_chat_strip(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let open = self.chats.open_chats();
+        let open = self.lists.open_chats(&self.chats);
         let chip = |id: SharedString| {
             div().id(id).flex().items_center().gap_1().px_2().py(px(3.)).rounded_md().text_xs().border_1()
         };
@@ -3643,7 +3640,7 @@ impl Shell {
                     .min_w(px(0.))
                     .gap_1()
                     .overflow_x_scroll()
-                    .children(open.into_iter().map(|c| {
+                    .children(open.iter().cloned().map(|c| {
                         let active = c.id == self.chat_id;
                         let id = c.id;
                         let title: String = if c.title.chars().count() > 22 {

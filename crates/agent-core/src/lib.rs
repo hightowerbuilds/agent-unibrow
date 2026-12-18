@@ -133,11 +133,8 @@ impl Settings {
 
     pub fn save(&self) {
         let Some(p) = Self::test_path().or_else(Self::path) else { return };
-        if let Some(d) = p.parent() {
-            let _ = std::fs::create_dir_all(d);
-        }
         if let Ok(s) = serde_json::to_string_pretty(self) {
-            let _ = std::fs::write(p, s);
+            let _ = router::save::write_atomic(&p, s);
         }
     }
 }

@@ -144,7 +144,7 @@ impl Browsing {
         let sql = format!(
             "SELECT {VERSION_COLUMNS} FROM playbook_versions WHERE site = ?1 AND name = ?2 COLLATE NOCASE ORDER BY version DESC"
         );
-        let Ok(mut stmt) = c.prepare(&sql) else { return Vec::new() };
+        let Ok(mut stmt) = c.prepare_cached(&sql) else { return Vec::new() };
         stmt.query_map(params![site, name], version_row).map(|rows| rows.filter_map(Result::ok).collect()).unwrap_or_default()
     }
 
@@ -160,7 +160,7 @@ impl Browsing {
                AND NOT EXISTS (SELECT 1 FROM playbooks p WHERE p.site = v.site AND p.name = v.name COLLATE NOCASE)
              ORDER BY at DESC"
         );
-        let Ok(mut stmt) = c.prepare(&sql) else { return Vec::new() };
+        let Ok(mut stmt) = c.prepare_cached(&sql) else { return Vec::new() };
         stmt.query_map(params![site], version_row).map(|rows| rows.filter_map(Result::ok).collect()).unwrap_or_default()
     }
 
@@ -200,7 +200,7 @@ impl Browsing {
     pub fn playbook_runs(&self, site: &str, name: &str, limit: usize) -> Vec<(i64, bool, Option<String>, DateTime<Local>)> {
         let site = router::site::bare_host(site);
         let c = self.conn();
-        let Ok(mut stmt) = c.prepare(
+        let Ok(mut stmt) = c.prepare_cached(
             "SELECT version, ok, error, at FROM playbook_runs WHERE site = ?1 AND name = ?2 COLLATE NOCASE ORDER BY id DESC LIMIT ?3",
         ) else {
             return Vec::new();

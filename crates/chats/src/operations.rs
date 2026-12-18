@@ -96,7 +96,7 @@ impl Chats {
 
     pub fn operations(&self, chat: ChatId) -> rusqlite::Result<Vec<Operation>> {
         let c = self.conn();
-        let mut stmt = c.prepare(
+        let mut stmt = c.prepare_cached(
             "SELECT o.id,item,tool,target,replay,checkout,history,stage,evidence
             FROM operations o JOIN operation_events e ON e.operation=o.id WHERE chat=?1 ORDER BY o.rowid,e.seq",
         )?;

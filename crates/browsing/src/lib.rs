@@ -30,6 +30,7 @@ use chrono::{DateTime, Local, TimeZone};
 use rusqlite::{Connection, OptionalExtension, params};
 use std::path::PathBuf;
 use std::sync::Mutex;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 /// Revisiting the same URL within this window updates the existing entry
 /// instead of adding a new one (reloads, redirects, title arriving late).
@@ -153,11 +154,40 @@ pub struct HistoryQuery {
 
 pub struct Browsing {
     conn: Mutex<Connection>,
+    /// Rows changed so far (see [`Browsing::revision`]).
+    revision: AtomicU64,
     /// Bumped when a site icon is saved (see [`favicons`]).
-    favicon_version: std::sync::atomic::AtomicU64,
+    favicon_version: AtomicU64,
     /// Each tab's latest visit (tab id → visit id), so a redirect replaces
     /// the visit in its own tab and not another tab's.
     tab_visits: Mutex<std::collections::HashMap<u32, i64>>,
+}
+
+/// The store's connection, held for one read or write. Letting go of it
+/// notes how many rows the connection has changed so far: that count is
+/// the store's revision.
+pub(crate) struct Conn<'a> {
+    guard: std::sync::MutexGuard<'a, Connection>,
+    revision: &'a AtomicU64,
+}
+
+impl std::ops::Deref for Conn<'_> {
+    type Target = Connection;
+    fn deref(&self) -> &Connection {
+        &self.guard
+    }
+}
+
+impl std::ops::DerefMut for Conn<'_> {
+    fn deref_mut(&mut self) -> &mut Connection {
+        &mut self.guard
+    }
+}
+
+impl Drop for Conn<'_> {
+    fn drop(&mut self) {
+        self.revision.store(self.guard.total_changes(), Ordering::Relaxed);
+    }
 }
 
 /// The site a URL belongs to: its host without a leading `www.`.
@@ -256,11 +286,20 @@ impl Browsing {
         jev_sites::init(&conn).map_err(|e| format!("can't set up Jev sites: {e}"))?;
         favicons::init(&conn).map_err(|e| format!("can't set up site icons: {e}"))?;
         home_pins::init(&conn).map_err(|e| format!("can't set up home pins: {e}"))?;
-        Ok(Self { conn: Mutex::new(conn), favicon_version: Default::default(), tab_visits: Default::default() })
+        let revision = AtomicU64::new(conn.total_changes());
+        Ok(Self { conn: Mutex::new(conn), revision, favicon_version: Default::default(), tab_visits: Default::default() })
     }
 
-    fn conn(&self) -> std::sync::MutexGuard<'_, Connection> {
-        self.conn.lock().expect("browsing db lock")
+    fn conn(&self) -> Conn<'_> {
+        Conn { guard: self.conn.lock().expect("browsing db lock"), revision: &self.revision }
+    }
+
+    /// A number that changes whenever anything in the store does. What was
+    /// read at one revision is still true while the revision is the same,
+    /// so the UI keeps lists between frames instead of reading them again
+    /// for every frame.
+    pub fn revision(&self) -> u64 {
+        self.revision.load(Ordering::Relaxed)
     }
 
     /// Records that `url` is showing in tab `tab`. `redirect` says the page
@@ -371,7 +410,7 @@ impl Browsing {
         args.push((q.limit.clamp(1, 1000) as i64).into());
 
         let c = self.conn();
-        let Ok(mut stmt) = c.prepare(&sql) else { return Vec::new() };
+        let Ok(mut stmt) = c.prepare_cached(&sql) else { return Vec::new() };
         stmt.query_map(rusqlite::params_from_iter(args), |r| {
             Ok(Visit { id: r.get(0)?, url: r.get(1)?, title: r.get(2)?, site: r.get(3)?, at: when(r.get(4)?) })
         })
@@ -387,7 +426,7 @@ impl Browsing {
     /// Bookmarks, newest first.
     pub fn bookmarks(&self) -> Vec<Bookmark> {
         let c = self.conn();
-        let Ok(mut stmt) = c.prepare("SELECT url, title, site, added FROM bookmarks ORDER BY added DESC") else {
+        let Ok(mut stmt) = c.prepare_cached("SELECT url, title, site, added FROM bookmarks ORDER BY added DESC") else {
             return Vec::new();
         };
         stmt.query_map([], |r| {
@@ -436,7 +475,7 @@ impl Browsing {
 
     pub fn focus_sites(&self) -> Vec<FocusSite> {
         let c = self.conn();
-        let Ok(mut stmt) = c.prepare("SELECT site, label, added FROM focus_sites ORDER BY added") else {
+        let Ok(mut stmt) = c.prepare_cached("SELECT site, label, added FROM focus_sites ORDER BY added") else {
             return Vec::new();
         };
         stmt.query_map([], |r| Ok(FocusSite { site: r.get(0)?, label: r.get(1)?, added: when(r.get(2)?) }))
@@ -515,7 +554,7 @@ impl Browsing {
 
     fn query_watches<P: rusqlite::Params>(&self, sql: &str, p: P) -> Vec<Watch> {
         let c = self.conn();
-        let Ok(mut stmt) = c.prepare(sql) else { return Vec::new() };
+        let Ok(mut stmt) = c.prepare_cached(sql) else { return Vec::new() };
         stmt.query_map(p, |r| {
             Ok(Watch {
                 id: r.get(0)?,
@@ -567,6 +606,30 @@ impl Browsing {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn the_revision_moves_with_every_change_and_only_then() {
+        let b = Browsing::in_memory();
+        let start = b.revision();
+        // Reading leaves it alone.
+        assert!(b.focus_sites().is_empty());
+        assert!(b.history(&HistoryQuery::default()).is_empty());
+        assert!(!b.is_focused("shop.test"));
+        assert_eq!(b.revision(), start);
+
+        b.toggle_focus("shop.test", "Shop");
+        let focused = b.revision();
+        assert_ne!(focused, start);
+        b.record_visit(1, "https://shop.test/a", "A", false);
+        let visited = b.revision();
+        assert_ne!(visited, focused);
+        b.remove_focus("shop.test");
+        assert_ne!(b.revision(), visited);
+        // A change that touches no row isn't one.
+        let quiet = b.revision();
+        b.remove_focus("nowhere.test");
+        assert_eq!(b.revision(), quiet);
+    }
 
     #[test]
     fn sites() {

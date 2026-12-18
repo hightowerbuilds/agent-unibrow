@@ -357,12 +357,11 @@ impl Shell {
         let services: Vec<_> = rows.map(&row).collect();
 
         // What Jev has learned, site by site.
-        let learned: std::collections::HashMap<String, browsing::jev_sites::JevSite> =
-            self.store.jev_sites().into_iter().map(|j| (j.site.clone(), j)).collect();
+        let learned = self.lists.jev_sites(&self.store);
         let sites: Vec<_> = self
-            .store
-            .focus_sites()
-            .into_iter()
+            .lists
+            .focus_sites(&self.store)
+            .iter()
             .map(|f| {
                 let key = router::site::bare_host(&f.site);
                 let line = self.jev_status_line(&key, learned.get(&key));
@@ -370,7 +369,7 @@ impl Shell {
                     .flex()
                     .gap_2()
                     .text_xs()
-                    .child(div().flex_none().text_color(rgb(theme::FG)).child(f.site))
+                    .child(div().flex_none().text_color(rgb(theme::FG)).child(f.site.clone()))
                     .child(div().flex_1().min_w(px(0.)).text_color(rgb(theme::MUTED)).child(line.unwrap_or_else(|| "Not learned yet".into())))
             })
             .collect();

@@ -10,6 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const KEYRING_SERVICE: &str = "agent-unibrow-logins";
 
@@ -50,13 +51,21 @@ pub fn list() -> Vec<Login> {
     std::fs::read_to_string(index_path()).ok().and_then(|s| serde_json::from_str(&s).ok()).unwrap_or_default()
 }
 
+/// Counts changes to the login list (see [`revision`]).
+static REVISION: AtomicU64 = AtomicU64::new(0);
+
+/// A number that changes whenever a login is saved or removed here, so
+/// the UI reads the list again only then.
+pub fn revision() -> u64 {
+    REVISION.load(Ordering::Relaxed)
+}
+
 fn write_index(logins: &[Login]) -> Result<(), String> {
-    let path = index_path();
-    if let Some(dir) = path.parent() {
-        std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
-    }
     let json = serde_json::to_string_pretty(logins).map_err(|e| e.to_string())?;
-    std::fs::write(&path, json).map_err(|e| format!("couldn't save the login list: {e}"))
+    let saved = router::save::write_atomic(&index_path(), json);
+    // After the write: a reader that saw the old revision reads again.
+    REVISION.fetch_add(1, Ordering::Relaxed);
+    saved.map_err(|e| format!("couldn't save the login list: {e}"))
 }
 
 pub fn save(site: &str, username: &str, password: &str) -> Result<(), String> {

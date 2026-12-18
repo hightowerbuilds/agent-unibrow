@@ -490,7 +490,7 @@ impl Approver for CallApprover {
                 && let Some((db, chat)) = &host.control.journal
             {
                 let Ok(ops) = db.operations(*chat) else { return false };
-                let item = db.items(*chat).into_iter().rev().find(|i| i.kind == "user").map(|i| i.id);
+                let item = db.last_user_item(*chat);
                 if ops.iter().any(|o| {
                     o.tool == "payment"
                         && (o.unresolved() || o.stage() == "confirmed")

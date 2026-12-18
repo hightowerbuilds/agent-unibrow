@@ -58,10 +58,7 @@ fn save_to(p: &std::path::Path, w: f32) {
         .filter(|v| v.is_object())
         .unwrap_or_else(|| serde_json::json!({}));
     v["sidebar_width"] = serde_json::json!(clamp(w));
-    if let Some(dir) = p.parent() {
-        let _ = std::fs::create_dir_all(dir);
-    }
-    let _ = std::fs::write(p, v.to_string());
+    let _ = router::save::write_atomic(p, v.to_string());
 }
 
 #[cfg(test)]

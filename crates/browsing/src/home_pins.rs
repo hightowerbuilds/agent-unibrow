@@ -29,7 +29,7 @@ impl Browsing {
     /// Pins, in order.
     pub fn pins(&self) -> Vec<Pin> {
         let c = self.conn();
-        let Ok(mut stmt) = c.prepare("SELECT url, title, site FROM home_pins ORDER BY position, url") else {
+        let Ok(mut stmt) = c.prepare_cached("SELECT url, title, site FROM home_pins ORDER BY position, url") else {
             return Vec::new();
         };
         stmt.query_map([], |r| Ok(Pin { url: r.get(0)?, title: r.get(1)?, site: r.get(2)? }))

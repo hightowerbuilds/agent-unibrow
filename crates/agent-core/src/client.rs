@@ -309,9 +309,13 @@ async fn read_stream(
     Ok(Completed { content: blocks, stop_reason, stop_details, model, usage })
 }
 
+/// Adds a streamed fragment to a block's text in place. A long reply
+/// arrives as thousands of fragments, so it must not be copied for each.
 fn append(block: &mut Value, field: &str, s: &str) {
-    let cur = block[field].as_str().unwrap_or("").to_string();
-    block[field] = Value::String(cur + s);
+    match &mut block[field] {
+        Value::String(text) => text.push_str(s),
+        other => *other = Value::String(s.to_string()),
+    }
 }
 
 fn merge(into: &mut Value, from: &Value) {
@@ -327,6 +331,20 @@ fn merge(into: &mut Value, from: &Value) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fragments_are_added_to_a_block_in_order() {
+        let mut block = json!({"type": "text", "text": ""});
+        for part in ["Hel", "lo", ", world"] {
+            append(&mut block, "text", part);
+        }
+        assert_eq!(block["text"], "Hello, world");
+        // A block that arrived without the field gains it.
+        let mut thinking = json!({"type": "thinking"});
+        append(&mut thinking, "thinking", "first");
+        append(&mut thinking, "thinking", " second");
+        assert_eq!(thinking["thinking"], "first second");
+    }
 
     fn overloaded() -> ApiError {
         ApiError::Retryable("stream error (overloaded_error): Overloaded".into())
