@@ -9,7 +9,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 
-pub struct HistoryList(pub(super) Arc<Browser>);
+pub(crate) struct HistoryList(pub(super) Arc<Browser>);
 
 /// Long addresses (reader views are whole pages in a `data:` URL) are cut.
 const URL_CHARS: usize = 150;

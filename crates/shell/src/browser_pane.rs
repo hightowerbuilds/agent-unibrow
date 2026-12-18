@@ -776,20 +776,20 @@ impl BrowserPane {
                 }
                 // The agent keeps the tab it started in for the turn, even
                 // if the user switches tabs meanwhile.
-                if self.agent_tab.is_none() && !self.agent_tab_gone {
-                    if let Some(t) = self.tabs.get(self.active) {
-                        self.agent_tab = Some(AgentTab { id: t.id, chosen: false });
-                    }
+                if self.agent_tab.is_none() && !self.agent_tab_gone
+                    && let Some(t) = self.tabs.get(self.active)
+                {
+                    self.agent_tab = Some(AgentTab { id: t.id, chosen: false });
                 }
             }
             // Looking at a tab by id: keep it live (and awake) meanwhile.
-            if let Request::Cdp { tab: Some(id), .. } | Request::State { tab: Some(id), .. } = &req {
-                if let Some(t) = self.tabs.iter().find(|t| t.id == *id) {
-                    if t.view.visibility() == Visibility::Hidden {
-                        t.view.set_visibility(Visibility::Working);
-                    }
-                    self.peeked.insert(*id, Instant::now());
+            if let Request::Cdp { tab: Some(id), .. } | Request::State { tab: Some(id), .. } = &req
+                && let Some(t) = self.tabs.iter().find(|t| t.id == *id)
+            {
+                if t.view.visibility() == Visibility::Hidden {
+                    t.view.set_visibility(Visibility::Working);
                 }
+                self.peeked.insert(*id, Instant::now());
             }
             // The tab the agent's page requests go to.
             let target = if self.agent_tab_gone { None } else { self.agent_index() };
@@ -975,29 +975,29 @@ impl BrowserPane {
             changed = true;
         }
         // A page's file field opened its chooser: show the desktop picker.
-        if !self.file_prompt_open {
-            if let Some((tab_id, req)) = self.tabs.iter().find_map(|t| t.view.file_dialog().map(|r| (t.id, r))) {
-                self.file_prompt_open = true;
-                let rx = cx.prompt_for_paths(gpui::PathPromptOptions {
-                    files: true,
-                    directories: false,
-                    multiple: req.multiple,
-                    prompt: None,
+        if !self.file_prompt_open
+            && let Some((tab_id, req)) = self.tabs.iter().find_map(|t| t.view.file_dialog().map(|r| (t.id, r)))
+        {
+            self.file_prompt_open = true;
+            let rx = cx.prompt_for_paths(gpui::PathPromptOptions {
+                files: true,
+                directories: false,
+                multiple: req.multiple,
+                prompt: None,
+            });
+            cx.spawn(async move |this, cx| {
+                let picked = rx.await.ok().and_then(|r| r.ok()).flatten();
+                let _ = this.update(cx, |pane, cx| {
+                    pane.file_prompt_open = false;
+                    if let Some(t) = pane.tabs.iter().find(|t| t.id == tab_id) {
+                        t.view.answer_file_dialog(
+                            picked.map(|ps| ps.into_iter().map(|p| p.to_string_lossy().into_owned()).collect()),
+                        );
+                    }
+                    cx.notify();
                 });
-                cx.spawn(async move |this, cx| {
-                    let picked = rx.await.ok().and_then(|r| r.ok()).flatten();
-                    let _ = this.update(cx, |pane, cx| {
-                        pane.file_prompt_open = false;
-                        if let Some(t) = pane.tabs.iter().find(|t| t.id == tab_id) {
-                            t.view.answer_file_dialog(
-                                picked.map(|ps| ps.into_iter().map(|p| p.to_string_lossy().into_owned()).collect()),
-                            );
-                        }
-                        cx.notify();
-                    });
-                })
-                .detach();
-            }
+            })
+            .detach();
         }
         let blocked: Vec<String> = self.tabs.iter().flat_map(|t| t.view.take_blocked()).collect();
         if let Some(last) = blocked.last() {
@@ -1044,11 +1044,9 @@ impl BrowserPane {
                 }
                 changed = true;
             }
-        } else if !view.popup_visible() {
-            if let Some((_, _, old)) = self.popup.take() {
-                self.retired.push(old);
-                changed = true;
-            }
+        } else if !view.popup_visible() && let Some((_, _, old)) = self.popup.take() {
+            self.retired.push(old);
+            changed = true;
         }
 
         // Every tab records history; the active one drives the toolbar.
@@ -1116,16 +1114,14 @@ impl BrowserPane {
         }
         changed |= self.discard_idle_tabs();
         self.sync_auth_prompt(cx);
-        if let Some(active) = self.tabs.get(self.active).map(|t| t.chrome.clone()) {
-            if active != self.chrome {
-                if active.shown_url() != self.chrome.shown_url() && !self.editing_address {
-                    let url = active.shown_url();
-                    self.address.update(cx, |a, cx| a.set_text(&url, cx));
-                }
-                self.chrome = active;
-                changed = true;
-                self.follow_fullscreen(cx);
+        if let Some(active) = self.tabs.get(self.active).map(|t| t.chrome.clone()) && active != self.chrome {
+            if active.shown_url() != self.chrome.shown_url() && !self.editing_address {
+                let url = active.shown_url();
+                self.address.update(cx, |a, cx| a.set_text(&url, cx));
             }
+            self.chrome = active;
+            changed = true;
+            self.follow_fullscreen(cx);
         }
         if changed {
             cx.notify();
@@ -1168,7 +1164,7 @@ impl BrowserPane {
             let ok = cx
                 .background_executor()
                 .spawn(async move {
-                    for px in rgba.chunks_exact_mut(4) {
+                    for px in rgba.as_chunks_mut::<4>().0 {
                         px.swap(0, 2);
                     }
                     image::RgbaImage::from_raw(w, h, rgba).map(|img| img.save(&task_path).is_ok()).unwrap_or(false)

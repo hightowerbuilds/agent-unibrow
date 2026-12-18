@@ -76,7 +76,7 @@ impl Trace {
         if let Some(f) = file.as_mut() {
             use std::io::{Read, Seek, SeekFrom};
             let mut last = [0u8];
-            if f.seek(SeekFrom::End(-1)).is_ok() && f.read_exact(&mut last).is_ok() && last != [b'\n'] {
+            if f.seek(SeekFrom::End(-1)).is_ok() && f.read_exact(&mut last).is_ok() && last != *b"\n" {
                 let _ = f.write_all(b"\n");
             }
         }
@@ -102,14 +102,14 @@ impl Trace {
         images: Vec<Vec<u8>>,
     ) -> &Entry {
         let mut paths = Vec::new();
-        if let Some(dir) = self.path.as_ref().map(|p| p.with_extension("")) {
-            if !images.is_empty() && std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).is_ok() {
-                for (i, bytes) in images.iter().enumerate() {
-                    let file = dir.join(format!("{}-{}-{i}.jpg", Local::now().format("%s%9f"), self.entries.len()));
-                    if OpenOptions::new().write(true).create_new(true).mode(0o600).open(&file).and_then(|mut f| f.write_all(bytes)).is_ok()
-                    {
-                        paths.push(file.to_string_lossy().into_owned());
-                    }
+        if let Some(dir) = self.path.as_ref().map(|p| p.with_extension(""))
+            && !images.is_empty() && std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).is_ok()
+        {
+            for (i, bytes) in images.iter().enumerate() {
+                let file = dir.join(format!("{}-{}-{i}.jpg", Local::now().format("%s%9f"), self.entries.len()));
+                if OpenOptions::new().write(true).create_new(true).mode(0o600).open(&file).and_then(|mut f| f.write_all(bytes)).is_ok()
+                {
+                    paths.push(file.to_string_lossy().into_owned());
                 }
             }
         }
@@ -122,10 +122,8 @@ impl Trace {
             }
         });
         let entry = Entry { at: Local::now(), kind, summary: router::privacy::redact(&summary.into()), detail, images: paths };
-        if let Some(f) = self.file.as_mut() {
-            if let Ok(line) = serde_json::to_string(&entry) {
-                let _ = writeln!(f, "{line}");
-            }
+        if let Some(f) = self.file.as_mut() && let Ok(line) = serde_json::to_string(&entry) {
+            let _ = writeln!(f, "{line}");
         }
         self.entries.push(entry);
         self.entries.last().expect("just pushed")

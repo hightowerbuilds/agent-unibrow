@@ -9,12 +9,12 @@
 
 /// Pseudo tool name under which sites allowed outside focus are kept in
 /// the always-allow list.
-pub const SCOPE_KEY: &str = "site_scope";
+pub(crate) const SCOPE_KEY: &str = "site_scope";
 
 use router::site::normalize;
 
 /// Whether `site` is one of `focus` or a subdomain of one.
-pub fn in_focus(site: &str, focus: &[String]) -> bool {
+pub(crate) fn in_focus(site: &str, focus: &[String]) -> bool {
     let site = normalize(site);
     if site.is_empty() {
         return false;

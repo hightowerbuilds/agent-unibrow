@@ -104,17 +104,15 @@ impl GoogleAuth {
         Ok(Self { client, http: reqwest::Client::new(), access: Mutex::new(None) })
     }
 
-    pub fn has_refresh_token(&self) -> bool {
+    pub(crate) fn has_refresh_token(&self) -> bool {
         load_refresh_token().is_some()
     }
 
     /// A valid access token, refreshing or running the consent flow as needed.
     pub async fn access_token(&self) -> Result<String, String> {
         let mut cached = self.access.lock().await;
-        if let Some(c) = cached.as_ref() {
-            if c.expires > Instant::now() + Duration::from_secs(60) {
-                return Ok(c.token.clone());
-            }
+        if let Some(c) = cached.as_ref() && c.expires > Instant::now() + Duration::from_secs(60) {
+            return Ok(c.token.clone());
         }
         let fresh = match tokio::task::spawn_blocking(load_refresh_token).await.ok().flatten() {
             Some(refresh) => match self.refresh(&refresh).await {

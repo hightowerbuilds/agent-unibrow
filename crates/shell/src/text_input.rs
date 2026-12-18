@@ -837,10 +837,8 @@ impl Element for TextElement {
                 let origin = point(bounds.left(), bounds.top() - scroll_top);
                 wrapped.paint(origin, lh, TextAlign::Left, None, window, cx).ok();
             }
-            if focus_handle.is_focused(window) {
-                if let Some(cursor) = prepaint.cursor.take() {
-                    window.paint_quad(cursor);
-                }
+            if focus_handle.is_focused(window) && let Some(cursor) = prepaint.cursor.take() {
+                window.paint_quad(cursor);
             }
         });
         self.input.update(cx, |input, _cx| {

@@ -16,10 +16,10 @@ use rand::distr::Alphanumeric;
 use serde_json::{Value, json};
 use std::sync::{Arc, Mutex};
 
-pub const SERVER_NAME: &str = "unibrow";
+pub(crate) const SERVER_NAME: &str = "unibrow";
 const DEFAULT_PROTOCOL: &str = "2025-06-18";
 
-pub struct McpServer {
+pub(crate) struct McpServer {
     pub url: String,
     pub token: String,
     state: AppState,
@@ -30,7 +30,7 @@ impl McpServer {
     /// Some clients submit calls from one response as separate POSTs,
     /// even waiting for a result before sending the next. Pin those
     /// requests to the same revision until a new response starts.
-    pub fn begin_response(&self) {
+    pub(crate) fn begin_response(&self) {
         self.state.begin_response();
     }
 }

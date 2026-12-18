@@ -110,7 +110,7 @@ fn now() -> i64 {
 
 /// A title from the first message: its first line, cut at a word near 48
 /// characters.
-pub fn title_from(text: &str) -> String {
+pub(crate) fn title_from(text: &str) -> String {
     let line = text.lines().map(str::trim).find(|l| !l.is_empty()).unwrap_or("New chat");
     if line.chars().count() <= 48 {
         return line.to_string();
@@ -173,7 +173,7 @@ fn export_label(kind: &str) -> Option<&'static str> {
 }
 
 /// A file name for an exported chat: its title, made safe, as `.md`.
-pub fn export_file_name(title: &str) -> String {
+pub(crate) fn export_file_name(title: &str) -> String {
     let stem: String = title
         .chars()
         .map(|c| if matches!(c, '/' | '\\' | ':' | '*' | '?' | '"' | '<' | '>' | '|') || c.is_control() { '_' } else { c })
@@ -402,7 +402,7 @@ impl Chats {
 
     /// The chat as Markdown: its title, when it was exported, then each
     /// message with who said it. App notices are left out.
-    pub fn export_markdown(&self, id: ChatId) -> Option<String> {
+    pub(crate) fn export_markdown(&self, id: ChatId) -> Option<String> {
         let chat = self.get(id)?;
         let mut out = format!(
             "# {}\n\n_Chat from agent-unibrow · started {} · exported {}_\n",

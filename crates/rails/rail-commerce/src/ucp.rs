@@ -15,7 +15,7 @@ use std::time::{Duration, Instant};
 
 /// Where stores fetch the app's agent profile from, unless
 /// `UNIBROW_UCP_PROFILE` says otherwise.
-pub const DEFAULT_PROFILE: &str = "https://www.hightowerbuilds.com/.well-known/ucp";
+pub(crate) const DEFAULT_PROFILE: &str = "https://www.hightowerbuilds.com/.well-known/ucp";
 /// Manifests are kept this long per site.
 const MANIFEST_TTL: Duration = Duration::from_secs(10 * 60);
 const TIMEOUT: Duration = Duration::from_secs(20);
@@ -126,11 +126,6 @@ impl Money {
         let amount = v.get("amount").and_then(Value::as_i64).or_else(|| v.as_i64())?;
         let currency = v.get("currency").and_then(Value::as_str).and_then(Currency::parse).or(fallback)?;
         Some(Self { amount, currency })
-    }
-
-    /// The amount in major units (for the spending guard).
-    pub fn major(&self) -> f64 {
-        self.amount as f64 / 10f64.powi(self.currency.exponent() as i32)
     }
 
     /// "$12.99", "¥1200", "1,299.00 SEK".
@@ -261,11 +256,11 @@ impl Client {
     }
 
     /// The store's manifest, fetched once per ten minutes.
-    pub async fn manifest(&self, site: &str) -> Result<Manifest, String> {
-        if let Some((at, m)) = self.manifests.lock().unwrap_or_else(|e| e.into_inner()).get(site) {
-            if at.elapsed() < MANIFEST_TTL {
-                return Ok(m.clone());
-            }
+    pub(crate) async fn manifest(&self, site: &str) -> Result<Manifest, String> {
+        if let Some((at, m)) = self.manifests.lock().unwrap_or_else(|e| e.into_inner()).get(site)
+            && at.elapsed() < MANIFEST_TTL
+        {
+            return Ok(m.clone());
         }
         let url = self.manifest_url(site);
         self.check_fixture_url(&url)?;
@@ -345,7 +340,7 @@ impl Client {
 }
 
 /// Turns a JSON-RPC response into a [`Reply`] or a readable error.
-pub fn parse_reply(site: &str, v: &Value, profile: &str) -> Result<Reply, String> {
+pub(crate) fn parse_reply(site: &str, v: &Value, profile: &str) -> Result<Reply, String> {
     if let Some(err) = v.get("error") {
         let code = err["code"].as_i64().unwrap_or(0);
         let data_code = err["data"]["code"].as_str().unwrap_or("");
@@ -394,7 +389,7 @@ pub fn parse_reply(site: &str, v: &Value, profile: &str) -> Result<Reply, String
 }
 
 /// A fresh idempotency key (a UUID v4).
-pub fn idempotency_key() -> String {
+pub(crate) fn idempotency_key() -> String {
     use rand::RngCore;
     let mut b = [0u8; 16];
     rand::rng().fill_bytes(&mut b);
@@ -429,7 +424,6 @@ mod tests {
     fn money_shows_in_the_currency() {
         let usd = Money::from_value(&json!({"amount": 129900, "currency": "USD"}), None).unwrap();
         assert_eq!(usd.show(), "$1,299.00");
-        assert_eq!(usd.major(), 1299.0);
         let yen = Money::from_value(&json!({"amount": 1200, "currency": "JPY"}), None).unwrap();
         assert_eq!(yen.show(), "¥1,200");
         let sek = Money::from_value(&json!(5), Currency::parse("sek")).unwrap();

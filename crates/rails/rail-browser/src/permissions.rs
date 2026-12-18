@@ -76,7 +76,7 @@ fn save(stored: &Stored) {
 }
 
 /// `https://Example.com:443/` → `https://example.com`.
-pub fn normalize_origin(origin: &str) -> String {
+pub(crate) fn normalize_origin(origin: &str) -> String {
     match url::Url::parse(origin) {
         Ok(u) => u.origin().ascii_serialization(),
         Err(_) => origin.trim().trim_end_matches('/').to_ascii_lowercase(),
@@ -104,7 +104,7 @@ fn decide(s: &Stored, origin: &str, kinds: &[Kind]) -> Option<bool> {
 }
 
 /// Remembers the user's answer. Call only from a user's click.
-pub fn remember(origin: &str, kinds: &[Kind], allow: bool) {
+pub(crate) fn remember(origin: &str, kinds: &[Kind], allow: bool) {
     let mut s = store().lock().unwrap_or_else(|e| e.into_inner());
     let entry = s.entry(normalize_origin(origin)).or_default();
     for k in kinds {

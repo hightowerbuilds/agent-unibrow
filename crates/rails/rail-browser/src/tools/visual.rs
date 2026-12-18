@@ -19,7 +19,7 @@ use serde_json::{Value, json};
 use std::sync::Arc;
 use std::time::Duration;
 
-pub struct ClickPoint(pub(super) Arc<Browser>);
+pub(crate) struct ClickPoint(pub(super) Arc<Browser>);
 
 /// Walks from the element at the point to the one that takes the click.
 const PRESSABLE_FN: &str = r#"function() {

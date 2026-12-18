@@ -68,10 +68,8 @@ impl EntityInputHandler for BrowserPane {
 
 impl BrowserPane {
     pub(super) fn cancel_composition(&mut self) {
-        if std::mem::take(&mut self.preedit) != 0 {
-            if let Some(v) = self.view() {
-                v.preedit("", 0..0);
-            }
+        if std::mem::take(&mut self.preedit) != 0 && let Some(v) = self.view() {
+            v.preedit("", 0..0);
         }
     }
 }

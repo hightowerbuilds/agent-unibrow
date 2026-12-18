@@ -18,6 +18,21 @@ conversation. See `README.md` for the crate layout and milestones.
   `Rail` traits live in `router`; the shell builds each rail and registers it.
   Rails never depend on each other.
 
+## Shared code (use it; don't write another copy)
+
+- Site keys: `router::site::bare_host` (a host) and `router::site::normalize`
+  (anything typed or a URL). Never strip `www.` by hand.
+- Test and experiment instances: `router::instance` (`data_dir`, `isolated`,
+  `test`, `experiment`). Don't read `UNIBROW_DATA_DIR` directly.
+- Tool input: `router::args::check_keys`.
+- Saving the app's own files: `router::save::write_atomic`.
+- Drawing: don't query a store in a render function. Read through
+  `kept::Lists` / `kept::Kept` in the shell, keyed by the store's
+  `revision()`.
+- `impl Shell` and `impl BrowserPane` are spread over modules by subject
+  (see the header of `shell/src/main.rs` and `browser_pane.rs`); add to the
+  module that fits, or a new one, not to those two files.
+
 ## Pins (don't change casually)
 
 - `gpui = "=0.2.2"`. GPUI is pre-1.0 and its API changes between releases.

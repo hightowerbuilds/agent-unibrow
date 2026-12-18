@@ -169,10 +169,8 @@ fn lookup<'a>(els: &'a [ElementLine], t: &Target, page: &str, values: &BTreeMap<
         let e = exact.get(t.nth).or(exact.last()).expect("not empty");
         return Lookup::Found(Found { r: e.r.clone(), confidence: 1.0, note: None });
     }
-    if !by_params {
-        if let Some(e) = same_role.iter().find(|e| e.name.eq_ignore_ascii_case(&t.name)) {
-            return Lookup::Found(Found { r: e.r.clone(), confidence: 0.95, note: None });
-        }
+    if !by_params && let Some(e) = same_role.iter().find(|e| e.name.eq_ignore_ascii_case(&t.name)) {
+        return Lookup::Found(Found { r: e.r.clone(), confidence: 0.95, note: None });
     }
     // The result for what's being searched now, or the recorded element
     // under a slightly different name.
@@ -362,7 +360,7 @@ impl Tool for Recorded {
 
 // ------------------------------------------------------------ playbook_save (8.2)
 
-pub struct PlaybookSave(pub(super) Arc<Browser>, pub(super) Arc<Browsing>);
+pub(crate) struct PlaybookSave(pub(super) Arc<Browser>, pub(super) Arc<Browsing>);
 
 impl Tool for PlaybookSave {
     fn name(&self) -> &'static str {
@@ -442,7 +440,7 @@ impl Tool for PlaybookSave {
 
 // ------------------------------------------------------------ playbook_run (8.2, 8.5)
 
-pub struct PlaybookRun(pub(super) Arc<Browser>, pub(super) Arc<Browsing>);
+pub(crate) struct PlaybookRun(pub(super) Arc<Browser>, pub(super) Arc<Browsing>);
 
 impl PlaybookRun {
     fn lookup(store: &Browsing, input: &Value) -> Result<browsing::sitemap::Playbook, String> {

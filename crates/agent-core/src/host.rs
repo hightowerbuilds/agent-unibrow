@@ -22,7 +22,7 @@ const SUPERSEDED: &str = "Instructions changed or the turn stopped. Skip this st
 const UNCAPPED: &[&str] = &["task_progress"];
 
 #[derive(Clone)]
-pub struct ToolHost {
+pub(crate) struct ToolHost {
     pub(crate) control: Control,
     registry: Registry,
     policy: Arc<Mutex<Policy>>,
@@ -60,7 +60,7 @@ impl ToolHost {
     }
 
     /// A new user turn: the per-turn caps start over.
-    pub fn new_turn(&self, stops: u64) {
+    pub(crate) fn new_turn(&self, stops: u64) {
         let once = std::mem::take(&mut self.control.plan.lock().unwrap().read_exception);
         self.read_exception.store(once, Ordering::Release);
         self.steering.start(stops);
@@ -75,7 +75,7 @@ impl ToolHost {
         &self.registry
     }
 
-    pub fn fresh_id(&self, prefix: &str) -> String {
+    pub(crate) fn fresh_id(&self, prefix: &str) -> String {
         format!("{prefix}-{}", self.next_id.fetch_add(1, Ordering::Relaxed))
     }
 
@@ -161,12 +161,10 @@ impl ToolHost {
         }
         self.budget().take_commit_blocked();
         let commits = tool.effect() == Effect::Commit;
-        if commits {
-            if let Err(msg) = self.budget().check_commit(&limits) {
-                self.budget().take_commit_blocked();
-                self.emit(AgentEvent::Info(crate::first_line(&msg)));
-                return fail(msg);
-            }
+        if commits && let Err(msg) = self.budget().check_commit(&limits) {
+            self.budget().take_commit_blocked();
+            self.emit(AgentEvent::Info(crate::first_line(&msg)));
+            return fail(msg);
         }
 
         // Site scope (6.3): acting outside the focus sites asks.
@@ -267,12 +265,11 @@ impl ToolHost {
             if tool.counterparties(&input) != approved_parties {
                 return fail("Recipients changed. A new decision is required.".into());
             }
-            if let Some(action) = &mut direct {
-                if let Err(e) =
+            if let Some(action) = &mut direct
+                && let Err(e) =
                     action.record("approved", "Policy or explicit approval").and_then(|_| action.record("submitted", "Dispatch started"))
-                {
-                    return fail(e);
-                }
+            {
+                return fail(e);
             }
             self.budget().record_commit();
         }
@@ -347,7 +344,7 @@ impl ToolHost {
     }
 
     /// Tool definitions in MCP `tools/list` shape.
-    pub fn mcp_tool_list(&self) -> Vec<Value> {
+    pub(crate) fn mcp_tool_list(&self) -> Vec<Value> {
         self.registry
             .definitions(false)
             .into_iter()
@@ -503,11 +500,9 @@ impl Approver for CallApprover {
             if retry {
                 reason.push_str(" · Previous result unresolved. Check before submitting again.");
             }
-            if purchase.is_some() {
-                if let Some(quote) = host.control.quote.lock().unwrap().as_ref() {
-                    let note = if quote.url == checkout { "Quoted checkout" } else { "Different checkout · verify merchant and terms" };
-                    description = format!("{note}\n{}\nCurrent {description}", quote.terms);
-                }
+            if purchase.is_some() && let Some(quote) = host.control.quote.lock().unwrap().as_ref() {
+                let note = if quote.url == checkout { "Quoted checkout" } else { "Different checkout · verify merchant and terms" };
+                description = format!("{note}\n{}\nCurrent {description}", quote.terms);
             }
             let target = if purchase.is_some() {
                 format!(

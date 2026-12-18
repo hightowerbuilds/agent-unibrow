@@ -214,10 +214,7 @@ impl Plan {
         {
             return true;
         }
-        if name.starts_with("gmail_") && !self.steps.iter().any(|(s, on)| *on && kind(s) == "Message") {
-            return true;
-        }
-        false
+        name.starts_with("gmail_") && !self.steps.iter().any(|(s, on)| *on && kind(s) == "Message")
     }
 }
 

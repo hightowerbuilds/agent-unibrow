@@ -61,7 +61,7 @@ fn canon_or_self(p: PathBuf) -> PathBuf {
 
 impl Config {
     /// The user's own computer: home and the usual shared folders.
-    pub fn for_user(free_dir: PathBuf) -> Self {
+    pub(crate) fn for_user(free_dir: PathBuf) -> Self {
         let home = dirs::home_dir().unwrap_or_else(|| PathBuf::from("/nonexistent-home"));
         let mut roots = vec![home.clone(), "/tmp".into(), "/var/tmp".into(), "/media".into(), "/run/media".into(), "/mnt".into()];
         roots.retain(|r| r.exists());
@@ -148,7 +148,7 @@ impl Config {
     }
 
     /// Whether `p` is a new entry's spot inside the free folder.
-    pub fn in_free_dir(&self, p: &Path) -> bool {
+    pub(crate) fn in_free_dir(&self, p: &Path) -> bool {
         self.free_dir.as_ref().is_some_and(|d| p.starts_with(d) && p != d)
     }
 }
@@ -243,10 +243,8 @@ pub fn resolve(cfg: &Config, raw: &str, last: Last, how: Use) -> Result<PathBuf,
 /// The rules every resolved path must pass.
 pub fn check(cfg: &Config, path: &Path, how: Use) -> Result<(), String> {
     let shown = cfg.show(path);
-    if let Some(parent) = path.parent() {
-        if resolve_existing(parent)? != parent {
-            return Err("The folder changed. Choose the file again.".into());
-        }
+    if let Some(parent) = path.parent() && resolve_existing(parent)? != parent {
+        return Err("The folder changed. Choose the file again.".into());
     }
     let Some(root) = cfg.root_of(path) else {
         return Err(if cfg.sandboxed {
@@ -287,7 +285,7 @@ pub fn check(cfg: &Config, path: &Path, how: Use) -> Result<(), String> {
 
 /// Whether a directory entry is one the tools hide from listings and
 /// searches (hidden, protected or a secret's name).
-pub fn hidden_entry(cfg: &Config, path: &Path) -> bool {
+pub(crate) fn hidden_entry(cfg: &Config, path: &Path) -> bool {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
     name.starts_with('.') || secret_name(&name) || cfg.protected.iter().any(|p| path.starts_with(p))
 }
@@ -363,6 +361,9 @@ pub(crate) fn read(path: &Path, meta: &Metadata, limit: u64) -> std::io::Result<
     }
     Ok(bytes)
 }
+
+use std::fs::{self, Metadata};
+use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
 
 #[cfg(test)]
 pub(crate) mod tests {
@@ -451,6 +452,3 @@ pub(crate) mod tests {
         assert_eq!(cfg.show(&cfg.base.join("Documents/a.txt")), "~/Documents/a.txt");
     }
 }
-
-use std::fs::{self, Metadata};
-use std::os::unix::fs::{MetadataExt, OpenOptionsExt};

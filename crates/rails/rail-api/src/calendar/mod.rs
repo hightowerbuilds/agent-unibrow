@@ -83,14 +83,14 @@ impl When {
     }
 
     /// From Google's `{date}` or `{dateTime}`.
-    pub fn from_json(v: &Value) -> Option<When> {
+    pub(crate) fn from_json(v: &Value) -> Option<When> {
         if let Some(d) = v["date"].as_str() {
             return NaiveDate::parse_from_str(d, "%Y-%m-%d").ok().map(When::Day);
         }
         v["dateTime"].as_str().and_then(|t| DateTime::parse_from_rfc3339(t).ok()).map(When::At)
     }
 
-    pub fn to_json(self) -> Value {
+    pub(crate) fn to_json(self) -> Value {
         match self {
             When::Day(d) => json!({"date": d.format("%Y-%m-%d").to_string()}),
             When::At(t) => json!({"dateTime": t.to_rfc3339()}),
@@ -98,7 +98,7 @@ impl When {
     }
 
     /// The moment it starts (a day: local midnight).
-    pub fn instant(self) -> DateTime<FixedOffset> {
+    pub(crate) fn instant(self) -> DateTime<FixedOffset> {
         match self {
             When::Day(d) => local(d.and_hms_opt(0, 0, 0).expect("midnight")).unwrap_or_else(|| Local::now().fixed_offset()),
             When::At(t) => t,
@@ -246,11 +246,11 @@ pub fn tools(backend: Arc<dyn Backend>) -> Vec<Arc<dyn Tool>> {
     ]
 }
 
-pub struct ListCalendars(Arc<dyn Backend>);
-pub struct ListEvents(Arc<dyn Backend>);
-pub struct CreateEvent(Arc<dyn Backend>);
-pub struct UpdateEvent(Arc<dyn Backend>);
-pub struct DeleteEvent(Arc<dyn Backend>);
+pub(crate) struct ListCalendars(Arc<dyn Backend>);
+pub(crate) struct ListEvents(Arc<dyn Backend>);
+pub(crate) struct CreateEvent(Arc<dyn Backend>);
+pub(crate) struct UpdateEvent(Arc<dyn Backend>);
+pub(crate) struct DeleteEvent(Arc<dyn Backend>);
 
 impl Tool for ListCalendars {
     fn name(&self) -> &'static str {

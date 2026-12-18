@@ -207,7 +207,7 @@ impl Tool for Press {
             let what = if times > 1 { format!("Pressed {combo} {times} times.") } else { format!("Pressed {combo}.") };
             let expect = input["expect"].as_str().map(str::to_string);
             let judge = expect.clone().or(approved).map(|e| (format!("pressing {combo}"), e, url_before.clone()));
-            let verify = Verify { form: in_form.then(|| (None, url_before)), judge, ..Default::default() };
+            let verify = Verify { form: in_form.then_some((None, url_before)), judge, ..Default::default() };
             b.after_action_full(what, format!("pressed {combo}"), expect, verify).await
         })
     }

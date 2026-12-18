@@ -18,7 +18,7 @@ use serde_json::{Value, json};
 use std::path::PathBuf;
 use std::sync::Mutex;
 
-pub struct FileCalendar {
+pub(crate) struct FileCalendar {
     path: PathBuf,
     /// One change at a time (read, change, write).
     lock: Mutex<()>,
@@ -70,10 +70,8 @@ fn find(v: &Value, calendar: &str, id: &str) -> Result<usize, String> {
 }
 
 fn sent(v: &mut Value, action: &str, event: &Value, to: Vec<String>) {
-    if !to.is_empty() {
-        if let Some(list) = v["sent"].as_array_mut() {
-            list.push(json!({"action": action, "event": event["summary"], "to": to}));
-        }
+    if !to.is_empty() && let Some(list) = v["sent"].as_array_mut() {
+        list.push(json!({"action": action, "event": event["summary"], "to": to}));
     }
 }
 

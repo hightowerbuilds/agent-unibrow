@@ -98,11 +98,9 @@ fn describe_product(p: &Value, verbose: bool) -> String {
     if let Some(url) = p["url"].as_str().or_else(|| p["permalink"].as_str()) {
         out.push_str(&format!("\n  {url}"));
     }
-    if verbose {
-        if let Some(d) = p["description"].as_str().filter(|d| !d.trim().is_empty()) {
-            let d: String = d.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(500).collect();
-            out.push_str(&format!("\n  {d}"));
-        }
+    if verbose && let Some(d) = p["description"].as_str().filter(|d| !d.trim().is_empty()) {
+        let d: String = d.split_whitespace().collect::<Vec<_>>().join(" ").chars().take(500).collect();
+        out.push_str(&format!("\n  {d}"));
     }
     let shown = if verbose { variants.len() } else { variants.len().min(6) };
     for v in variants.iter().take(shown) {
@@ -194,7 +192,7 @@ fn with_messages(mut text: String, reply: &Reply) -> String {
 }
 
 /// The order total of a cart or checkout, for the approval card.
-pub fn total_of(c: &Value) -> Option<Money> {
+pub(crate) fn total_of(c: &Value) -> Option<Money> {
     let cur = currency_of(c);
     c["totals"].as_array()?.iter().find(|t| t["type"] == "total").and_then(|t| Money::from_value(t, cur))
 }

@@ -82,11 +82,9 @@ impl Browser {
         let mut done = 0;
         let mut why = "ran out of rounds";
         for _ in 0..rounds {
-            if let Some(n) = min_items {
-                if last.items as u64 >= n {
-                    why = "enough items are on the page";
-                    break;
-                }
+            if let Some(n) = min_items && last.items as u64 >= n {
+                why = "enough items are on the page";
+                break;
             }
             if self.state().await.map(|s| s.dialog.is_some()).unwrap_or(false) {
                 why = "a dialog opened";

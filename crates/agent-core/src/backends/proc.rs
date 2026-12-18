@@ -13,7 +13,7 @@ use tokio::process::{Child, ChildStdout, Command};
 
 const STDERR_TAIL: usize = 4000;
 
-pub struct JsonLines {
+pub(crate) struct JsonLines {
     out: BufReader<ChildStdout>,
     /// The line being read; kept here so a cancelled read loses nothing.
     buf: Vec<u8>,
@@ -69,7 +69,7 @@ impl JsonLines {
     }
 
     /// The last part of stderr, cleaned of terminal color codes.
-    pub fn stderr_tail(&self) -> String {
+    pub(crate) fn stderr_tail(&self) -> String {
         let s = self.stderr.lock().expect("stderr lock").clone();
         strip_ansi(&s).trim().chars().rev().take(STDERR_TAIL).collect::<Vec<_>>().into_iter().rev().collect()
     }
@@ -100,7 +100,7 @@ async fn next_json<R: AsyncBufRead + Unpin>(r: &mut R, buf: &mut Vec<u8>) -> Lin
 /// A file only this user can read, alone in a new 0700 directory; both are
 /// removed when this is dropped. For configs that carry the MCP token, which
 /// mustn't go on a command line where other local users can read it.
-pub struct PrivateFile {
+pub(crate) struct PrivateFile {
     dir: PathBuf,
     pub path: PathBuf,
 }

@@ -8,12 +8,10 @@ impl BrowserPane {
         if !self.agent_busy {
             return;
         }
-        if !self.agent_tab_gone {
-            if let Some(i) = self.agent_index() {
-                self.show_page(cx);
-                self.activate(i, cx);
-                window.focus(&self.focus_handle(cx));
-            }
+        if !self.agent_tab_gone && let Some(i) = self.agent_index() {
+            self.show_page(cx);
+            self.activate(i, cx);
+            window.focus(&self.focus_handle(cx));
         }
         cx.emit(AgentControl::TookOver);
     }

@@ -109,10 +109,10 @@ pub struct NewWatch {
 }
 
 /// Most watches kept at once.
-pub const MAX_WATCHES: usize = 50;
+pub(crate) const MAX_WATCHES: usize = 50;
 
 /// The number in a price string: "$1,299.00" → 1299.0, "13,98 €" → 13.98.
-pub fn parse_price(text: &str) -> Option<f64> {
+pub(crate) fn parse_price(text: &str) -> Option<f64> {
     let start = text.find(|c: char| c.is_ascii_digit())?;
     let num: String = text[start..].chars().take_while(|c| c.is_ascii_digit() || *c == '.' || *c == ',').collect();
     let num = num.trim_end_matches(['.', ',']);
@@ -202,7 +202,7 @@ pub fn site_of(url: &str) -> Option<String> {
 
 /// The URL as history keeps it: without the `#fragment`, which only
 /// scrolls within the same page.
-pub fn history_url(url: &str) -> String {
+pub(crate) fn history_url(url: &str) -> String {
     match url::Url::parse(url) {
         Ok(mut u) => {
             u.set_fragment(None);
@@ -321,38 +321,38 @@ impl Browsing {
             .optional()
             .unwrap_or(None)
         });
-        if let Some((id, last_site, at)) = previous {
-            if redirect && last_site == site && now - at <= REDIRECT_WINDOW_SECS {
-                // If the page is changing back to a URL that already has a
-                // recent entry, fold into that entry instead of duplicating it.
-                let existing: Option<i64> = c
-                    .query_row(
-                        "SELECT id FROM visits WHERE url = ?1 AND id != ?2 AND at >= ?3 ORDER BY at DESC LIMIT 1",
-                        params![url, id, now - MERGE_WINDOW_SECS],
-                        |r| r.get(0),
-                    )
-                    .optional()
-                    .unwrap_or(None);
-                if let Some(keep) = existing {
-                    let _ = c.execute("DELETE FROM visits WHERE id = ?1", params![id]);
-                    tab_visits.insert(tab, keep);
-                    let res = if title.is_empty() {
-                        c.execute("UPDATE visits SET at = ?1 WHERE id = ?2", params![now, keep])
-                    } else {
-                        c.execute("UPDATE visits SET at = ?1, title = ?2 WHERE id = ?3", params![now, title, keep])
-                    };
-                    return res.is_ok();
-                }
+        if let Some((id, last_site, at)) = previous
+            && redirect && last_site == site && now - at <= REDIRECT_WINDOW_SECS
+        {
+            // If the page is changing back to a URL that already has a
+            // recent entry, fold into that entry instead of duplicating it.
+            let existing: Option<i64> = c
+                .query_row(
+                    "SELECT id FROM visits WHERE url = ?1 AND id != ?2 AND at >= ?3 ORDER BY at DESC LIMIT 1",
+                    params![url, id, now - MERGE_WINDOW_SECS],
+                    |r| r.get(0),
+                )
+                .optional()
+                .unwrap_or(None);
+            if let Some(keep) = existing {
+                let _ = c.execute("DELETE FROM visits WHERE id = ?1", params![id]);
+                tab_visits.insert(tab, keep);
                 let res = if title.is_empty() {
-                    c.execute("UPDATE visits SET url = ?1, at = ?2 WHERE id = ?3", params![url, now, id])
+                    c.execute("UPDATE visits SET at = ?1 WHERE id = ?2", params![now, keep])
                 } else {
-                    c.execute(
-                        "UPDATE visits SET url = ?1, title = ?2, at = ?3 WHERE id = ?4",
-                        params![url, title, now, id],
-                    )
+                    c.execute("UPDATE visits SET at = ?1, title = ?2 WHERE id = ?3", params![now, title, keep])
                 };
                 return res.is_ok();
             }
+            let res = if title.is_empty() {
+                c.execute("UPDATE visits SET url = ?1, at = ?2 WHERE id = ?3", params![url, now, id])
+            } else {
+                c.execute(
+                    "UPDATE visits SET url = ?1, title = ?2, at = ?3 WHERE id = ?4",
+                    params![url, title, now, id],
+                )
+            };
+            return res.is_ok();
         }
         let recent: Option<i64> = c
             .query_row(

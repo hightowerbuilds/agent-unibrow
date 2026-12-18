@@ -80,7 +80,7 @@ pub fn ensure() -> PathBuf {
 
 /// `s` as a plain file name stem: no slashes or odd characters, not hidden,
 /// at most 80 characters; "untitled" if nothing is left.
-pub fn clean_stem(s: &str) -> String {
+pub(crate) fn clean_stem(s: &str) -> String {
     let s: String = s.chars().map(|c| if c.is_alphanumeric() || " -_.".contains(c) { c } else { '_' }).take(80).collect();
     let s = s.trim().trim_start_matches('.').trim();
     if s.is_empty() { "untitled".into() } else { s.to_string() }

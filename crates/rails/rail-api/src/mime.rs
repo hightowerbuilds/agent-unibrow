@@ -4,7 +4,7 @@ use base64::Engine;
 use base64::engine::general_purpose::{STANDARD, URL_SAFE, URL_SAFE_NO_PAD};
 use serde_json::Value;
 
-pub struct Outgoing<'a> {
+pub(crate) struct Outgoing<'a> {
     pub to: &'a [String],
     pub cc: &'a [String],
     pub subject: &'a str,
@@ -14,7 +14,7 @@ pub struct Outgoing<'a> {
 }
 
 /// RFC 5322 message, base64url-encoded for Gmail's `raw` field.
-pub fn build_raw(m: &Outgoing<'_>) -> String {
+pub(crate) fn build_raw(m: &Outgoing<'_>) -> String {
     let mut out = String::new();
     out.push_str(&format!("To: {}\r\n", sanitize_header(&m.to.join(", "))));
     if !m.cc.is_empty() {
@@ -58,7 +58,7 @@ pub fn header<'a>(payload: &'a Value, name: &str) -> Option<&'a str> {
 }
 
 /// Best-effort readable body: the first text/plain part, else stripped HTML.
-pub fn body_text(payload: &Value) -> String {
+pub(crate) fn body_text(payload: &Value) -> String {
     if let Some(t) = find_part(payload, "text/plain") {
         return t;
     }
@@ -69,10 +69,8 @@ pub fn body_text(payload: &Value) -> String {
 }
 
 fn find_part(part: &Value, mime: &str) -> Option<String> {
-    if part["mimeType"].as_str() == Some(mime) {
-        if let Some(data) = part["body"]["data"].as_str() {
-            return decode_b64url(data);
-        }
+    if part["mimeType"].as_str() == Some(mime) && let Some(data) = part["body"]["data"].as_str() {
+        return decode_b64url(data);
     }
     part["parts"].as_array()?.iter().find_map(|p| find_part(p, mime))
 }

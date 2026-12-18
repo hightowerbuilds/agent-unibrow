@@ -44,7 +44,8 @@ registers it, so no rail knows about another.
 - **M4** Long tail via browser, auth handoff, evals, Plaid.
 
 The full list of browser-agent capabilities, phased, is in
-[docs/BROWSER_AGENT_ROADMAP.md](docs/BROWSER_AGENT_ROADMAP.md).
+[docs/BROWSER_AGENT_ROADMAP.md](docs/BROWSER_AGENT_ROADMAP.md). The home page
+has its own: [docs/HOMEPAGE_ROADMAP.md](docs/HOMEPAGE_ROADMAP.md).
 
 ## Using it
 

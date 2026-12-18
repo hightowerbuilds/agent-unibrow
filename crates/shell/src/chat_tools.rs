@@ -79,10 +79,8 @@ impl Shell {
     /// Ends a rename: keeps `title` (if it isn't blank), or cancels with `None`.
     pub(crate) fn finish_rename(&mut self, title: Option<String>, cx: &mut Context<Self>) {
         let Some(id) = self.chat_tools.renaming.take() else { return };
-        if let Some(title) = title {
-            if self.chats.rename(id, &title) {
-                self.trace.push(Kind::Info, "Renamed a chat", None);
-            }
+        if let Some(title) = title && self.chats.rename(id, &title) {
+            self.trace.push(Kind::Info, "Renamed a chat", None);
         }
         cx.notify();
     }

@@ -48,7 +48,7 @@ impl Backend {
     }
 
     /// Cleans up after a turn was cut short by Stop.
-    pub async fn on_cancel(&mut self) {
+    pub(crate) async fn on_cancel(&mut self) {
         match self {
             Backend::Api(b) => b.on_cancel(),
             Backend::ClaudeCode(b) => b.on_cancel(),
@@ -57,7 +57,7 @@ impl Backend {
         }
     }
 
-    pub async fn run_turn(&mut self, text: String) {
+    pub(crate) async fn run_turn(&mut self, text: String) {
         match self {
             Backend::Api(b) => b.run_turn(text).await,
             Backend::ClaudeCode(b) => b.run_turn(text).await,

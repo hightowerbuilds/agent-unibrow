@@ -335,10 +335,10 @@ fn emails(text: &str) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
     for raw in text.split(|c: char| c.is_whitespace() || "\"'<>()[]“”,;".contains(c)) {
         let t = raw.trim_matches(['.', ':', '!', '?']).trim_start_matches("mailto:");
-        if let Some((user, domain)) = t.split_once('@') {
-            if !user.is_empty() && domain.contains('.') && !out.contains(&t.to_string()) {
-                out.push(t.to_string());
-            }
+        if let Some((user, domain)) = t.split_once('@')
+            && !user.is_empty() && domain.contains('.') && !out.contains(&t.to_string())
+        {
+            out.push(t.to_string());
         }
     }
     out

@@ -146,12 +146,11 @@ impl BrowserPane {
             match user_click {
                 Some((_, x, y)) if Some(t.id) == active_id => {
                     debug(|| format!("tab {} context menu {info:?}", t.id));
-                    if let Some(old) = self.menu.take() {
-                        if old.tab_id != t.id {
-                            if let Some(o) = self.tabs.iter().find(|o| o.id == old.tab_id) {
-                                o.view.close_context_menu();
-                            }
-                        }
+                    if let Some(old) = self.menu.take()
+                        && old.tab_id != t.id
+                        && let Some(o) = self.tabs.iter().find(|o| o.id == old.tab_id)
+                    {
+                        o.view.close_context_menu();
                     }
                     self.user_right_click = None;
                     self.menu = Some(OpenMenu { tab_id: t.id, info, x, y });
@@ -388,12 +387,11 @@ impl BrowserPane {
             self.cancel_composition();
         }
         // Leaving a tab ends its fullscreen video.
-        if index != self.active {
-            if let Some(old) = self.tabs.get(self.active) {
-                if old.view.is_fullscreen() {
-                    old.view.exit_fullscreen();
-                }
-            }
+        if index != self.active
+            && let Some(old) = self.tabs.get(self.active)
+            && old.view.is_fullscreen()
+        {
+            old.view.exit_fullscreen();
         }
         self.close_menu(cx);
         self.nav_menu = None;

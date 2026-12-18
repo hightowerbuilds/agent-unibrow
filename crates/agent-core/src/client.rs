@@ -10,11 +10,11 @@ use futures::StreamExt;
 use serde_json::{Map, Value, json};
 use std::time::Duration;
 
-pub const API_URL: &str = "https://api.anthropic.com/v1/messages";
-pub const API_VERSION: &str = "2023-06-01";
+pub(crate) const API_URL: &str = "https://api.anthropic.com/v1/messages";
+pub(crate) const API_VERSION: &str = "2023-06-01";
 /// Server-side refusal fallback (scalar `"default"` form) and progress-note
 /// summaries for thinking blocks.
-pub const BETAS: &str = "server-side-fallback-2026-07-01,thinking-display-updates-2026-08-18";
+pub(crate) const BETAS: &str = "server-side-fallback-2026-07-01,thinking-display-updates-2026-08-18";
 
 #[derive(Clone, Debug)]
 pub struct ModelConfig {
@@ -31,7 +31,7 @@ impl Default for ModelConfig {
 
 /// A completed assistant message.
 #[derive(Debug)]
-pub struct Completed {
+pub(crate) struct Completed {
     pub content: Vec<Value>,
     pub stop_reason: Option<String>,
     pub stop_details: Option<Value>,
@@ -47,7 +47,7 @@ pub enum Live<'a> {
 }
 
 #[derive(Debug)]
-pub enum ApiError {
+pub(crate) enum ApiError {
     /// Retrying won't help (bad request, auth, permission).
     Fatal(String),
     /// Rate limit, overload, server error, or network failure.
@@ -273,10 +273,10 @@ async fn read_stream(
                             }
                         }
                     }
-                    if block["type"] == "thinking" {
-                        if let Some(t) = block["thinking"].as_str().filter(|t| !t.trim().is_empty()) {
-                            on_live(Live::Note(t.trim().to_string()));
-                        }
+                    if block["type"] == "thinking"
+                        && let Some(t) = block["thinking"].as_str().filter(|t| !t.trim().is_empty())
+                    {
+                        on_live(Live::Note(t.trim().to_string()));
                     }
                 }
                 "message_delta" => {

@@ -301,10 +301,8 @@ impl Walker<'_> {
 
     fn describe(&self, n: &Node, name: &str, with_ref: bool) -> String {
         let mut s = String::new();
-        if with_ref {
-            if let Some(b) = n.backend_id {
-                s.push_str(&format!("[{}] ", self.ref_of(b)));
-            }
+        if with_ref && let Some(b) = n.backend_id {
+            s.push_str(&format!("[{}] ", self.ref_of(b)));
         }
         let rich = editable_root(n);
         let picker = PICKERS.iter().find(|(r, _)| *r == n.role).map(|(_, shown)| *shown);
@@ -354,11 +352,9 @@ impl Walker<'_> {
                 other => s.push_str(&format!(" {k}={other}")),
             }
         }
-        if n.role == "link" {
-            if let Some(u) = n.url.as_ref().filter(|u| !u.starts_with("javascript:")) {
-                let short: String = u.chars().take(100).collect();
-                s.push_str(&format!(" -> {short}"));
-            }
+        if n.role == "link" && let Some(u) = n.url.as_ref().filter(|u| !u.starts_with("javascript:")) {
+            let short: String = u.chars().take(100).collect();
+            s.push_str(&format!(" -> {short}"));
         }
         s
     }
@@ -369,11 +365,11 @@ impl Walker<'_> {
         let Some(n) = frames[self.cur].map.get(id) else { return };
         let role = n.role.as_str();
 
-        if !n.ignored && matches!(role, "Iframe" | "IframePresentational") {
-            if let Some(f) = self.child_frame(n) {
-                self.walk_frame(n, f, depth);
-                return;
-            }
+        if !n.ignored && matches!(role, "Iframe" | "IframePresentational")
+            && let Some(f) = self.child_frame(n)
+        {
+            self.walk_frame(n, f, depth);
+            return;
         }
 
         let rich = !n.ignored && editable_root(n);
@@ -418,13 +414,13 @@ impl Walker<'_> {
             let sensitive = n.backend_id.is_some_and(|b| self.hidden().contains(&b));
             // Only borrow a direct text label, never text inside nested fields.
             let mut name = n.name.as_str();
-            if focus_box && name.is_empty() && !sensitive {
-                if let Some(label) = n.children.iter().filter_map(|id| frames[self.cur].map.get(id)).find(|c| {
-                    !c.ignored && matches!(c.role.as_str(), "StaticText" | "text") && !c.name.is_empty()
-                }) {
+            if focus_box && name.is_empty() && !sensitive
+                && let Some(label) = n.children.iter().filter_map(|id| frames[self.cur].map.get(id)).find(|c|
+            {
+                !c.ignored && matches!(c.role.as_str(), "StaticText" | "text") && !c.name.is_empty()
+            }) {
                     name = &label.name;
                 }
-            }
             if !unnamed_wrapper {
                 let with_ref = interactive || VISUAL.contains(&role);
                 self.lines.push(format!("{}{}", "  ".repeat(depth), self.describe(n, name, with_ref)));
@@ -476,15 +472,19 @@ impl Walker<'_> {
     }
 }
 
-/// Builds the page model from `Accessibility.getFullAXTree`'s `nodes`.
-pub fn from_ax_tree(nodes: &[Value]) -> PageModel {
+/// Builds the page model from `Accessibility.getFullAXTree`'s `nodes`:
+/// one document, as the tests write them. The app goes through
+/// [`from_frames`].
+#[cfg(test)]
+fn from_ax_tree(nodes: &[Value]) -> PageModel {
     from_ax_tree_hiding(nodes, &HashSet::new())
 }
 
 /// Like [`from_ax_tree`], with the values of `hidden` fields (by backend
 /// DOM node id) replaced by `[hidden]`. Sensitive text a field holds also
 /// shows up as its child text, so that's suppressed too.
-pub fn from_ax_tree_hiding(nodes: &[Value], hidden: &HashSet<i64>) -> PageModel {
+#[cfg(test)]
+fn from_ax_tree_hiding(nodes: &[Value], hidden: &HashSet<i64>) -> PageModel {
     from_frames(&[FrameInput { nodes: nodes.to_vec(), hidden: hidden.clone(), ..Default::default() }])
 }
 

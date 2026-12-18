@@ -91,7 +91,7 @@ pub fn remove(site: &str, username: &str) -> Result<(), String> {
 }
 
 /// Logins that may fill on a page whose host is `host`.
-pub fn for_host(host: &str) -> Vec<Login> {
+pub(crate) fn for_host(host: &str) -> Vec<Login> {
     let host = router::site::bare_host(host);
     list().into_iter().filter(|l| host == l.site || host.ends_with(&format!(".{}", l.site))).collect()
 }

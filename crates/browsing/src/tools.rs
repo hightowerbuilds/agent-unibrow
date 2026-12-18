@@ -17,10 +17,10 @@ pub fn tools(store: Arc<Browsing>) -> Vec<Arc<dyn Tool>> {
 }
 
 /// What the agent knows about a focus site (roadmap 8.1).
-pub struct SiteMapTool(Arc<Browsing>);
+pub(crate) struct SiteMapTool(Arc<Browsing>);
 
 /// The site map as text for the model.
-pub fn describe_site_map(map: &crate::sitemap::SiteMap) -> String {
+pub(crate) fn describe_site_map(map: &crate::sitemap::SiteMap) -> String {
     let visits: usize = map.pages.iter().map(|p| p.visits).sum();
     if map.pages.is_empty() && map.playbooks.is_empty() {
         return format!(
@@ -260,7 +260,7 @@ impl Tool for Watches {
 }
 
 pub struct History(Arc<Browsing>);
-pub struct FocusSites(Arc<Browsing>);
+pub(crate) struct FocusSites(Arc<Browsing>);
 
 impl Tool for History {
     fn name(&self) -> &'static str {

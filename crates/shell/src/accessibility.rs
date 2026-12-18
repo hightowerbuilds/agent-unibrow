@@ -146,10 +146,8 @@ impl Shell {
     }
 
     fn end_review(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        if let Some(prior) = self.access.previous.take() {
-            if self.access.handle.is_focused(window) {
-                window.focus(&prior);
-            }
+        if let Some(prior) = self.access.previous.take() && self.access.handle.is_focused(window) {
+            window.focus(&prior);
         }
         self.access.approve = false;
         cx.notify();

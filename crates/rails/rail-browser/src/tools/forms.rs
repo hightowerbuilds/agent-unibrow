@@ -148,15 +148,13 @@ impl Browser {
     pub(super) async fn type_into(&self, el: &Element, text: &str, clear: bool) -> Result<String, String> {
         let mut kind = self.field_kind(el).await;
         let mut target = None;
-        if kind["kind"] == "wrapper" {
-            if let Some(inner) = self.inner_field(el).await {
-                kind = self.field_kind(&inner).await;
-                // The probe ran on the wrapper; check the real field too.
-                if self.probe(&inner).await.sensitive {
-                    return Err(format!("{} holds a password, payment or verification-code field.", el.label()));
-                }
-                target = Some(inner);
+        if kind["kind"] == "wrapper" && let Some(inner) = self.inner_field(el).await {
+            kind = self.field_kind(&inner).await;
+            // The probe ran on the wrapper; check the real field too.
+            if self.probe(&inner).await.sensitive {
+                return Err(format!("{} holds a password, payment or verification-code field.", el.label()));
             }
+            target = Some(inner);
         }
         let el = target.as_ref().unwrap_or(el);
         if kind["disabled"].as_bool().unwrap_or(false) {
@@ -332,7 +330,7 @@ impl Browser {
 }
 
 /// `browser_fill_form`: several fields in one call.
-pub struct FillForm(pub(super) Arc<Browser>);
+pub(crate) struct FillForm(pub(super) Arc<Browser>);
 
 impl Tool for FillForm {
     fn name(&self) -> &'static str {

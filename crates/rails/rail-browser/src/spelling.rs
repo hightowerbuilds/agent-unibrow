@@ -20,7 +20,7 @@ use cef::{CefString, ImplBrowser, ImplBrowserHost, ImplListValue, ImplPreference
 use std::cell::Cell;
 
 /// The dictionaries to use; `None`: spellcheck isn't turned on.
-pub fn languages() -> Option<Vec<String>> {
+pub(crate) fn languages() -> Option<Vec<String>> {
     let langs: Vec<String> = std::env::var("UNIBROW_SPELLCHECK")
         .ok()?
         .split(',')

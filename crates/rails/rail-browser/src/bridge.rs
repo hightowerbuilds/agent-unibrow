@@ -172,7 +172,7 @@ const REPLY_TIMEOUT: Duration = Duration::from_secs(30);
 impl BrowserBridge {
     /// The same bridge, with DevTools commands and state going to tab `id`
     /// (to look at it without making it the agent's tab).
-    pub fn for_tab(&self, id: u32) -> Self {
+    pub(crate) fn for_tab(&self, id: u32) -> Self {
         BrowserBridge { tx: self.tx.clone(), tab: Some(id) }
     }
 
@@ -245,28 +245,28 @@ impl BrowserBridge {
         self.ask(|reply| Request::Dialog { accept, text, reply }).await
     }
 
-    pub async fn bg_open(&self, url: &str) -> Result<u32, String> {
+    pub(crate) async fn bg_open(&self, url: &str) -> Result<u32, String> {
         let url = url.to_string();
         self.ask(|reply| Request::BgOpen { url, reply }).await
     }
 
-    pub async fn bg_cdp(&self, id: u32, method: &str, params: Value) -> Result<Value, String> {
+    pub(crate) async fn bg_cdp(&self, id: u32, method: &str, params: Value) -> Result<Value, String> {
         let method_owned = method.to_string();
         self.ask(|reply| Request::BgCdp { id, method: method_owned, params, reply })
             .await
             .map_err(|e| format!("{method}: {e}"))
     }
 
-    pub async fn bg_state(&self, id: u32) -> Result<PageState, String> {
+    pub(crate) async fn bg_state(&self, id: u32) -> Result<PageState, String> {
         self.ask(|reply| Request::BgState { id, reply }).await
     }
 
     /// Closes a background page. Never blocks, so it's safe from `Drop`.
-    pub fn bg_close(&self, id: u32) {
+    pub(crate) fn bg_close(&self, id: u32) {
         let _ = self.tx.try_send(Request::BgClose { id });
     }
 
-    pub fn show_code(&self, card: CodeCard) {
+    pub(crate) fn show_code(&self, card: CodeCard) {
         let _ = self.tx.try_send(Request::ShowCode { card });
     }
 

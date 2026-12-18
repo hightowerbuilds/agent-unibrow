@@ -26,7 +26,7 @@ impl Watch {
         self.id == other.id && self.revision == other.revision
     }
 
-    pub fn next_check(&self) -> Option<DateTime<Local>> {
+    pub(crate) fn next_check(&self) -> Option<DateTime<Local>> {
         if self.paused {
             return None;
         }

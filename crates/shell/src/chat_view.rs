@@ -531,7 +531,7 @@ impl Shell {
                     .min_w(px(0.))
                     .gap_1()
                     .overflow_x_scroll()
-                    .children(open.iter().cloned().map(|c| {
+                    .children(open.iter().map(|c| {
                         let active = c.id == self.chat_id;
                         let id = c.id;
                         let title: String = if c.title.chars().count() > 22 {

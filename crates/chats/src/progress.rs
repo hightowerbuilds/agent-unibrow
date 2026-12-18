@@ -77,7 +77,7 @@ impl TaskPlan {
     }
 
     /// One line for the next message to the agent, while steps are left.
-    pub fn reminder(&self) -> Option<String> {
+    pub(crate) fn reminder(&self) -> Option<String> {
         let (i, step) = self.next()?;
         Some(format!(
             "[This chat has an unfinished task plan: {} of {} steps done, next is step {} “{}”. \
@@ -135,7 +135,7 @@ impl Chats {
         Some(TaskPlan { goal, steps, updated: when(updated) })
     }
 
-    pub fn set_plan(&self, chat: ChatId, plan: &TaskPlan) {
+    pub(crate) fn set_plan(&self, chat: ChatId, plan: &TaskPlan) {
         let steps: Vec<Value> =
             plan.steps.iter().map(|s| json!({"text": s.text, "done": s.done, "note": s.note})).collect();
         let _ = self.conn().execute(
@@ -145,7 +145,7 @@ impl Chats {
         );
     }
 
-    pub fn clear_plan(&self, chat: ChatId) {
+    pub(crate) fn clear_plan(&self, chat: ChatId) {
         let _ = self.conn().execute("DELETE FROM task_plans WHERE chat_id = ?1", params![chat]);
     }
 

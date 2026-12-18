@@ -54,7 +54,7 @@ impl Shell {
         let logins = self.render_logins(cx).into_any_element();
         let watches = self.render_watches(cx).into_any_element();
         let jev = self.lists.jev_sites(&self.store);
-        let rows = sites.iter().cloned().map(|f| {
+        let rows = sites.iter().map(|f| {
             let site = f.site.clone();
             let key = router::site::bare_host(&f.site);
             let learned = jev.get(&key).cloned();
@@ -567,7 +567,7 @@ impl Shell {
                     "None yet. Ask the agent things like \"tell me when this price drops\" or \"let me know when it's back in stock\".",
                 ))
             })
-            .children(watches.iter().cloned().map(|w| {
+            .children(watches.iter().map(|w| {
                 let id = w.id;
                 let url = w.url.clone();
                 let mut status = match (&w.last_value, &w.last_success) {

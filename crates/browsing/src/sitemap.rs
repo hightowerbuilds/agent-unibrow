@@ -602,13 +602,13 @@ impl Browsing {
         }
         let mut pages: Vec<MapPage> = pages.into_values().collect();
         for p in pages.iter_mut() {
-            p.elements.sort_by(|a, b| b.1.cmp(&a.1));
+            p.elements.sort_by_key(|e| std::cmp::Reverse(e.1));
             p.elements.truncate(8);
         }
-        pages.sort_by(|a, b| (b.visits + b.elements.len()).cmp(&(a.visits + a.elements.len())));
+        pages.sort_by_key(|p| std::cmp::Reverse(p.visits + p.elements.len()));
         let mut paths: Vec<(String, String, String, usize)> =
             paths.into_iter().map(|((f, h, t), n)| (f, h, t, n)).collect();
-        paths.sort_by(|a, b| b.3.cmp(&a.3));
+        paths.sort_by_key(|p| std::cmp::Reverse(p.3));
         SiteMap { playbooks: self.playbooks(Some(&site)), site, pages, paths, actions: actions.len() }
     }
 
@@ -627,7 +627,7 @@ impl Browsing {
         }
         // Longest literal first, so "TUSQ XL nut" wins over "TUSQ".
         let mut lits = literals.to_vec();
-        lits.sort_by(|a, b| b.0.len().cmp(&a.0.len()));
+        lits.sort_by_key(|l| std::cmp::Reverse(l.0.len()));
         let mut steps: Vec<Step> = actions.iter().map(|a| a.step.clone()).collect();
         // The first step starts the route at its page, so a replay can begin anywhere.
         if steps.first().is_some_and(|s| s.action != "open") {

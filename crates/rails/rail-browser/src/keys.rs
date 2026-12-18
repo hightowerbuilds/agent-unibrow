@@ -7,13 +7,13 @@
 use crate::Modifiers;
 use cef::sys::cef_key_event_type_t as K;
 
-pub const SHIFT: u32 = 1 << 1;
-pub const CONTROL: u32 = 1 << 2;
-pub const ALT: u32 = 1 << 3;
-pub const LEFT_BUTTON: u32 = 1 << 4;
-pub const MIDDLE_BUTTON: u32 = 1 << 5;
-pub const RIGHT_BUTTON: u32 = 1 << 6;
-pub const COMMAND: u32 = 1 << 7;
+pub(crate) const SHIFT: u32 = 1 << 1;
+pub(crate) const CONTROL: u32 = 1 << 2;
+pub(crate) const ALT: u32 = 1 << 3;
+pub(crate) const LEFT_BUTTON: u32 = 1 << 4;
+pub(crate) const MIDDLE_BUTTON: u32 = 1 << 5;
+pub(crate) const RIGHT_BUTTON: u32 = 1 << 6;
+pub(crate) const COMMAND: u32 = 1 << 7;
 
 pub fn flags(m: Modifiers) -> u32 {
     (if m.shift { SHIFT } else { 0 })
@@ -35,7 +35,7 @@ pub struct KeyInput<'a> {
 }
 
 /// Windows virtual-key code for a GPUI key name.
-pub fn virtual_key(key: &str) -> Option<i32> {
+pub(crate) fn virtual_key(key: &str) -> Option<i32> {
     let k = key.to_ascii_lowercase();
     if k.len() == 1 {
         let c = k.as_bytes()[0];
@@ -57,10 +57,8 @@ pub fn virtual_key(key: &str) -> Option<i32> {
             _ => return None,
         });
     }
-    if let Some(n) = k.strip_prefix('f').and_then(|n| n.parse::<i32>().ok()) {
-        if (1..=24).contains(&n) {
-            return Some(0x6F + n);
-        }
+    if let Some(n) = k.strip_prefix('f').and_then(|n| n.parse::<i32>().ok()) && (1..=24).contains(&n) {
+        return Some(0x6F + n);
     }
     Some(match k.as_str() {
         "backspace" => 0x08,
@@ -90,7 +88,7 @@ pub fn virtual_key(key: &str) -> Option<i32> {
 /// On Linux, Chromium derives the physical key (`KeyboardEvent.code`) from
 /// this and ignores key events without one. GPUI doesn't expose the hardware
 /// keycode, so it's recovered from the key name.
-pub fn native_key(key: &str) -> i32 {
+pub(crate) fn native_key(key: &str) -> i32 {
     let k = key.to_ascii_lowercase();
     if let Some(n) = k.strip_prefix('f').and_then(|n| n.parse::<i32>().ok()) {
         return match n {
@@ -165,10 +163,10 @@ pub fn translate(input: &KeyInput<'_>) -> Option<Vec<cef::KeyEvent>> {
     }
     // Same sequence as CEF's own Linux sample: RAWKEYDOWN, then CHAR for
     // keys that type something, both carrying the virtual key code.
-    if let Some(t) = input.text.filter(|t| t.encode_utf16().count() > 1) {
-        if flags & (CONTROL | ALT | COMMAND) == 0 {
-            return Some(text_events(t));
-        }
+    if let Some(t) = input.text.filter(|t| t.encode_utf16().count() > 1)
+        && flags & (CONTROL | ALT | COMMAND) == 0
+    {
+        return Some(text_events(t));
     }
     let mut out = Vec::with_capacity(2);
     match vk {
@@ -176,16 +174,16 @@ pub fn translate(input: &KeyInput<'_>) -> Option<Vec<cef::KeyEvent>> {
         None if typed.is_none() => return None,
         None => {}
     }
-    if let Some(ch) = char_for_key {
-        if !input.modifiers.control && !input.modifiers.alt && !input.modifiers.command {
-            out.push(event(K::KEYEVENT_CHAR, vk.unwrap_or(ch as i32), native, ch, flags));
-        }
+    if let Some(ch) = char_for_key
+        && !input.modifiers.control && !input.modifiers.alt && !input.modifiers.command
+    {
+        out.push(event(K::KEYEVENT_CHAR, vk.unwrap_or(ch as i32), native, ch, flags));
     }
     Some(out)
 }
 
 /// CHAR events that type `text` (IME commits, pasted text).
-pub fn text_events(text: &str) -> Vec<cef::KeyEvent> {
+pub(crate) fn text_events(text: &str) -> Vec<cef::KeyEvent> {
     text.encode_utf16().map(|u| event(K::KEYEVENT_CHAR, u as i32, 0, u, 0)).collect()
 }
 

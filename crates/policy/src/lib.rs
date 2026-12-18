@@ -49,7 +49,7 @@ struct Stored {
 }
 
 /// Where the focus-site list comes from (the browsing store, set by the shell).
-pub type FocusSource = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
+pub(crate) type FocusSource = Arc<dyn Fn() -> Vec<String> + Send + Sync>;
 
 pub struct Policy {
     stored: Stored,

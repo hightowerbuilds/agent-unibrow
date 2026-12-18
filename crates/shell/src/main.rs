@@ -1055,10 +1055,8 @@ fn backend_id(kind: BackendKind) -> String {
 }
 
 fn load_api_key() -> Option<String> {
-    if let Ok(k) = std::env::var("ANTHROPIC_API_KEY") {
-        if !k.trim().is_empty() {
-            return Some(k.trim().to_string());
-        }
+    if let Ok(k) = std::env::var("ANTHROPIC_API_KEY") && !k.trim().is_empty() {
+        return Some(k.trim().to_string());
     }
     keyring::Entry::new(model_keyring(), KEYRING_API_KEY).ok()?.get_password().ok()
 }
@@ -1194,10 +1192,8 @@ fn main() -> std::process::ExitCode {
     }
     if let Some(spec) = test_hooks::var("UNIBROW_TEST_LOGIN") {
         let parts: Vec<&str> = spec.splitn(3, '|').collect();
-        if let [site, user, pass] = parts[..] {
-            if let Err(e) = rail_browser::vault::save(site, user, pass) {
-                eprintln!("agent-unibrow: test login not saved: {e}");
-            }
+        if let [site, user, pass] = parts[..] && let Err(e) = rail_browser::vault::save(site, user, pass) {
+            eprintln!("agent-unibrow: test login not saved: {e}");
         }
     }
     let cef = rail_browser::initialize();

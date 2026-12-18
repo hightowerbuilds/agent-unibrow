@@ -1058,7 +1058,7 @@ browser_tool!(Dialog);
 browser_tool!(Find);
 browser_tool!(Downloads);
 /// Reads files from the workspace (downloads, saved PDFs); needs no browser access.
-pub struct ReadDownload(Arc<Browser>, Arc<browsing::Browsing>);
+pub(crate) struct ReadDownload(Arc<Browser>, Arc<browsing::Browsing>);
 browser_tool!(Upload);
 browser_tool!(SavePdf);
 browser_tool!(SaveScreenshot);

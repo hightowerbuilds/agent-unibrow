@@ -9,7 +9,7 @@ use std::sync::{Arc, Mutex};
 /// Cap on model calls per user message, so a confused loop can't run away.
 const MAX_STEPS: usize = 40;
 
-pub struct ApiBackend {
+pub(crate) struct ApiBackend {
     client: Client,
     host: ToolHost,
     tools: Vec<Value>,
@@ -68,7 +68,7 @@ impl ApiBackend {
     /// Stop: keep what already happened (the user's message, tools that ran)
     /// and close the turn so the next request is valid. The `run_steps`
     /// future was dropped at an await, where history is always consistent.
-    pub fn on_cancel(&mut self) {
+    pub(crate) fn on_cancel(&mut self) {
         let finished = std::mem::take(&mut self.finished);
         let running = self.running.take();
         let partial = std::mem::take(&mut *self.partial.lock().unwrap_or_else(|e| e.into_inner()));
@@ -81,7 +81,7 @@ impl ApiBackend {
         }
     }
 
-    pub async fn run_turn(&mut self, text: String) {
+    pub(crate) async fn run_turn(&mut self, text: String) {
         self.run_steps(text).await;
         self.in_turn = false;
         self.save();

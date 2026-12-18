@@ -243,7 +243,7 @@ impl TargetInfo {
     }
 
     /// A link that should take the browser somewhere when clicked.
-    pub fn navigates(&self) -> bool {
+    pub(crate) fn navigates(&self) -> bool {
         self.href.as_deref().is_some_and(|h| {
             let h = h.trim();
             !h.is_empty() && !h.starts_with('#') && !h.to_ascii_lowercase().starts_with("javascript:")

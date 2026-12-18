@@ -109,7 +109,7 @@ impl Browser {
 }
 
 /// `browser_clipboard`.
-pub struct Clipboard(pub(super) Arc<Browser>);
+pub(crate) struct Clipboard(pub(super) Arc<Browser>);
 
 impl Tool for Clipboard {
     fn name(&self) -> &'static str {
@@ -172,10 +172,8 @@ impl Tool for Clipboard {
                         Some(r) => Some(b.element(r).await?),
                         None => None,
                     };
-                    if let Some(el) = &el {
-                        if let Ok(rect) = b.rect(el).await {
-                            b.bridge.highlight(rect, format!("copy {}", el.label()));
-                        }
+                    if let Some(el) = &el && let Ok(rect) = b.rect(el).await {
+                        b.bridge.highlight(rect, format!("copy {}", el.label()));
                     }
                     let (text, from) = match (&el, input["find"].as_str()) {
                         (None, Some(f)) => {

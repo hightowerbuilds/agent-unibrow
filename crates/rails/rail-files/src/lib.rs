@@ -277,7 +277,7 @@ pub(crate) fn first_missing_parent(path: &Path) -> Option<PathBuf> {
 /// Replaces `old` with `new` in `content`: exactly one occurrence, or every
 /// one with `all`. Returns the new text and how many were replaced. Files
 /// with Windows line endings match text written with plain newlines.
-pub fn replace_text(content: &str, old: &str, new: &str, all: bool) -> Result<(String, usize), String> {
+pub(crate) fn replace_text(content: &str, old: &str, new: &str, all: bool) -> Result<(String, usize), String> {
     if old.is_empty() {
         return Err("“old_text” is empty. Give the exact text to replace (read the file first).".into());
     }

@@ -22,11 +22,11 @@ use std::time::{Duration, Instant};
 
 /// At or over this, the action is treated as a purchase. Low on purpose: a
 /// missed one costs money, an extra card costs a click.
-pub const SPENDS: f32 = 0.3;
+pub(crate) const SPENDS: f32 = 0.3;
 /// At or over this, the action sends or publishes something.
-pub const SENDS: f32 = 0.5;
+pub(crate) const SENDS: f32 = 0.5;
 /// At or over this, the action deletes or changes something stored.
-pub const ALTERS: f32 = 0.5;
+pub(crate) const ALTERS: f32 = 0.5;
 
 /// Most characters of evidence sent per decision.
 const STATE_CHARS: usize = 2_000;
@@ -40,7 +40,7 @@ const CACHE_MAX: usize = 64;
 /// What the decision model says an action would do. `None`: no usable
 /// answer (no key, unreachable, out of range), which is never a yes.
 #[derive(Clone, Debug, Default, PartialEq)]
-pub struct Assessment {
+pub(crate) struct Assessment {
     pub spends: Option<f32>,
     pub sends: Option<f32>,
     pub alters: Option<f32>,
@@ -81,7 +81,7 @@ impl Assessment {
 
     /// What the action is expected to have done, for the verify step
     /// (6.9), when the answers say it does something.
-    pub fn expectation(&self) -> Option<String> {
+    pub(crate) fn expectation(&self) -> Option<String> {
         if self.purchase() {
             Some("it paid or placed the order, and the page confirms it".into())
         } else if self.sends.is_some_and(|p| p >= SENDS) {
@@ -128,7 +128,7 @@ pub struct Target<'a> {
 
 /// The decision model and a short memory of its answers.
 #[derive(Default)]
-pub struct Gate {
+pub(crate) struct Gate {
     pub(super) log: Option<Mutex<std::fs::File>>,
     jev: OnceLock<Option<Jev>>,
     cache: Mutex<HashMap<String, (Instant, Assessment)>>,
@@ -149,7 +149,7 @@ impl Gate {
     /// Judges `target`. `worded` says whether the word rules already ask,
     /// for the record only. Never fails: no answer is an [`Assessment`]
     /// that asks for nothing.
-    pub async fn assess(&self, target: Target<'_>, worded: bool) -> Assessment {
+    pub(crate) async fn assess(&self, target: Target<'_>, worded: bool) -> Assessment {
         let Some(jev) = self.jev() else {
             return Assessment::none("no Jev key saved");
         };
@@ -330,11 +330,11 @@ fn redact(text: &str) -> String {
 // ------------------------------------------------------------- verify
 
 /// At or over this, the action is taken to have worked.
-pub const HAPPENED: f32 = 0.7;
+pub(crate) const HAPPENED: f32 = 0.7;
 /// At or over this, the page is taken to show the action failed.
-pub const FAILED: f32 = 0.5;
+pub(crate) const FAILED: f32 = 0.5;
 /// At or over this, the outcome is still pending, whatever else is shown.
-pub const PENDING: f32 = 0.7;
+pub(crate) const PENDING: f32 = 0.7;
 /// Most characters of page changes sent with a verification.
 const CHANGES_CHARS: usize = 1_200;
 
@@ -349,7 +349,7 @@ pub struct Outcome {
 }
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Verdict {
+pub(crate) enum Verdict {
     Succeeded,
     Failed,
     /// No sign either way: don't assume, and never repeat the action.
@@ -488,7 +488,7 @@ fn parse_outcome(answers: &Value, by: &str) -> Outcome {
 }
 
 /// What Jev is told about the page after an action, bounded and redacted.
-pub fn verify_evidence(c: &Check<'_>) -> String {
+pub(crate) fn verify_evidence(c: &Check<'_>) -> String {
     let mut lines = vec![
         format!("Website: {}", super::site(c.url_after)),
         format!("Action just taken: {}", cut(c.action, 200)),
@@ -522,7 +522,7 @@ pub fn verify_evidence(c: &Check<'_>) -> String {
 /// last looked, and says whether the page supports it. The completion
 /// check in Tiny-Axe's shape: a claim of success is compared with the
 /// page before it reaches the user. Reads only.
-pub struct VerifyTool(pub std::sync::Arc<super::Browser>);
+pub(crate) struct VerifyTool(pub std::sync::Arc<super::Browser>);
 
 /// Characters of the current outline shown to Jev when nothing changed.
 const VERIFY_OUTLINE_CHARS: usize = 4_000;

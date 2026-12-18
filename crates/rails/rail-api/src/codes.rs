@@ -28,7 +28,7 @@ struct Candidate {
 /// The verification code in a message, if it has one: a 4–8 digit number
 /// near words like "code" or "verification", 6 digits preferred. Years,
 /// prices, phone numbers and long reference numbers are passed over.
-pub fn extract_code(subject: &str, body: &str) -> Option<String> {
+pub(crate) fn extract_code(subject: &str, body: &str) -> Option<String> {
     let mut best: Option<Candidate> = None;
     for (text, in_subject) in [(subject, true), (body, false)] {
         for c in candidates(text, in_subject) {
@@ -61,7 +61,7 @@ fn candidates(text: &str, in_subject: bool) -> Vec<Candidate> {
             } else if (chars[j] == ' ' || chars[j] == '-')
                 && j + 1 < chars.len()
                 && chars[j + 1].is_ascii_digit()
-                && digits.len() % 3 == 0
+                && digits.len().is_multiple_of(3)
                 && digits.len() < 8
             {
                 j += 1;
@@ -147,7 +147,7 @@ fn rank(codes: &mut [CodeEmail], hint: Option<&str>) {
 }
 
 /// The user's Gmail as a [`CodeSource`].
-pub struct GmailCodes(pub Arc<Gmail>);
+pub(crate) struct GmailCodes(pub Arc<Gmail>);
 
 impl CodeSource for GmailCodes {
     fn recent_codes(&self, since: i64, hint: Option<String>) -> BoxFuture<'static, Result<Vec<CodeEmail>, String>> {

@@ -196,8 +196,10 @@ impl Browsing {
     }
 
     /// Replays of a playbook, newest first: (version, finished, why it
-    /// stopped, when).
-    pub fn playbook_runs(&self, site: &str, name: &str, limit: usize) -> Vec<(i64, bool, Option<String>, DateTime<Local>)> {
+    /// stopped, when). The app records runs and nothing shows them yet;
+    /// the tests read them back.
+    #[cfg(test)]
+    pub(crate) fn playbook_runs(&self, site: &str, name: &str, limit: usize) -> Vec<(i64, bool, Option<String>, DateTime<Local>)> {
         let site = router::site::bare_host(site);
         let c = self.conn();
         let Ok(mut stmt) = c.prepare_cached(

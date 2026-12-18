@@ -13,10 +13,10 @@ use std::rc::Rc;
 // ------------------------------------------------------------------- app
 
 #[derive(Clone)]
-pub struct UnibrowApp;
+pub(crate) struct UnibrowApp;
 
 wrap_app! {
-    pub struct AppBuilder {
+    pub(crate) struct AppBuilder {
         app: UnibrowApp,
     }
 
@@ -96,7 +96,7 @@ pub struct Render {
 }
 
 wrap_render_handler! {
-    pub struct RenderHandlerBuilder {
+    pub(crate) struct RenderHandlerBuilder {
         handler: Render,
     }
 
@@ -184,7 +184,7 @@ pub struct Display {
 }
 
 wrap_display_handler! {
-    pub struct DisplayHandlerBuilder {
+    pub(crate) struct DisplayHandlerBuilder {
         handler: Display,
     }
 
@@ -297,13 +297,13 @@ fn pick_favicon(urls: &[String]) -> Option<String> {
 }
 
 #[derive(Clone)]
-pub struct FaviconDone {
+pub(crate) struct FaviconDone {
     state: Rc<RefCell<ViewState>>,
     url: String,
 }
 
 wrap_download_image_callback! {
-    pub struct FaviconCallbackBuilder {
+    pub(crate) struct FaviconCallbackBuilder {
         handler: FaviconDone,
     }
 
@@ -356,12 +356,12 @@ fn favicon_pixels(img: &mut Image) -> Option<PixelFrame> {
 // ------------------------------------------------------------------ load
 
 #[derive(Clone)]
-pub struct Load {
+pub(crate) struct Load {
     state: Rc<RefCell<ViewState>>,
 }
 
 wrap_load_handler! {
-    pub struct LoadHandlerBuilder {
+    pub(crate) struct LoadHandlerBuilder {
         handler: Load,
     }
 
@@ -482,7 +482,7 @@ pub struct Requests {
 }
 
 wrap_request_handler! {
-    pub struct RequestHandlerBuilder {
+    pub(crate) struct RequestHandlerBuilder {
         handler: Requests,
     }
 
@@ -651,7 +651,7 @@ pub(crate) struct Adoption {
 }
 
 #[derive(Clone)]
-pub struct LifeSpan {
+pub(crate) struct LifeSpan {
     state: Rc<RefCell<ViewState>>,
     /// Set on a popup's own client until its page exists.
     adoption: Rc<RefCell<Option<Adoption>>>,
@@ -670,7 +670,7 @@ pub(crate) fn wants_popup(disposition: cef::sys::cef_window_open_disposition_t, 
 }
 
 wrap_life_span_handler! {
-    pub struct LifeSpanHandlerBuilder {
+    pub(crate) struct LifeSpanHandlerBuilder {
         handler: LifeSpan,
     }
 
@@ -763,12 +763,12 @@ wrap_life_span_handler! {
 // ------------------------------------------------------------ js dialogs
 
 #[derive(Clone)]
-pub struct Dialogs {
+pub(crate) struct Dialogs {
     state: Rc<RefCell<ViewState>>,
 }
 
 wrap_jsdialog_handler! {
-    pub struct JsdialogHandlerBuilder {
+    pub(crate) struct JsdialogHandlerBuilder {
         handler: Dialogs,
     }
 
@@ -843,12 +843,12 @@ wrap_jsdialog_handler! {
 // ------------------------------------------------- find, files, downloads
 
 #[derive(Clone)]
-pub struct Misc {
+pub(crate) struct Misc {
     state: Rc<RefCell<ViewState>>,
 }
 
 wrap_find_handler! {
-    pub struct FindHandlerBuilder {
+    pub(crate) struct FindHandlerBuilder {
         handler: Misc,
     }
 
@@ -885,7 +885,7 @@ fn unique_path(dir: &std::path::Path, name: &str) -> std::path::PathBuf {
 }
 
 wrap_download_handler! {
-    pub struct DownloadHandlerBuilder {
+    pub(crate) struct DownloadHandlerBuilder {
         handler: Misc,
     }
 
@@ -956,7 +956,7 @@ wrap_download_handler! {
 }
 
 wrap_dialog_handler! {
-    pub struct DialogHandlerBuilder {
+    pub(crate) struct DialogHandlerBuilder {
         handler: Misc,
     }
 
@@ -989,7 +989,7 @@ wrap_dialog_handler! {
 }
 
 wrap_permission_handler! {
-    pub struct PermissionHandlerBuilder {
+    pub(crate) struct PermissionHandlerBuilder {
         handler: Misc,
     }
 
@@ -1086,7 +1086,7 @@ impl Misc {
 }
 
 wrap_audio_handler! {
-    pub struct AudioHandlerBuilder {
+    pub(crate) struct AudioHandlerBuilder {
         handler: Misc,
     }
 
@@ -1108,7 +1108,7 @@ wrap_audio_handler! {
 }
 
 wrap_context_menu_handler! {
-    pub struct ContextMenuHandlerBuilder {
+    pub(crate) struct ContextMenuHandlerBuilder {
         handler: Misc,
     }
 
@@ -1172,12 +1172,12 @@ wrap_context_menu_handler! {
 }
 
 #[derive(Clone)]
-pub struct PdfDone {
+pub(crate) struct PdfDone {
     done: Rc<RefCell<Option<futures::channel::oneshot::Sender<bool>>>>,
 }
 
 wrap_pdf_print_callback! {
-    pub struct PdfCallbackBuilder {
+    pub(crate) struct PdfCallbackBuilder {
         handler: PdfDone,
     }
 
@@ -1190,14 +1190,14 @@ wrap_pdf_print_callback! {
     }
 }
 
-pub fn pdf_callback(done: futures::channel::oneshot::Sender<bool>) -> cef::PdfPrintCallback {
+pub(crate) fn pdf_callback(done: futures::channel::oneshot::Sender<bool>) -> cef::PdfPrintCallback {
     PdfCallbackBuilder::new(PdfDone { done: Rc::new(RefCell::new(Some(done))) })
 }
 
 // ---------------------------------------------------------------- client
 
 wrap_client! {
-    pub struct ClientBuilder {
+    pub(crate) struct ClientBuilder {
         render: RenderHandler,
         display: DisplayHandler,
         load: LoadHandler,
@@ -1272,12 +1272,12 @@ pub(crate) fn client(state: Rc<RefCell<ViewState>>, pending: Pending, adoption: 
 // --------------------------------------------------------------- history
 
 #[derive(Clone)]
-pub struct HistoryCollector {
+pub(crate) struct HistoryCollector {
     out: Rc<RefCell<crate::TabHistory>>,
 }
 
 wrap_navigation_entry_visitor! {
-    pub struct HistoryVisitorBuilder {
+    pub(crate) struct HistoryVisitorBuilder {
         collector: HistoryCollector,
     }
 
@@ -1351,7 +1351,7 @@ fn send_cdp(browser: Option<&mut Browser>, id: i32, method: &str, params: serde_
 }
 
 wrap_dev_tools_message_observer! {
-    pub struct CdpObserverBuilder {
+    pub(crate) struct CdpObserverBuilder {
         handler: Cdp,
     }
 
@@ -1470,7 +1470,7 @@ wrap_dev_tools_message_observer! {
     }
 }
 
-pub fn cdp_observer(pending: Pending, events: Events, state: Rc<RefCell<ViewState>>) -> cef::DevToolsMessageObserver {
+pub(crate) fn cdp_observer(pending: Pending, events: Events, state: Rc<RefCell<ViewState>>) -> cef::DevToolsMessageObserver {
     CdpObserverBuilder::new(Cdp { pending, events, state })
 }
 

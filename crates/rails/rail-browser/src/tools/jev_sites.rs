@@ -92,12 +92,10 @@ async fn search_candidates(
         if page_kind(&url_pattern(&v.url), &v.title) != "search" {
             continue;
         }
-        if let Some((t, q)) = template_from(&v.url) {
-            if !out.contains(&t) {
-                log.push(format!("Search: found one of your searches here (“{q}”)"));
-                query.get_or_insert(q);
-                out.push(t);
-            }
+        if let Some((t, q)) = template_from(&v.url) && !out.contains(&t) {
+            log.push(format!("Search: found one of your searches here (“{q}”)"));
+            query.get_or_insert(q);
+            out.push(t);
         }
     }
     let inputs = page.eval_expr(FORMS_JS).await.ok().and_then(|v| v.as_array().cloned()).unwrap_or_default();
@@ -306,32 +304,30 @@ pub async fn learn(
         say(&mut log, format!("Results: links shaped like {pattern}"));
         skills.result_pattern = Some(pattern.clone());
         let first = results.iter().find(|r| url_pattern(&r.url) == pattern).cloned();
-        if let Some(r) = first {
-            if page.navigate(&r.url).await.is_ok() {
-                let v = page.eval(json!({"mode": "summary", "max_specs": 10, "excerpt_chars": 1500})).await.unwrap_or_default();
-                let product = &v["product"];
-                skills.product_data = !s(product, "price").is_empty() || !s(product, "availability").is_empty();
-                let p = jev
-                    .yes(
-                        &format!("Title: {}\nHeading: {}\n{}", s(&v, "title"), s(&v, "heading"), s(&v, "excerpt")),
-                        "Is this the page for a single product that can be bought?",
-                    )
-                    .await
-                    .unwrap_or(0.0);
-                let at = page.url().await.unwrap_or(r.url.clone());
-                if p >= 0.5 {
-                    let pp = url_pattern(&at);
-                    say(
-                        &mut log,
-                        format!(
-                            "Products: pages like {pp} (Jev {p:.2}){}",
-                            if skills.product_data { ", with price and stock data" } else { "" }
-                        ),
-                    );
-                    skills.product_pattern = Some(pp);
-                } else {
-                    say(&mut log, format!("Products: the first result didn't look like a product page (Jev {p:.2})"));
-                }
+        if let Some(r) = first && page.navigate(&r.url).await.is_ok() {
+            let v = page.eval(json!({"mode": "summary", "max_specs": 10, "excerpt_chars": 1500})).await.unwrap_or_default();
+            let product = &v["product"];
+            skills.product_data = !s(product, "price").is_empty() || !s(product, "availability").is_empty();
+            let p = jev
+                .yes(
+                    &format!("Title: {}\nHeading: {}\n{}", s(&v, "title"), s(&v, "heading"), s(&v, "excerpt")),
+                    "Is this the page for a single product that can be bought?",
+                )
+                .await
+                .unwrap_or(0.0);
+            let at = page.url().await.unwrap_or(r.url.clone());
+            if p >= 0.5 {
+                let pp = url_pattern(&at);
+                say(
+                    &mut log,
+                    format!(
+                        "Products: pages like {pp} (Jev {p:.2}){}",
+                        if skills.product_data { ", with price and stock data" } else { "" }
+                    ),
+                );
+                skills.product_pattern = Some(pp);
+            } else {
+                say(&mut log, format!("Products: the first result didn't look like a product page (Jev {p:.2})"));
             }
         }
     } else if skills.search_url.is_some() {

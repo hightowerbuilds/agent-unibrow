@@ -624,7 +624,7 @@ pub fn state(store: &Browsing, chats: Option<&chats::Chats>, status: &Status) ->
 fn icon_png(store: &Browsing, site: &str) -> Option<Vec<u8>> {
     let f = store.favicon(site)?;
     let mut rgba = f.bgra;
-    for px in rgba.chunks_exact_mut(4) {
+    for px in rgba.as_chunks_mut::<4>().0 {
         px.swap(0, 2);
     }
     let img = image::RgbaImage::from_raw(f.width, f.height, rgba)?;
@@ -708,148 +708,6 @@ impl AppPages for Home {
                 }
             }
             _ => Page::not_found(),
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    fn req(path: &str, from_app_page: bool) -> AppRequest {
-        AppRequest { host: "home".into(), path: path.into(), from_app_page, ..Default::default() }
-    }
-
-    #[test]
-    fn commands_are_checked() {
-        let p = |v: Value| parse_cmd(&v);
-        assert_eq!(p(json!({"cmd": "ask", "text": " hi "})).unwrap(), Cmd::Ask { text: "hi".into() });
-        assert_eq!(
-            p(json!({"cmd": "show", "tab": "site", "site": "Sweetwater.com"})).unwrap(),
-            Cmd::Show { tab: "site".into(), site: Some("sweetwater.com".into()), page: None }
-        );
-        assert!(p(json!({"cmd": "show", "tab": "explained", "page": 99})).is_err());
-        assert_eq!(p(json!({"cmd": "open_chat", "id": 7})).unwrap(), Cmd::OpenChat { id: 7 });
-        assert!(p(json!({"cmd": "open_chat", "id": "7; drop"})).is_err());
-        assert!(p(json!({"cmd": "open_folder", "which": "traces"})).is_ok());
-        assert!(p(json!({"cmd": "open_folder", "which": "/etc"})).is_err());
-        assert!(p(json!({"cmd": "set_focus_only", "on": false})).is_err());
-        assert!(p(json!({"cmd": "new_tab", "url": "unibrow://home/"})).is_err());
-        assert!(p(json!({"cmd": "new_tab", "url": "javascript:alert(1)"})).is_err());
-        assert!(p(json!({"cmd": "show", "tab": "keys"})).is_err());
-        assert!(p(json!({"cmd": "set_agent", "backend": "anthropic_api"})).is_err());
-        assert!(p(json!({"cmd": "learn_jev", "site": "a.com/../x"})).is_err());
-        assert!(p(json!({"cmd": "ask", "text": "x".repeat(MAX_TEXT + 1)})).is_err());
-    }
-
-    #[test]
-    fn layouts_drop_what_they_dont_know() {
-        let l = Layout::from_value(&json!({
-            "hidden": ["chats", "nope", "chats"], "order": ["focus", "<script>"], "density": "compact", "accent": "#FF8800",
-        }));
-        assert_eq!(l.hidden, ["chats"]);
-        assert_eq!(l.order, ["focus"]);
-        assert!(l.compact);
-        assert_eq!(l.accent.as_deref(), Some("#ff8800"));
-        assert_eq!(Layout::from_value(&json!({"accent": "red; }"})).accent, None);
-        assert_eq!(l.theme, "dark");
-        let light = Layout::from_value(&json!({"theme": "light", "background": "bg.jpg"}));
-        assert!(theme_css(&light).contains("--bg: #f4f6f8") && theme_css(&light).contains("url(\"/user/bg.jpg\")"));
-        let auto = theme_css(&Layout::from_value(&json!({"theme": "auto"})));
-        assert!(auto.contains("prefers-color-scheme: light") && auto.contains("--bg: #111a21"));
-        assert_eq!(Layout::from_value(&json!({"theme": "neon"})).theme, "dark");
-        for bad in ["../x.jpg", "x.svg", "a\")}body{x.png", ".bg.png"] {
-            assert_eq!(Layout::from_value(&json!({"background": bad})).background, None, "{bad}");
-        }
-        assert_eq!(Layout::from_value(&l.to_value()), l);
-        let css = theme_css(&l);
-        assert!(css.contains("--accent: #ff8800") && css.contains("--bg: #111a21"));
-        assert!(theme_css(&Layout::default()).contains("--accent: #5fc8c0"));
-    }
-
-    #[test]
-    fn user_files_stay_in_their_folder() {
-        for bad in ["../settings.json", "a/b.css", ".hidden.css", "x.exe", "", "user.css/.."] {
-            assert!(user_file(bad).is_none(), "{bad}");
-        }
-    }
-
-    #[test]
-    fn commands_need_the_page_and_its_token() {
-        let _rx = commands();
-        let post = |token: &str, from_app_page: bool| {
-            Home.get(&AppRequest {
-                method: "POST".into(),
-                token: token.into(),
-                body: br#"{"cmd":"fill_chat","text":"hello"}"#.to_vec(),
-                ..req("/api/cmd", from_app_page)
-            })
-            .status
-        };
-        assert_eq!(post(token(), true), 202);
-        assert_eq!(post("guess", true), 403);
-        assert_eq!(post(token(), false), 403);
-        assert_eq!(Home.get(&AppRequest { token: token().into(), ..req("/api/cmd", true) }).status, 403, "GET");
-        // The token is in the page the app serves, and only there.
-        assert!(String::from_utf8(Home.get(&req("/", false)).body).unwrap().contains(token()));
-        assert!(!JS.contains(token()));
-    }
-
-    #[test]
-    fn serves_the_home_files() {
-        assert_eq!(Home.get(&req("/", false)).mime, "text/html");
-        assert!(String::from_utf8(Home.get(&req("/", false)).body).unwrap().contains("<title>Home</title>"));
-        assert_eq!(Home.get(&req("/home.css", false)).status, 200);
-        assert_eq!(Home.get(&req("/home.js", false)).mime, "text/javascript");
-        assert_eq!(Home.get(&req("/favicon.svg", false)).mime, "image/svg+xml");
-        assert_eq!(Home.get(&req("/secret", false)).status, 404);
-        assert_eq!(Home.get(&AppRequest { host: "settings".into(), ..req("/", false) }).status, 404);
-        // Data only for the page itself.
-        assert_eq!(Home.get(&req("/api/state", false)).status, 403);
-        assert_eq!(Home.get(&req("/icon/a.com.png", false)).status, 403);
-        assert_eq!(Home.get(&req("/api/settings", false)).status, 403);
-        assert_eq!(Home.get(&req("/settings", false)).mime, "text/html");
-    }
-
-    #[test]
-    fn page_loads_nothing_from_the_web() {
-        assert!(!SETTINGS.contains("<script>") && !SETTINGS.contains("http"));
-        assert!(!SETTINGS_JS.contains("innerHTML"));
-        // The only outside address is the search form's target.
-        let html = INDEX.replace("action=\"https://duckduckgo.com/\"", "");
-        assert!(!html.contains("http://") && !html.contains("https://"), "{html}");
-        assert!(!html.contains("<script>"), "inline scripts are blocked by the CSP");
-        let handler = html.split_whitespace().any(|w| w.starts_with("on") && w.contains("=\""));
-        assert!(!handler, "inline handlers are blocked by the CSP");
-        // Page data is put in with textContent, never as HTML.
-        assert!(!JS.contains("innerHTML") && !JS.contains("insertAdjacentHTML") && !JS.contains("eval("));
-    }
-
-    #[test]
-    fn state_has_the_stores_and_no_secrets() {
-        let store = Browsing::in_memory();
-        store.record_visit(1, "https://www.sweetwater.com/store/detail/x", "TUSQ nut", false);
-        store.record_visit(1, "https://www.sweetwater.com/store/detail/y", "Bone nut", false);
-        store.record_visit(1, "https://example.com/", "Example", false);
-        store.add_focus("www.sweetwater.com", "Sweetwater");
-        store.toggle_bookmark("https://example.com/", "Example");
-        let status = Status {
-            agent: "Claude Code".into(),
-            model: "Opus 5.5".into(),
-            keys: Keys { jev: true, ..Default::default() },
-            ..Default::default()
-        };
-        let v = state(&store, None, &status);
-        // Recent is one row per site, newest first.
-        let recent: Vec<&str> = v["recent"].as_array().unwrap().iter().map(|r| r["site"].as_str().unwrap()).collect();
-        assert_eq!(recent, ["example.com", "sweetwater.com"]);
-        assert_eq!(v["focus"][0]["site"], "www.sweetwater.com");
-        assert_eq!(v["bookmarks"][0]["url"], "https://example.com/");
-        assert_eq!(v["status"]["keys"]["jev"], true);
-        assert_eq!(v["status"]["keys"]["gmail"], "not set up");
-        // Keys are only ever yes or no.
-        for k in ["anthropic", "jev", "subq"] {
-            assert!(v["status"]["keys"][k].is_boolean());
         }
     }
 }
@@ -996,5 +854,147 @@ impl router::Tool for Customize {
             }
             Ok(router::ToolOutput::text(format!("Done. {done}. Open home pages show it now."), "home page changed".to_string()))
         })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn req(path: &str, from_app_page: bool) -> AppRequest {
+        AppRequest { host: "home".into(), path: path.into(), from_app_page, ..Default::default() }
+    }
+
+    #[test]
+    fn commands_are_checked() {
+        let p = |v: Value| parse_cmd(&v);
+        assert_eq!(p(json!({"cmd": "ask", "text": " hi "})).unwrap(), Cmd::Ask { text: "hi".into() });
+        assert_eq!(
+            p(json!({"cmd": "show", "tab": "site", "site": "Sweetwater.com"})).unwrap(),
+            Cmd::Show { tab: "site".into(), site: Some("sweetwater.com".into()), page: None }
+        );
+        assert!(p(json!({"cmd": "show", "tab": "explained", "page": 99})).is_err());
+        assert_eq!(p(json!({"cmd": "open_chat", "id": 7})).unwrap(), Cmd::OpenChat { id: 7 });
+        assert!(p(json!({"cmd": "open_chat", "id": "7; drop"})).is_err());
+        assert!(p(json!({"cmd": "open_folder", "which": "traces"})).is_ok());
+        assert!(p(json!({"cmd": "open_folder", "which": "/etc"})).is_err());
+        assert!(p(json!({"cmd": "set_focus_only", "on": false})).is_err());
+        assert!(p(json!({"cmd": "new_tab", "url": "unibrow://home/"})).is_err());
+        assert!(p(json!({"cmd": "new_tab", "url": "javascript:alert(1)"})).is_err());
+        assert!(p(json!({"cmd": "show", "tab": "keys"})).is_err());
+        assert!(p(json!({"cmd": "set_agent", "backend": "anthropic_api"})).is_err());
+        assert!(p(json!({"cmd": "learn_jev", "site": "a.com/../x"})).is_err());
+        assert!(p(json!({"cmd": "ask", "text": "x".repeat(MAX_TEXT + 1)})).is_err());
+    }
+
+    #[test]
+    fn layouts_drop_what_they_dont_know() {
+        let l = Layout::from_value(&json!({
+            "hidden": ["chats", "nope", "chats"], "order": ["focus", "<script>"], "density": "compact", "accent": "#FF8800",
+        }));
+        assert_eq!(l.hidden, ["chats"]);
+        assert_eq!(l.order, ["focus"]);
+        assert!(l.compact);
+        assert_eq!(l.accent.as_deref(), Some("#ff8800"));
+        assert_eq!(Layout::from_value(&json!({"accent": "red; }"})).accent, None);
+        assert_eq!(l.theme, "dark");
+        let light = Layout::from_value(&json!({"theme": "light", "background": "bg.jpg"}));
+        assert!(theme_css(&light).contains("--bg: #f4f6f8") && theme_css(&light).contains("url(\"/user/bg.jpg\")"));
+        let auto = theme_css(&Layout::from_value(&json!({"theme": "auto"})));
+        assert!(auto.contains("prefers-color-scheme: light") && auto.contains("--bg: #111a21"));
+        assert_eq!(Layout::from_value(&json!({"theme": "neon"})).theme, "dark");
+        for bad in ["../x.jpg", "x.svg", "a\")}body{x.png", ".bg.png"] {
+            assert_eq!(Layout::from_value(&json!({"background": bad})).background, None, "{bad}");
+        }
+        assert_eq!(Layout::from_value(&l.to_value()), l);
+        let css = theme_css(&l);
+        assert!(css.contains("--accent: #ff8800") && css.contains("--bg: #111a21"));
+        assert!(theme_css(&Layout::default()).contains("--accent: #5fc8c0"));
+    }
+
+    #[test]
+    fn user_files_stay_in_their_folder() {
+        for bad in ["../settings.json", "a/b.css", ".hidden.css", "x.exe", "", "user.css/.."] {
+            assert!(user_file(bad).is_none(), "{bad}");
+        }
+    }
+
+    #[test]
+    fn commands_need_the_page_and_its_token() {
+        let _rx = commands();
+        let post = |token: &str, from_app_page: bool| {
+            Home.get(&AppRequest {
+                method: "POST".into(),
+                token: token.into(),
+                body: br#"{"cmd":"fill_chat","text":"hello"}"#.to_vec(),
+                ..req("/api/cmd", from_app_page)
+            })
+            .status
+        };
+        assert_eq!(post(token(), true), 202);
+        assert_eq!(post("guess", true), 403);
+        assert_eq!(post(token(), false), 403);
+        assert_eq!(Home.get(&AppRequest { token: token().into(), ..req("/api/cmd", true) }).status, 403, "GET");
+        // The token is in the page the app serves, and only there.
+        assert!(String::from_utf8(Home.get(&req("/", false)).body).unwrap().contains(token()));
+        assert!(!JS.contains(token()));
+    }
+
+    #[test]
+    fn serves_the_home_files() {
+        assert_eq!(Home.get(&req("/", false)).mime, "text/html");
+        assert!(String::from_utf8(Home.get(&req("/", false)).body).unwrap().contains("<title>Home</title>"));
+        assert_eq!(Home.get(&req("/home.css", false)).status, 200);
+        assert_eq!(Home.get(&req("/home.js", false)).mime, "text/javascript");
+        assert_eq!(Home.get(&req("/favicon.svg", false)).mime, "image/svg+xml");
+        assert_eq!(Home.get(&req("/secret", false)).status, 404);
+        assert_eq!(Home.get(&AppRequest { host: "settings".into(), ..req("/", false) }).status, 404);
+        // Data only for the page itself.
+        assert_eq!(Home.get(&req("/api/state", false)).status, 403);
+        assert_eq!(Home.get(&req("/icon/a.com.png", false)).status, 403);
+        assert_eq!(Home.get(&req("/api/settings", false)).status, 403);
+        assert_eq!(Home.get(&req("/settings", false)).mime, "text/html");
+    }
+
+    #[test]
+    fn page_loads_nothing_from_the_web() {
+        assert!(!SETTINGS.contains("<script>") && !SETTINGS.contains("http"));
+        assert!(!SETTINGS_JS.contains("innerHTML"));
+        // The only outside address is the search form's target.
+        let html = INDEX.replace("action=\"https://duckduckgo.com/\"", "");
+        assert!(!html.contains("http://") && !html.contains("https://"), "{html}");
+        assert!(!html.contains("<script>"), "inline scripts are blocked by the CSP");
+        let handler = html.split_whitespace().any(|w| w.starts_with("on") && w.contains("=\""));
+        assert!(!handler, "inline handlers are blocked by the CSP");
+        // Page data is put in with textContent, never as HTML.
+        assert!(!JS.contains("innerHTML") && !JS.contains("insertAdjacentHTML") && !JS.contains("eval("));
+    }
+
+    #[test]
+    fn state_has_the_stores_and_no_secrets() {
+        let store = Browsing::in_memory();
+        store.record_visit(1, "https://www.sweetwater.com/store/detail/x", "TUSQ nut", false);
+        store.record_visit(1, "https://www.sweetwater.com/store/detail/y", "Bone nut", false);
+        store.record_visit(1, "https://example.com/", "Example", false);
+        store.add_focus("www.sweetwater.com", "Sweetwater");
+        store.toggle_bookmark("https://example.com/", "Example");
+        let status = Status {
+            agent: "Claude Code".into(),
+            model: "Opus 5.5".into(),
+            keys: Keys { jev: true, ..Default::default() },
+            ..Default::default()
+        };
+        let v = state(&store, None, &status);
+        // Recent is one row per site, newest first.
+        let recent: Vec<&str> = v["recent"].as_array().unwrap().iter().map(|r| r["site"].as_str().unwrap()).collect();
+        assert_eq!(recent, ["example.com", "sweetwater.com"]);
+        assert_eq!(v["focus"][0]["site"], "www.sweetwater.com");
+        assert_eq!(v["bookmarks"][0]["url"], "https://example.com/");
+        assert_eq!(v["status"]["keys"]["jev"], true);
+        assert_eq!(v["status"]["keys"]["gmail"], "not set up");
+        // Keys are only ever yes or no.
+        for k in ["anthropic", "jev", "subq"] {
+            assert!(v["status"]["keys"][k].is_boolean());
+        }
     }
 }

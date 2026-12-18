@@ -11,7 +11,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use std::sync::atomic::Ordering;
 
 /// Largest icon side kept; bigger ones are scaled down.
-pub const MAX_SIDE: u32 = 32;
+pub(crate) const MAX_SIDE: u32 = 32;
 
 /// A site's icon: straight-alpha BGRA rows.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,7 +34,7 @@ pub(crate) fn init(conn: &Connection) -> rusqlite::Result<()> {
 }
 
 /// `icon` scaled down (box filter) to fit in `MAX_SIDE`, or as it is.
-pub fn shrink(icon: Favicon) -> Option<Favicon> {
+pub(crate) fn shrink(icon: Favicon) -> Option<Favicon> {
     let (w, h) = (icon.width, icon.height);
     if w == 0 || h == 0 || icon.bgra.len() != (w * h * 4) as usize {
         return None;

@@ -87,10 +87,10 @@ pub(super) fn pick_from_page(lines: &[String]) -> Purchase {
         if r == 0 {
             continue;
         }
-        if let Some((a, text)) = amount_in(line) {
-            if best.as_ref().is_none_or(|(br, ba, _)| r > *br || (r == *br && a > *ba)) {
-                best = Some((r, a, text));
-            }
+        if let Some((a, text)) = amount_in(line)
+            && best.as_ref().is_none_or(|(br, ba, _)| r > *br || (r == *br && a > *ba))
+        {
+            best = Some((r, a, text));
         }
     }
     if let Some((_, a, text)) = best {

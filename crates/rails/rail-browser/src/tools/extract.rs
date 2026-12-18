@@ -295,11 +295,9 @@ fn fmt_tables(v: &Value) -> String {
         let mut headers: Vec<String> =
             t["headers"].as_array().map(|h| h.iter().map(|x| cell(x.as_str().unwrap_or(""))).collect()).unwrap_or_default();
         let mut body = rows.as_slice();
-        if headers.is_empty() {
-            if let Some((first, rest)) = rows.split_first() {
-                headers = first.clone();
-                body = rest;
-            }
+        if headers.is_empty() && let Some((first, rest)) = rows.split_first() {
+            headers = first.clone();
+            body = rest;
         }
         let width = headers.len().max(body.iter().map(Vec::len).max().unwrap_or(0));
         let total = t["total_rows"].as_u64().unwrap_or(rows.len() as u64);
@@ -400,7 +398,7 @@ fn http_url(raw: &str) -> Result<String, String> {
 
 // ------------------------------------------------------------ browser_extract
 
-pub struct Extract(Arc<Browser>);
+pub(crate) struct Extract(Arc<Browser>);
 
 impl Tool for Extract {
     fn name(&self) -> &'static str {
@@ -475,7 +473,7 @@ impl Tool for Extract {
 
 // ------------------------------------------------------------ browser_gather
 
-pub struct Gather(Arc<Browser>);
+pub(crate) struct Gather(Arc<Browser>);
 
 impl Tool for Gather {
     fn name(&self) -> &'static str {
@@ -610,17 +608,16 @@ impl Tool for Gather {
                 visited.len(),
                 visited.iter().enumerate().map(|(i, u)| format!("{}. {u}", i + 1)).collect::<Vec<_>>().join("\n")
             );
-            let summary;
-            if what == "items" {
+            let summary = if what == "items" {
                 out.push_str(&format!("{} items:\n", items.len()));
                 for (i, it) in items.iter().enumerate() {
                     out.push_str(&item_line(i + 1, it));
                 }
-                summary = format!("{} items from {} pages", items.len(), visited.len());
+                format!("{} items from {} pages", items.len(), visited.len())
             } else {
                 out.push_str(&sections.join("\n"));
-                summary = format!("{what} from {} pages", visited.len());
-            }
+                format!("{what} from {} pages", visited.len())
+            };
             Ok(ToolOutput::text(format!("{}\n{UNTRUSTED}", cap(out, max)), summary))
         })
     }

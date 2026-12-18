@@ -21,7 +21,7 @@ use std::sync::atomic::{AtomicU64, Ordering};
 use std::time::Duration;
 
 pub const KEYRING_SERVICE: &str = "agent-unibrow-models";
-pub const KEYRING_ACCOUNT: &str = "jev";
+pub(crate) const KEYRING_ACCOUNT: &str = "jev";
 /// Jev allows 255 options; one is kept for "none of these".
 const MAX_OPTIONS: usize = 254;
 /// Below this confidence Jev's pick isn't taken.
@@ -102,10 +102,8 @@ fn estimate_tokens(state: &Value, questions: &Value) -> usize {
 
 /// The key saved for `model`, if any.
 pub fn key_for(model: Model) -> Option<String> {
-    if let Ok(k) = std::env::var(model.env_var()) {
-        if !k.trim().is_empty() {
-            return Some(k.trim().to_string());
-        }
+    if let Ok(k) = std::env::var(model.env_var()) && !k.trim().is_empty() {
+        return Some(k.trim().to_string());
     }
     if let Some(k) = keyring::Entry::new(KEYRING_SERVICE, model.account()).ok().and_then(|e| e.get_password().ok()) {
         return Some(k);
@@ -126,7 +124,7 @@ pub fn api_key() -> Option<String> {
 
 /// Jev (and SubQ) when a key is set and this isn't an isolated test
 /// instance, otherwise the word match.
-pub fn decider() -> Box<dyn Decider> {
+pub(crate) fn decider() -> Box<dyn Decider> {
     match Jev::from_saved_key() {
         Some(jev) => Box::new(jev),
         None => Box::new(WordMatch),
@@ -146,7 +144,7 @@ pub struct Jev {
 
 /// Calls made and tokens used, for "answered by Jev" notes.
 #[derive(Default)]
-pub struct Usage {
+pub(crate) struct Usage {
     pub calls: AtomicU64,
     pub subq_calls: AtomicU64,
     pub input_tokens: AtomicU64,
@@ -171,7 +169,7 @@ impl Jev {
         Self::with_keys(Some(key), None)
     }
 
-    pub fn with_keys(jev: Option<String>, subq: Option<String>) -> Self {
+    pub(crate) fn with_keys(jev: Option<String>, subq: Option<String>) -> Self {
         let http = reqwest::Client::builder().build().expect("http client");
         Self { jev, subq, http, fixture_port: None, usage: Arc::new(Usage::default()) }
     }
@@ -247,7 +245,7 @@ impl Jev {
     }
 
     /// Like [`Self::ask`], and says which model answered.
-    pub async fn ask_with(&self, state: Value, questions: Value) -> Result<(Value, Model), String> {
+    pub(crate) async fn ask_with(&self, state: Value, questions: Value) -> Result<(Value, Model), String> {
         self.ask_traced(state, questions).await.map_err(|(_, error)| error)
     }
 
@@ -315,13 +313,13 @@ impl Jev {
 
     /// Which of `options` fits `instructions`, given `state`? `None` when
     /// none does (or Jev isn't sure). Returns the index and its probability.
-    pub async fn choose_one(&self, state: &str, instructions: &str, options: &[String]) -> Result<Option<(usize, f32)>, String> {
+    pub(crate) async fn choose_one(&self, state: &str, instructions: &str, options: &[String]) -> Result<Option<(usize, f32)>, String> {
         self.choose_among(state, instructions, options, true).await
     }
 
     /// The best of `options`, with no "none of these" (for ranking
     /// candidates that are all plausible).
-    pub async fn choose_best(&self, state: &str, instructions: &str, options: &[String]) -> Result<Option<(usize, f32)>, String> {
+    pub(crate) async fn choose_best(&self, state: &str, instructions: &str, options: &[String]) -> Result<Option<(usize, f32)>, String> {
         if options.len() == 1 {
             return Ok(Some((0, 1.0)));
         }

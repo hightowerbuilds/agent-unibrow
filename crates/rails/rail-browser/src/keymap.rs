@@ -24,12 +24,11 @@ fn names(layout: &str) -> Option<(String, String)> {
         if section == "layout" && name.trim() == layout {
             return Some((id.to_string(), String::new()));
         }
-        if section == "variant" {
-            if let Some((base, desc)) = name.trim().split_once(": ") {
-                if desc == layout {
-                    return Some((base.to_string(), id.to_string()));
-                }
-            }
+        if section == "variant"
+            && let Some((base, desc)) = name.trim().split_once(": ")
+            && desc == layout
+        {
+            return Some((base.to_string(), id.to_string()));
         }
     }
     None

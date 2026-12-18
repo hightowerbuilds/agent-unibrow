@@ -11,7 +11,7 @@ fn accepts(node: &Value, count: usize) -> bool {
     };
     let attr = |name: &str| {
         attrs
-            .chunks_exact(2)
+            .as_chunks::<2>().0.iter()
             .find(|pair| pair[0] == name)
             .and_then(|pair| pair[1].as_str())
     };

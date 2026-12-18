@@ -89,12 +89,10 @@ impl Shell {
                 return;
             }
         }
-        if !self.busy && translation_request.is_none() {
-            if let Some(site) = self.jev_route(&text, cx) {
-                let page = self.browser.read(cx).location().0;
-                self.prepare_message(subq::Request { display: Some(text.clone()), text, site: Some(site), page: Some(page) }, cx);
-                return;
-            }
+        if !self.busy && translation_request.is_none() && let Some(site) = self.jev_route(&text, cx) {
+            let page = self.browser.read(cx).location().0;
+            self.prepare_message(subq::Request { display: Some(text.clone()), text, site: Some(site), page: Some(page) }, cx);
+            return;
         }
         if self.agent.is_none() {
             return;
@@ -181,13 +179,13 @@ impl Shell {
             self.start_backend(cx);
             self.reviewed.read_exception = std::mem::take(&mut self.read_exception);
             self.last_sent = None;
-            if let Some(agent) = &self.agent {
-                if agent.send_reviewed(router::privacy::redact(&text), self.reviewed.clone()) {
-                    let label = if self.reviewed.read_exception { "One task with normal reads" } else { "Strict focus reads" };
-                    self.trace.push(Kind::Info,"Agent turn submitted", Some(serde_json::json!({"backend":self.settings.backend.label(),"model":self.settings.model(self.settings.backend),"scope":label}).to_string()));
-                    self.start_metrics("Agent", cx);
-                    self.set_busy(true, label, cx);
-                }
+            if let Some(agent) = &self.agent
+                && agent.send_reviewed(router::privacy::redact(&text), self.reviewed.clone())
+            {
+                let label = if self.reviewed.read_exception { "One task with normal reads" } else { "Strict focus reads" };
+                self.trace.push(Kind::Info,"Agent turn submitted", Some(serde_json::json!({"backend":self.settings.backend.label(),"model":self.settings.model(self.settings.backend),"scope":label}).to_string()));
+                self.start_metrics("Agent", cx);
+                self.set_busy(true, label, cx);
             }
             cx.notify();
             return;
@@ -276,12 +274,11 @@ impl Shell {
             let safe = self.reviewed_text(&pending);
             self.append_delta(&safe);
         }
-        if let Some(i) = self.streaming.take() {
-            if let Some(item) = self.items.get(i) {
-                if let Some(db) = item.db {
-                    self.chats.update_text(db, &item.text);
-                }
-            }
+        if let Some(i) = self.streaming.take()
+            && let Some(item) = self.items.get(i)
+            && let Some(db) = item.db
+        {
+            self.chats.update_text(db, &item.text);
         }
     }
 

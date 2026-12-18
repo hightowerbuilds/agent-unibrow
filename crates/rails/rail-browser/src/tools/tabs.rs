@@ -18,7 +18,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 pub struct Tabs(pub(super) Arc<Browser>);
-pub struct ViewTabs(pub(super) Arc<Browser>);
+pub(crate) struct ViewTabs(pub(super) Arc<Browser>);
 
 /// Most tabs in split view, and looked at in one call.
 const MAX_SPLIT: usize = 4;

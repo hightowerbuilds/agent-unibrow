@@ -256,11 +256,10 @@ impl Tool for Destination {
                         return Err("No payment".into());
                     }
                 }
-                "file_edit" => {
-                    if !ctx.approver.approve(name, "Edit ~/quote.txt".into(), "Change".into(), vec![], None).await {
+                "file_edit"
+                    if !ctx.approver.approve(name, "Edit ~/quote.txt".into(), "Change".into(), vec![], None).await => {
                         return Err("No edit".into());
                     }
-                }
                 _ => (),
             }
             accepted.fetch_add(1, Ordering::SeqCst);

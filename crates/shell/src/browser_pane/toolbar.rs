@@ -220,7 +220,7 @@ impl BrowserPane {
             (h.current + 1..h.entries.len()).take(NAV_MENU_ITEMS).map(|i| (i, label(i))).collect()
         };
         debug(|| format!("history menu ({}) for tab {}: {} entries, current {}, items {items:?}", if back { "back" } else { "forward" }, t.id, h.entries.len(), h.current));
-        self.nav_menu = (!items.is_empty()).then(|| NavMenu { back, tab_id: t.id, items });
+        self.nav_menu = (!items.is_empty()).then_some(NavMenu { back, tab_id: t.id, items });
         cx.notify();
     }
 

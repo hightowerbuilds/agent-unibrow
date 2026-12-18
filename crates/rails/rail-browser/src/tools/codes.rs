@@ -24,7 +24,7 @@ const POLL_EVERY: Duration = Duration::from_secs(5);
 /// How long the user has to enter it.
 const HANDOFF_FOR: Duration = Duration::from_secs(10 * 60);
 
-pub struct EmailCode(pub(super) Arc<Browser>, pub(super) Option<Arc<dyn CodeSource>>);
+pub(crate) struct EmailCode(pub(super) Arc<Browser>, pub(super) Option<Arc<dyn CodeSource>>);
 
 /// "Netflix <info@netflix.com>" → "Netflix".
 fn sender_name(from: &str) -> String {
@@ -91,10 +91,8 @@ impl Tool for EmailCode {
                 if let Some(c) = codes.iter().find(|c| now - c.received <= FRESH_SECS) {
                     break Some(c.clone());
                 }
-                if started.elapsed() >= PREFER_FRESH_FOR.min(wait) {
-                    if let Some(c) = codes.first() {
-                        break Some(c.clone());
-                    }
+                if started.elapsed() >= PREFER_FRESH_FOR.min(wait) && let Some(c) = codes.first() {
+                    break Some(c.clone());
                 }
                 if started.elapsed() >= wait {
                     break None;

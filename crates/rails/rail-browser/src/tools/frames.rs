@@ -353,11 +353,11 @@ impl Browser {
             else {
                 return None;
             };
-            let Some(ctx) = w["executionContextId"].as_i64() else { return None };
+            let ctx = w["executionContextId"].as_i64()?;
             params["contextId"] = json!(ctx);
         }
         let Ok(r) = self.cdp_in(session, "Runtime.evaluate", params).await else { return None };
-        let Some(array) = r["result"]["objectId"].as_str() else { return None };
+        let array = r["result"]["objectId"].as_str()?;
         let Ok(props) = self.cdp_in(session, "Runtime.getProperties", json!({"objectId": array, "ownProperties": true})).await
         else {
             return None;

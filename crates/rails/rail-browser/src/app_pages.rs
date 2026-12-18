@@ -11,7 +11,7 @@ use cef::rc::Rc as _;
 use cef::*;
 use std::sync::{Arc, Mutex};
 
-pub const SCHEME: &str = "unibrow";
+pub(crate) const SCHEME: &str = "unibrow";
 /// The home page.
 pub const HOME_URL: &str = "unibrow://home/";
 
@@ -31,7 +31,7 @@ pub fn is_app_page(url: &str) -> bool {
 /// pages may not, and no subframe may. A server redirect never may: app
 /// pages don't redirect, so one always comes from a website (and `from`,
 /// the page still showing, says nothing about where it came from).
-pub fn may_open(from: &str, main_frame: bool, transition: u32, server_redirect: bool) -> bool {
+pub(crate) fn may_open(from: &str, main_frame: bool, transition: u32, server_redirect: bool) -> bool {
     const SOURCE_MASK: u32 = 0xFF;
     const EXPLICIT: u32 = 1;
     const RELOAD: u32 = 8;
@@ -94,7 +94,7 @@ pub struct AppRequest {
 }
 
 /// The largest request body read.
-pub const MAX_BODY: usize = 64 * 1024;
+pub(crate) const MAX_BODY: usize = 64 * 1024;
 
 impl Default for AppRequest {
     fn default() -> Self {

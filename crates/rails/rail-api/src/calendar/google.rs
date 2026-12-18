@@ -15,7 +15,7 @@ use std::sync::Arc;
 const API: &str = "https://www.googleapis.com/calendar/v3";
 const ENABLE_URL: &str = "https://console.cloud.google.com/apis/library/calendar-json.googleapis.com";
 
-pub struct GoogleCalendar {
+pub(crate) struct GoogleCalendar {
     auth: Arc<GoogleAuth>,
     http: reqwest::Client,
 }

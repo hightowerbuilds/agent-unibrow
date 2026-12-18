@@ -169,10 +169,8 @@ pub fn pick<T: PartialOrd + Copy + std::ops::Sub<Output = T>>(spans: &[(T, T)], 
         if y >= top && y <= bottom {
             return Some(Spot::Inside(i));
         }
-        if let Some(&(next_top, _)) = spans.get(i + 1) {
-            if y > bottom && y < next_top {
-                return Some(if y - bottom <= next_top - y { Spot::End(i) } else { Spot::Start(i + 1) });
-            }
+        if let Some(&(next_top, _)) = spans.get(i + 1) && y > bottom && y < next_top {
+            return Some(if y - bottom <= next_top - y { Spot::End(i) } else { Spot::Start(i + 1) });
         }
     }
     Some(Spot::End(spans.len() - 1))
@@ -252,13 +250,11 @@ impl ChatSelect {
             return;
         };
         self.dragging = true;
-        if shift && click_count == 1 {
-            if let Some(sel) = self.selection.as_mut() {
-                sel.head = at;
-                self.granularity = Granularity::Char;
-                self.picked = None;
-                return;
-            }
+        if shift && click_count == 1 && let Some(sel) = self.selection.as_mut() {
+            sel.head = at;
+            self.granularity = Granularity::Char;
+            self.picked = None;
+            return;
         }
         let text = text_of(at.item).unwrap_or("");
         let range = match click_count {
@@ -522,10 +518,8 @@ impl Element for SelectableText {
             } else {
                 None
             };
-            if let Some(l) = laid.borrow().as_ref() {
-                if wrap_width.is_none() || wrap_width == l.wrap_width {
-                    return l.size;
-                }
+            if let Some(l) = laid.borrow().as_ref() && (wrap_width.is_none() || wrap_width == l.wrap_width) {
+                return l.size;
             }
             let lines: Vec<WrappedLine> = window
                 .text_system()

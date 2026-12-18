@@ -238,7 +238,7 @@ pub fn discard_after() -> Option<Duration> {
 
 /// When a page went into the background, for discarding idle tabs.
 #[derive(Clone, Copy, Debug, Default)]
-pub struct Idle {
+pub(crate) struct Idle {
     hidden_since: Option<Instant>,
 }
 
@@ -606,10 +606,10 @@ impl WebView {
             pending.retain(|_, r| !r.is_canceled());
             pending.insert(id, reply);
         }
-        if host.send_dev_tools_message(Some(msg.as_bytes())) == 0 {
-            if let Some(reply) = self.cdp_pending.borrow_mut().remove(&id) {
-                let _ = reply.send(Err("Chromium rejected the DevTools message".into()));
-            }
+        if host.send_dev_tools_message(Some(msg.as_bytes())) == 0
+            && let Some(reply) = self.cdp_pending.borrow_mut().remove(&id)
+        {
+            let _ = reply.send(Err("Chromium rejected the DevTools message".into()));
         }
     }
 
@@ -1354,7 +1354,7 @@ impl Drop for WebView {
 }
 
 /// Chromium's zoom presets, as page zoom factors (like Chrome's menu).
-pub const ZOOM_STEPS: [f64; 17] =
+pub(crate) const ZOOM_STEPS: [f64; 17] =
     [0.25, 0.33, 0.5, 0.67, 0.75, 0.8, 0.9, 1.0, 1.1, 1.25, 1.5, 1.75, 2.0, 2.5, 3.0, 4.0, 5.0];
 
 /// Page zoom factor for a Chromium zoom level (each level is 1.2x).

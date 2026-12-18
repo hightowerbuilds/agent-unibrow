@@ -101,10 +101,8 @@ impl Chats {
                     fs::remove_file(base.with_extension("decisions.jsonl")),
                     fs::remove_dir_all(&base),
                 ] {
-                    if let Err(e) = result {
-                        if e.kind() != io::ErrorKind::NotFound {
-                            return Err(format!("Evidence cleanup pending ({e})"));
-                        }
+                    if let Err(e) = result && e.kind() != io::ErrorKind::NotFound {
+                        return Err(format!("Evidence cleanup pending ({e})"));
                     }
                 }
             }

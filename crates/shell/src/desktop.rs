@@ -17,10 +17,8 @@ impl Shell {
     pub(super) fn begin_recovery(&mut self, window: &Window, cx: &mut Context<Self>) {
         if let Some(saved) = self.chats.desktop_state() {
             self.recovery.enabled = true;
-            if let Ok(state) = serde_json::from_str::<Session>(&saved) {
-                if !state.urls.is_empty() {
-                    self.recovery.pending = Some(state);
-                }
+            if let Ok(state) = serde_json::from_str::<Session>(&saved) && !state.urls.is_empty() {
+                self.recovery.pending = Some(state);
             }
             self.load_draft(cx);
             self.checkpoint(false, cx);

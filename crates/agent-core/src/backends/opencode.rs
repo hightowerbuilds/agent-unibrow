@@ -61,7 +61,7 @@ impl OpenCode {
         let _ = self.events.try_send(ev);
     }
 
-    pub async fn run_turn(&mut self, text: String) {
+    pub(crate) async fn run_turn(&mut self, text: String) {
         self.mcp.begin_response();
         let message = if self.session_id.is_none() {
             prompt::with_instructions(&prompt::stamp(&text))
@@ -203,12 +203,12 @@ pub(crate) fn cleanup(dir: &Path) -> io::Result<()> {
             .strip_prefix(".opencode-unibrow-")
             .and_then(|n| n.strip_suffix(".json"))
             .is_some_and(|id| id.len() == 32 && id.bytes().all(|c| c.is_ascii_hexdigit()));
-        if (owned || name == ".opencode-unibrow.json") && entry.file_type()?.is_file() {
-            if let Ok(file) = File::open(entry.path()) {
-                if file.try_lock().is_ok() {
-                    fs::remove_file(entry.path())?;
-                }
-            }
+        if (owned || name == ".opencode-unibrow.json")
+            && entry.file_type()?.is_file()
+            && let Ok(file) = File::open(entry.path())
+            && file.try_lock().is_ok()
+        {
+            fs::remove_file(entry.path())?;
         }
     }
     Ok(())

@@ -2,13 +2,13 @@
 
 /// One SSE event: the `event:` name and the joined `data:` payload.
 #[derive(Debug, PartialEq)]
-pub struct SseEvent {
+pub(crate) struct SseEvent {
     pub event: String,
     pub data: String,
 }
 
 #[derive(Default)]
-pub struct SseDecoder {
+pub(crate) struct SseDecoder {
     // Raw bytes: a chunk can end inside a multi-byte character, so text is
     // only decoded once a whole event (which ends on ASCII "\n\n") is in.
     buf: Vec<u8>,
