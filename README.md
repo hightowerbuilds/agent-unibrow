@@ -20,16 +20,21 @@ crates/
   agent-core/       Claude session loop, tools, streaming
   router/           Intent → rail selection (Rail trait); shared site keys,
                     tool-input checks and the isolated-instance check
-  policy/           Vault, allowlist, spend caps, approval gates
+  policy/           Approval rules, always-allow list, site scope, spend limit, per-turn caps
   trace/            Append-only action log
   page-model/       A11y tree + DOM + screenshot → structured input
   evals/            Replayable task fixtures
+  browsing/         History, focus sites, watches, site maps and playbooks
+  chats/            Saved chats, the operation ledger and the file change log
   rails/
-    rail-api/        Gmail, Graph, Calendar, Plaid
+    rail-api/        Gmail and Google Calendar
     rail-commerce/   Shopping over UCP (Shopify stores): catalog, carts, checkout sessions
-    rail-aggregator/ Zinc, Crossmint (Amazon)
     rail-browser/    Embedded engine (CEF), last resort
+    rail-files/      Files on the user's computer: read, search, write, edit, move, Trash
 ```
+
+Not built: Microsoft Graph and Plaid (planned for `rail-api`) and an
+aggregator rail for Amazon (Zinc, Crossmint).
 
 Dependencies point one way: shell → agent-core → router ← rails. The `Tool`
 and `Rail` traits live in `router`; the shell constructs each rail and
@@ -40,8 +45,8 @@ registers it, so no rail knows about another.
 - **M0** Shell skeleton: three-pane GPUI window on macOS and Linux.
 - **M1** Agent core + Gmail rail: draft replies, every tool call in the trace.
 - **M2** Embedded engine + page model.
-- **M3** Policy layer + commerce and aggregator rails; first one-step purchase. Policy is done; the commerce rail shops Shopify stores over UCP (catalog, carts, checkout sessions), with payment on the store's own checkout in the browser.
-- **M4** Long tail via browser, auth handoff, evals, Plaid.
+- **M3** Policy layer + commerce and aggregator rails; first one-step purchase. Policy is done; the commerce rail shops Shopify stores over UCP (catalog, carts, checkout sessions), with payment on the store's own checkout in the browser. The aggregator rail is not started.
+- **M4** Long tail via browser, auth handoff, evals, Plaid. Plaid is not started.
 
 The full list of browser-agent capabilities, phased, is in
 [docs/BROWSER_AGENT_ROADMAP.md](docs/BROWSER_AGENT_ROADMAP.md). The home page
