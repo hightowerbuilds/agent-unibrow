@@ -30,6 +30,7 @@ mod explained;
 mod home;
 mod jev_worker;
 mod kept;
+mod share;
 mod subq;
 mod safety;
 mod settings_tab;
@@ -267,7 +268,7 @@ struct Shell {
     /// Requests Jev answered, for Claude's context with the next message.
     jev_context: Vec<String>,
     share: Option<subq::Preview>,
-    recap_preview: Option<subq::Request>,
+    recap_preview: Option<share::Request>,
     read_exception: bool,
     subq_task: Option<Task<()>>,
     /// The playbook (id) whose versions are listed in the site view.

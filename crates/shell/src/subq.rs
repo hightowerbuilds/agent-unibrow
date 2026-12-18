@@ -3,17 +3,10 @@
 use super::{ItemKind, RECAP_CHARS, Shell, site_of, test_hooks, theme};
 use agent_core::subq;
 use browsing::HistoryQuery;
-use gpui::{AnyElement, Context, SharedString, div, prelude::*, rgb};
+use gpui::{Context, SharedString, div, prelude::*, rgb};
 use serde_json::json;
 use std::time::Duration;
 use trace::Kind;
-
-pub(super) struct Request {
-    pub text: String,
-    pub display: Option<String>,
-    pub site: Option<browsing::jev_sites::JevSite>,
-    pub page: Option<String>,
-}
 
 pub(super) struct Preview {
     question: String,
@@ -21,6 +14,13 @@ pub(super) struct Preview {
     url: String,
     snapshot: futures::channel::oneshot::Receiver<Result<serde_json::Value, String>>,
     include: [bool; 3],
+}
+
+impl Preview {
+    /// What goes back in the chat box when the card is cancelled.
+    pub(super) fn draft(&self) -> String {
+        format!("/subq {}", self.question)
+    }
 }
 
 enum Update {
@@ -84,114 +84,46 @@ impl Shell {
         true
     }
 
-    pub(super) fn sharing(&self) -> bool {
-        self.share.is_some() || self.recap_preview.is_some()
-    }
-
-    pub(super) fn cancel_share(&mut self, cx: &mut Context<Self>) {
-        let draft = self
-            .share
-            .take()
-            .map(|p| format!("/subq {}", p.question))
-            .or_else(|| self.recap_preview.take().map(|r| r.display.unwrap_or(r.text)));
-        if let Some(text) = draft {
-            self.input.update(cx, |i, cx| i.set_text(&text, cx));
-        }
-        self.trace.push(Kind::Info, "Sharing cancelled locally", None);
-        cx.notify();
-    }
-
-    pub(super) fn share_card(&self, cx: &mut Context<Self>) -> AnyElement {
-        let mut card = div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_3()
-            .text_xs()
-            .rounded_md()
-            .border_1()
-            .border_color(rgb(theme::RULE))
-            .bg(rgb(theme::RAISED));
-        if let Some(p) = &self.share {
-            card = card
-                .child(format!("Share with SubQ · {}", subq::MODEL))
-                .child(div().truncate().child(p.question.clone()))
-                .child(format!("Page text, title and URL · {} · No attachments", p.site))
-                .child(div().truncate().text_color(rgb(theme::MUTED)).child(p.url.clone()));
-            if self.strict_reads() {
-                card = card.child("Strict reads · Page only");
-            } else {
-                let mut options = div().flex().flex_wrap().gap_1().child(
-                    Self::small_button("page-only".into(), "Page only", !p.include.contains(&true)).on_click(
-                        cx.listener(|s, _, _, cx| {
+    /// The Ask SubQ rows of the share card.
+    pub(super) fn subq_rows(&self, mut card: gpui::Div, p: &Preview, cx: &mut Context<Self>) -> gpui::Div {
+        card = card
+            .child(format!("Share with SubQ · {}", subq::MODEL))
+            .child(div().truncate().child(p.question.clone()))
+            .child(format!("Page text, title and URL · {} · No attachments", p.site))
+            .child(div().truncate().text_color(rgb(theme::MUTED)).child(p.url.clone()));
+        if self.strict_reads() {
+            card = card.child("Strict reads · Page only");
+        } else {
+            let mut options = div().flex().flex_wrap().gap_1().child(
+                Self::small_button("page-only".into(), "Page only", !p.include.contains(&true)).on_click(
+                    cx.listener(|s, _, _, cx| {
+                        if let Some(p) = s.share.as_mut() {
+                            p.include = [false; 3]
+                        }
+                        cx.notify();
+                    }),
+                ),
+            );
+            for (i, label) in ["Prior chat", "Site map", "Visits"].into_iter().enumerate() {
+                options = options.child(
+                    Self::small_button(SharedString::from(format!("include-{i}")), label, p.include[i]).on_click(
+                        cx.listener(move |s, _, _, cx| {
                             if let Some(p) = s.share.as_mut() {
-                                p.include = [false; 3]
+                                p.include[i] = !p.include[i]
                             }
                             cx.notify();
                         }),
                     ),
                 );
-                for (i, label) in ["Prior chat", "Site map", "Visits"].into_iter().enumerate() {
-                    options = options.child(
-                        Self::small_button(SharedString::from(format!("include-{i}")), label, p.include[i]).on_click(
-                            cx.listener(move |s, _, _, cx| {
-                                if let Some(p) = s.share.as_mut() {
-                                    p.include[i] = !p.include[i]
-                                }
-                                cx.notify();
-                            }),
-                        ),
-                    );
-                }
-                card = card.child(options).child(
-                    "Optional sources include earlier messages, learned paths or up to 1,000 visits to this site.",
-                );
             }
-        } else if let Some(r) = &self.recap_preview {
-            let prompt = r.display.as_ref().unwrap_or(&r.text).clone();
-            if let Some(site) = &r.site {
-                card = card.child("Share with Jev or SubQ Snap").child(format!(
-                    "Your question and page or search results from {}. No chat history, visits or attachments.",
-                    site.site
-                ));
-            } else {
-                let count = self.pending_recap.as_deref().unwrap_or_default().chars().count()
-                    + self.jev_context.iter().map(|t| t.chars().count()).sum::<usize>();
-                card = card
-                    .child(format!("Share with {} · {}", self.settings.backend.label(), self.model_label(self.settings.backend)))
-                    .child(format!("Earlier messages · {count} characters. Includes focus sites and any pending task or undo notes."))
-                    .child("No browsing history or new attachments. The provider may also have earlier session context.");
-                if r.page.is_none() {
-                    card = card.child("No page included in this recap.");
-                }
-            }
-            if let Some(url) = &r.page {
-                card = card.child(div().truncate().child(format!("Page · {url}")));
-            }
-            card = card.child(div().truncate().child(prompt));
+            card = card.child(options).child(
+                "Optional sources include earlier messages, learned paths or up to 1,000 visits to this site.",
+            );
         }
-        card.child(
-            div()
-                .flex()
-                .gap_2()
-                .child(
-                    Self::small_button("share-send".into(), "Send", true).on_click(cx.listener(|s, _, _, cx| {
-                        if let Some(request) = s.recap_preview.take() {
-                            s.confirm_message(request, cx)
-                        } else {
-                            s.send_subq(cx)
-                        }
-                    })),
-                )
-                .child(
-                    Self::small_button("share-stop".into(), "Cancel", false)
-                        .on_click(cx.listener(|s, _, _, cx| s.cancel_share(cx))),
-                ),
-        )
-        .into_any_element()
+        card
     }
 
-    fn send_subq(&mut self, cx: &mut Context<Self>) {
+    pub(super) fn send_subq(&mut self, cx: &mut Context<Self>) {
         let Some(Preview {
             question,
             site,

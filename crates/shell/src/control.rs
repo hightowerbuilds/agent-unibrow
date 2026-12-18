@@ -185,7 +185,7 @@ impl Shell {
         }
         self.reviewed = self.preview.take().unwrap();
         let text = self.reviewed.instruction();
-        self.prepare_message(subq::Request { display: Some(text.clone()), text, page: None, site: None }, cx);
+        self.prepare_message(share::Request { display: Some(text.clone()), text, page: None, site: None }, cx);
         self.scroll_to_bottom();
         cx.notify();
     }

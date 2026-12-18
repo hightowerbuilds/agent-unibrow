@@ -91,7 +91,7 @@ impl Shell {
         }
         if !self.busy && translation_request.is_none() && let Some(site) = self.jev_route(&text, cx) {
             let page = self.browser.read(cx).location().0;
-            self.prepare_message(subq::Request { display: Some(text.clone()), text, site: Some(site), page: Some(page) }, cx);
+            self.prepare_message(share::Request { display: Some(text.clone()), text, site: Some(site), page: Some(page) }, cx);
             return;
         }
         if self.agent.is_none() {
@@ -117,17 +117,17 @@ impl Shell {
         self.chat_list_open = false;
         let page = translation_request.as_ref().map(|_| self.browser.read(cx).location().0);
         self.prepare_message(
-            subq::Request { display: Some(text.clone()), text: translation_request.unwrap_or(text), page, site: None },
+            share::Request { display: Some(text.clone()), text: translation_request.unwrap_or(text), page, site: None },
             cx,
         );
     }
 
     /// Retry or continue a message already in the chat.
     pub(super) fn send_to_agent(&mut self, text: String, cx: &mut Context<Self>) {
-        self.prepare_message(subq::Request { text, display: None, page: None, site: None }, cx);
+        self.prepare_message(share::Request { text, display: None, page: None, site: None }, cx);
     }
 
-    pub(super) fn prepare_message(&mut self, request: subq::Request, cx: &mut Context<Self>) {
+    pub(super) fn prepare_message(&mut self, request: share::Request, cx: &mut Context<Self>) {
         let broad = self.pending_recap.is_some() || !self.jev_context.is_empty() || request.page.is_some();
         if !self.strict_reads() && broad && test_hooks::var("UNIBROW_TEST_SHARE").is_none() {
             self.recap_preview = Some(request);
@@ -141,8 +141,8 @@ impl Shell {
         self.confirm_message(request, cx);
     }
 
-    pub(super) fn confirm_message(&mut self, request: subq::Request, cx: &mut Context<Self>) {
-        let subq::Request { display, text, page, site } = request;
+    pub(super) fn confirm_message(&mut self, request: share::Request, cx: &mut Context<Self>) {
+        let share::Request { display, text, page, site } = request;
         if page.as_ref().is_some_and(|url| self.browser.read(cx).location().0 != *url) {
             self.notice("The page changed. Review the request again.".into());
             self.input.update(cx, |i, cx| i.set_text(display.as_ref().unwrap_or(&text), cx));
