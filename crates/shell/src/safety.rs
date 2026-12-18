@@ -123,7 +123,7 @@ impl Shell {
             .border_b_1()
             .border_color(rgb(theme::RULE))
             .child(div().text_xs().text_color(rgb(theme::ACCENT)).child(format!("SAFETY · {} profile",crate::profile_label())))
-            .when(crate::experiment(), |d| d.child(div().text_xs().text_color(rgb(theme::MUTED)).child("Google tools are off. Claude Code, Codex and OpenCode share desktop sign-ins. Jev and SubQ share saved keys. Environment keys also apply. The saved Anthropic API key is separate.")))
+            .when(crate::experiment(), |d| d.child(div().text_xs().text_color(rgb(theme::MUTED)).child("Google tools are off. Claude Code, Codex and OpenCode share desktop sign-ins. Jev shares its saved key. Environment keys also apply. The saved Anthropic API key is separate.")))
             .child(div().flex().flex_wrap().gap_1()
                 .child(Self::small_button("strict-reads".into(),if strict {"● Strict reads"} else {"Strict reads"},strict)
                     .on_click(cx.listener(move |s,_,_,cx| {

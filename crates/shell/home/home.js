@@ -323,7 +323,6 @@ function drawStatus(st) {
       el('dt', {}, 'Change to'), el('dd', { class: 'picker' }, agent, model, use),
       el('dt', {}, 'Anthropic API key'), el('dd', {}, yes(st.keys.anthropic)),
       el('dt', {}, 'Jev'), el('dd', {}, yes(st.keys.jev)),
-      el('dt', {}, 'SubQ'), el('dd', {}, yes(st.keys.subq)),
       el('dt', {}, 'Gmail'), el('dd', {}, st.keys.gmail)));
 }
 

@@ -12,8 +12,8 @@
 //!   outside the site's abilities is handed back for Claude.
 //! - Questions about a product ("does it come with glue?") are answered
 //!   from the page itself: the whole page goes to the decision model, which
-//!   picks the passage that answers it, and the reply quotes it. Long pages
-//!   go to SubQ, which reads up to 384K tokens.
+//!   picks the passage that answers it, and the reply quotes it. A page
+//!   too long for Jev is handed to Claude.
 //!
 //! The decision models answer typed questions only (pick one, yes/no); they
 //! never write text, so every reply here is the app's own wording around
@@ -22,7 +22,7 @@
 use super::Browser;
 use super::extract::{BgPage, run_js};
 use crate::BrowserBridge;
-use crate::jev::{Jev, Model};
+use crate::jev::{AskError, Jev, NAME};
 use browsing::jev_sites::{JevSite, JevSkills};
 use browsing::sitemap::{page_kind, url_pattern};
 use browsing::{Browsing, HistoryQuery};
@@ -521,7 +521,7 @@ pub async fn handle(bridge: &BrowserBridge, jev: &Jev, site: &JevSite, text: &st
     if intent == "question" {
         let current = bridge.state().await?;
         if browsing::site_of(&current.url).as_deref() == Some(site.site.as_str()) && (here || refers_to_current(text, &current.title)) {
-            return Ok(Handled::Page(answer_from_page(&b, jev, text, &site.site, Some(reviewed_url)).await));
+            return Ok(answer_from_page(&b, jev, text, &site.site, Some(reviewed_url)).await);
         }
     }
     let ability = if intent == "question" { "open" } else { intent.as_str() };
@@ -644,7 +644,7 @@ pub async fn handle(bridge: &BrowserBridge, jev: &Jev, site: &JevSite, text: &st
         go(results[i].url.clone()).await?;
     }
     if intent == "question" {
-        return Ok(Handled::Page(answer_from_page(&b, jev, text, name_of, query.is_none().then_some(reviewed_url)).await));
+        return Ok(answer_from_page(&b, jev, text, name_of, query.is_none().then_some(reviewed_url)).await);
     }
     let v = run_js(bridge, None, json!({"mode": "summary", "max_specs": 10, "excerpt_chars": 2500})).await?;
     let product = &v["product"];
@@ -696,7 +696,7 @@ fn model_numbers(text: &str) -> Vec<String> {
         .collect()
 }
 
-/// The page's visible text, up to about 300K tokens.
+/// The page's visible text.
 const PAGE_TEXT_JS: &str = r#"(() => {
   const body = document.body?.innerText || '';
   return {title: document.title || '', url: location.href,
@@ -821,7 +821,9 @@ impl PageStatus {
 pub struct PageAnswer {
     pub text: String,
     pub status: PageStatus,
-    pub provider: Option<Model>,
+    /// Whether the question reached Jev (a page that couldn't be read
+    /// never does).
+    pub asked: bool,
     pub detail: Value,
 }
 
@@ -829,23 +831,25 @@ fn extraction_gap(reason: &str) -> PageAnswer {
     PageAnswer {
         status: PageStatus::ExtractionGap,
         text: "I couldn't read enough of the page to answer. Check that it has finished loading and try again.".into(),
-        provider: None,
+        asked: false,
         detail: json!({"reason": reason}),
     }
 }
 
-async fn answer_from_page(b: &Browser, jev: &Jev, question: &str, site: &str, expected: Option<&str>) -> PageAnswer {
+/// Answers `question` from the open page, or hands it to Claude when the
+/// page is too long for Jev.
+async fn answer_from_page(b: &Browser, jev: &Jev, question: &str, site: &str, expected: Option<&str>) -> Handled {
     let Ok(page) = b.isolated_read(PAGE_TEXT_JS).await else {
-        return extraction_gap("page read failed");
+        return Handled::Page(extraction_gap("page read failed"));
     };
     if expected.is_some_and(|url| url != s(&page, "url")) || browsing::site_of(s(&page, "url")).as_deref() != Some(site) {
-        return extraction_gap("the active site changed");
+        return Handled::Page(extraction_gap("the active site changed"));
     }
     let (title, text) = (s(&page, "title"), s(&page, "text"));
     let all = passages(text);
     let options = likely_passages(&all, question, 250);
     if options.is_empty() {
-        return extraction_gap("no readable passages");
+        return Handled::Page(extraction_gap("no readable passages"));
     }
     let mut criteria: serde_json::Map<String, Value> =
         options.iter().enumerate().map(|(i, &index)| (i.to_string(), Value::String(all[index].clone()))).collect();
@@ -865,30 +869,29 @@ async fn answer_from_page(b: &Browser, jev: &Jev, question: &str, site: &str, ex
         "characters": text.chars().count(), "truncated": page["truncated"] == true,
         "passages": all.len(), "candidates": options.len(),
     });
-    let (answers, provider) = match jev.ask_traced(json!(state), questions).await {
-        Ok(result) => result,
-        Err((provider, _)) => {
+    let answers = match jev.try_ask(json!(state), questions).await {
+        Ok(answers) => answers,
+        Err(AskError::TooLong) => return Handled::NotForJev(format!("this page is too long for {NAME} to read")),
+        Err(AskError::Failed(_)) => {
             // A provider error may include the request body. Never log it.
-            detail["reason"] = json!(if provider.is_some() { "decision request failed" } else { "no available route" });
-            return provider_error(provider, detail);
+            detail["reason"] = json!("decision request failed");
+            return Handled::Page(provider_error(detail));
         }
     };
-    evaluate_answer(&answers, provider, title, site, &all, &options, detail)
+    Handled::Page(evaluate_answer(&answers, title, site, &all, &options, detail))
 }
 
-fn provider_error(provider: Option<Model>, detail: Value) -> PageAnswer {
-    let service = provider.map(Model::name).unwrap_or("A page answering service");
+fn provider_error(detail: Value) -> PageAnswer {
     PageAnswer {
         status: PageStatus::ProviderError,
-        provider,
+        asked: true,
         detail,
-        text: format!("{service} couldn't complete the page check. I couldn't verify the answer. Please try again."),
+        text: format!("{NAME} couldn't complete the page check. I couldn't verify the answer. Please try again."),
     }
 }
 
 fn evaluate_answer(
     a: &Value,
-    provider: Model,
     title: &str,
     site: &str,
     all: &[String],
@@ -901,15 +904,15 @@ fn evaluate_answer(
     let p = probability(choice).or_else(|| pick["confidence"].as_f64());
     let Some(p) = p.filter(|p| (0.0..=1.0).contains(p)) else {
         detail["reason"] = json!("invalid passage confidence");
-        return provider_error(Some(provider), detail);
+        return provider_error(detail);
     };
     let Some(stated) = a["stated"]["noul"].as_f64().filter(|n| (0.0..=1.0).contains(n)) else {
         detail["reason"] = json!("missing page-wide evidence decision");
-        return provider_error(Some(provider), detail);
+        return provider_error(detail);
     };
     detail["confidence"] = json!(p);
     detail["stated"] = json!(stated);
-    let result = |status, text: String, detail| PageAnswer { text, status, provider: Some(provider), detail };
+    let result = |status, text: String, detail| PageAnswer { text, status, asked: true, detail };
     let uncertain =
         |detail| result(PageStatus::Uncertain, "I couldn't identify a passage that clearly answers that question.".into(), detail);
     if choice == "none" {
@@ -935,7 +938,7 @@ fn evaluate_answer(
     }
     let Some(&index) = choice.parse::<usize>().ok().and_then(|i| options.get(i)) else {
         detail["reason"] = json!("invalid passage choice");
-        return provider_error(Some(provider), detail);
+        return provider_error(detail);
     };
     // A low probability of "none" is not enough to justify quoting a
     // weak selection among hundreds of possible passages.
@@ -988,14 +991,14 @@ mod tests {
             "yes_no": {"noul": 1.0}, "yes": {"noul": 1.0},
         });
         let all = vec!["other".into(), "also unrelated".into(), "The package includes a case.".into()];
-        evaluate_answer(&answers, Model::SubQ, "Instrument", "shop.test", &all, &[0, 2], json!({"truncated": truncated}))
+        evaluate_answer(&answers, "Instrument", "shop.test", &all, &[0, 2], json!({"truncated": truncated}))
     }
 
     #[test]
     fn evidence_points_to_the_original_passage_not_the_filtered_choice() {
         let answer = decision("1", 0.92, 0.98, false);
         assert_eq!(answer.status, PageStatus::Supported);
-        assert_eq!(answer.provider, Some(Model::SubQ));
+        assert!(answer.asked);
         assert_eq!(answer.detail["passage"], 3);
         assert_eq!(answer.detail["quote"], "The package includes a case.");
         assert!(answer.text.contains("The package includes a case."));

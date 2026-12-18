@@ -3,15 +3,13 @@
 //! matches?") get a typed answer with a probability in a fraction of a
 //! second, instead of a word match.
 //!
-//! SubQ Snap (Subquadratic's decision model, roadmap 8.4) takes the same
-//! kind of questions over far longer states: up to 384K tokens, against
-//! Jev's few tens of thousands. Each question goes to Jev when it fits and
-//! to SubQ when it doesn't (a whole page, a long history), so callers just
-//! ask.
+//! Jev reads a few tens of thousands of tokens. A longer request (a whole
+//! long page) isn't sent: [`AskError::TooLong`] says so, and the caller
+//! hands the work to the agent.
 //!
-//! The keys come from `JEV_API_KEY` / `SUBQ_API_KEY` or the keyring
-//! (service `agent-unibrow-models`, accounts `jev` and `subq`). Without
-//! one, or if neither can be reached, decisions fall back to [`WordMatch`].
+//! The key comes from `JEV_API_KEY` or the keyring (service
+//! `agent-unibrow-models`, account `jev`). Without one, or if Jev can't be
+//! reached, decisions fall back to [`WordMatch`].
 
 use crate::tools::{Decider, Decision, WordMatch};
 use futures::future::BoxFuture;
@@ -22,70 +20,38 @@ use std::time::Duration;
 
 pub const KEYRING_SERVICE: &str = "agent-unibrow-models";
 pub(crate) const KEYRING_ACCOUNT: &str = "jev";
+/// How decisions are attributed in notes and the trace.
+pub const NAME: &str = "Jev";
+/// The model requested.
+pub const MODEL: &str = "jev-latest";
+/// Takes `/v1/systemone` requests: a state and named choice / noul / score
+/// questions.
+const ENDPOINT: &str = "https://api.typesafe.ai/v1/systemone";
+const ENV_VAR: &str = "JEV_API_KEY";
+/// The largest request sent, in estimated tokens. Jev took 18.6K tokens
+/// and refused 55K.
+const MAX_TOKENS: usize = 24_000;
+const TIMEOUT: Duration = Duration::from_secs(8);
 /// Jev allows 255 options; one is kept for "none of these".
 const MAX_OPTIONS: usize = 254;
 /// Below this confidence Jev's pick isn't taken.
 const MIN_CONFIDENCE: f32 = 0.5;
 const NONE: &str = "none";
 
-/// The decision models the app can ask. Both take `/v1/systemone`
-/// requests: a state and named choice / noul / score questions.
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub enum Model {
-    Jev,
-    SubQ,
+/// Why a request got no answer.
+#[derive(Debug, PartialEq)]
+pub(crate) enum AskError {
+    /// Over Jev's window: by the app's estimate (so never sent), or
+    /// refused by Jev for its length.
+    TooLong,
+    Failed(String),
 }
 
-impl Model {
-    pub fn name(self) -> &'static str {
+impl std::fmt::Display for AskError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
         match self {
-            Model::Jev => "Jev",
-            Model::SubQ => "SubQ",
-        }
-    }
-
-    fn endpoint(self) -> &'static str {
-        match self {
-            Model::Jev => "https://api.typesafe.ai/v1/systemone",
-            Model::SubQ => "https://api.subq.ai/v1/systemone",
-        }
-    }
-
-    pub fn id(self) -> &'static str {
-        match self {
-            Model::Jev => "jev-latest",
-            Model::SubQ => "subq-snap-preview",
-        }
-    }
-
-    fn account(self) -> &'static str {
-        match self {
-            Model::Jev => KEYRING_ACCOUNT,
-            Model::SubQ => "subq",
-        }
-    }
-
-    fn env_var(self) -> &'static str {
-        match self {
-            Model::Jev => "JEV_API_KEY",
-            Model::SubQ => "SUBQ_API_KEY",
-        }
-    }
-
-    /// The largest request sent to it, in estimated tokens. Jev took 18.6K
-    /// tokens and refused 55K; SubQ's window is 393,216.
-    fn max_tokens(self) -> usize {
-        match self {
-            Model::Jev => 24_000,
-            Model::SubQ => 370_000,
-        }
-    }
-
-    fn timeout(self) -> Duration {
-        match self {
-            Model::Jev => Duration::from_secs(8),
-            // A full window takes SubQ a few seconds.
-            Model::SubQ => Duration::from_secs(30),
+            AskError::TooLong => write!(f, "too long for {NAME}"),
+            AskError::Failed(e) => f.write_str(e),
         }
     }
 }
@@ -100,29 +66,24 @@ fn estimate_tokens(state: &Value, questions: &Value) -> usize {
     (len(state) + len(questions)) / 4 + 50
 }
 
-/// The key saved for `model`, if any.
-pub fn key_for(model: Model) -> Option<String> {
-    if let Ok(k) = std::env::var(model.env_var()) && !k.trim().is_empty() {
+/// The Jev key, if one is set.
+pub fn api_key() -> Option<String> {
+    if let Ok(k) = std::env::var(ENV_VAR) && !k.trim().is_empty() {
         return Some(k.trim().to_string());
     }
-    if let Some(k) = keyring::Entry::new(KEYRING_SERVICE, model.account()).ok().and_then(|e| e.get_password().ok()) {
+    if let Some(k) = keyring::Entry::new(KEYRING_SERVICE, KEYRING_ACCOUNT).ok().and_then(|e| e.get_password().ok()) {
         return Some(k);
     }
     // Stored with `secret-tool store … service agent-unibrow-models account jev`.
     let out = std::process::Command::new("secret-tool")
-        .args(["lookup", "service", KEYRING_SERVICE, "account", model.account()])
+        .args(["lookup", "service", KEYRING_SERVICE, "account", KEYRING_ACCOUNT])
         .output()
         .ok()?;
     let k = String::from_utf8(out.stdout).ok()?.trim().to_string();
     (!k.is_empty()).then_some(k)
 }
 
-/// The Jev key, if one is set.
-pub fn api_key() -> Option<String> {
-    key_for(Model::Jev)
-}
-
-/// Jev (and SubQ) when a key is set and this isn't an isolated test
+/// Jev when a key is set and this isn't an isolated test
 /// instance, otherwise the word match.
 pub(crate) fn decider() -> Box<dyn Decider> {
     match Jev::from_saved_key() {
@@ -131,12 +92,10 @@ pub(crate) fn decider() -> Box<dyn Decider> {
     }
 }
 
-/// A connection to the decision models: Jev, SubQ, or both. Clones share
-/// the usage counts.
+/// A connection to Jev. Clones share the usage counts.
 #[derive(Clone)]
 pub struct Jev {
-    jev: Option<String>,
-    subq: Option<String>,
+    key: String,
     http: reqwest::Client,
     fixture_port: Option<u16>,
     usage: Arc<Usage>,
@@ -146,7 +105,6 @@ pub struct Jev {
 #[derive(Default)]
 pub(crate) struct Usage {
     pub calls: AtomicU64,
-    pub subq_calls: AtomicU64,
     pub input_tokens: AtomicU64,
     attempts: AtomicU64,
     reported_input: AtomicU64,
@@ -164,50 +122,32 @@ pub struct Counts {
 }
 
 impl Jev {
-    /// Jev alone.
     pub fn new(key: String) -> Self {
-        Self::with_keys(Some(key), None)
-    }
-
-    pub(crate) fn with_keys(jev: Option<String>, subq: Option<String>) -> Self {
         let http = reqwest::Client::builder().build().expect("http client");
-        Self { jev, subq, http, fixture_port: None, usage: Arc::new(Usage::default()) }
+        Self { key, http, fixture_port: None, usage: Arc::new(Usage::default()) }
     }
 
-    /// The isolated browser eval uses the regular transport and routing
-    /// with placeholder credentials. Never redirect a client with real keys.
+    /// The isolated browser eval uses the regular transport with a
+    /// placeholder credential. Never redirect a client with a real key.
     pub fn local_fixture(port: u16) -> Self {
-        let mut client = Self::with_keys(Some("fixture".into()), Some("fixture".into()));
+        let mut client = Self::new("fixture".into());
         client.fixture_port = Some(port);
         client
     }
 
-    /// The models with saved keys, if there are any. Isolated test
-    /// instances only use them when `UNIBROW_ALLOW_JEV=1`.
+    /// Jev with the saved key, if there is one. Isolated test instances
+    /// only use it when `UNIBROW_ALLOW_JEV=1`.
     pub fn from_saved_key() -> Option<Self> {
         let test_instance = router::instance::test() && std::env::var("UNIBROW_ALLOW_JEV").as_deref() != Ok("1");
         if test_instance {
             return None;
         }
-        let (jev, subq) = (key_for(Model::Jev), key_for(Model::SubQ));
-        (jev.is_some() || subq.is_some()).then(|| Self::with_keys(jev, subq))
+        api_key().map(Self::new)
     }
 
-    pub fn has(&self, model: Model) -> bool {
-        match model {
-            Model::Jev => self.jev.is_some(),
-            Model::SubQ => self.subq.is_some(),
-        }
-    }
-
-    /// Decisions made, by either model.
+    /// Decisions made.
     pub fn calls(&self) -> u64 {
         self.usage.calls.load(Ordering::Relaxed)
-    }
-
-    /// Decisions that went to SubQ.
-    pub fn subq_calls(&self) -> u64 {
-        self.usage.subq_calls.load(Ordering::Relaxed)
     }
 
     pub fn counts(&self) -> Counts {
@@ -225,50 +165,24 @@ impl Jev {
         self.usage.input_tokens.load(Ordering::Relaxed)
     }
 
-    /// The model for a request of about `tokens`: Jev when it fits (it's
-    /// quicker), otherwise SubQ.
-    fn route(&self, tokens: usize) -> Result<Model, String> {
-        let jev_fits = tokens <= Model::Jev.max_tokens();
-        match (self.jev.is_some(), self.subq.is_some()) {
-            (true, _) if jev_fits => Ok(Model::Jev),
-            (_, true) if tokens <= Model::SubQ.max_tokens() => Ok(Model::SubQ),
-            (_, true) => Err(format!("too long to decide on (about {tokens} tokens, over SubQ's window)")),
-            (true, false) => Err(format!("too long for Jev (about {tokens} tokens) and no SubQ key is saved")),
-            (false, false) => Err("no Jev or SubQ key is saved".into()),
-        }
-    }
-
     /// Asks `questions` (name → question) about `state`; returns the answers
     /// by name.
     pub async fn ask(&self, state: Value, questions: Value) -> Result<Value, String> {
-        self.ask_with(state, questions).await.map(|(answers, _)| answers)
+        self.try_ask(state, questions).await.map_err(|e| e.to_string())
     }
 
-    /// Like [`Self::ask`], and says which model answered.
-    pub(crate) async fn ask_with(&self, state: Value, questions: Value) -> Result<(Value, Model), String> {
-        self.ask_traced(state, questions).await.map_err(|(_, error)| error)
-    }
-
-    /// Keep the actual service on errors too. A routing failure means no
-    /// provider received the request. Jev can hand a large request to SubQ.
-    pub(crate) async fn ask_traced(&self, state: Value, questions: Value) -> Result<(Value, Model), (Option<Model>, String)> {
-        let model = self.route(estimate_tokens(&state, &questions)).map_err(|e| (None, e))?;
-        let (result, model) = match self.send(model, &state, &questions).await {
-            Err(e) if model == Model::Jev && self.subq.is_some() && e.contains("max_tokens_exceeded") => {
-                (self.send(Model::SubQ, &state, &questions).await, Model::SubQ)
-            }
-            result => (result, model),
-        };
-        result.map(|a| (a, model)).map_err(|e| (Some(model), e))
-    }
-
-    async fn send(&self, model: Model, state: &Value, questions: &Value) -> Result<Value, String> {
-        let key = match model {
-            Model::Jev => self.jev.as_deref(),
-            Model::SubQ => self.subq.as_deref(),
+    /// Like [`Self::ask`], and keeps "too long" apart from other failures.
+    /// A request over the window is never sent.
+    pub(crate) async fn try_ask(&self, state: Value, questions: Value) -> Result<Value, AskError> {
+        if estimate_tokens(&state, &questions) > MAX_TOKENS {
+            return Err(AskError::TooLong);
         }
-        .ok_or_else(|| format!("no {} key is saved", model.name()))?;
-        let mut body = json!({"model": model.id(), "state": state, "questions": questions});
+        self.send(&state, &questions).await
+    }
+
+    async fn send(&self, state: &Value, questions: &Value) -> Result<Value, AskError> {
+        let failed = |e: reqwest::Error| AskError::Failed(format!("{NAME}: {e}"));
+        let mut body = json!({"model": MODEL, "state": state, "questions": questions});
         router::privacy::scrub(&mut body);
         let endpoint = self.fixture_port.map(|p| format!("http://127.0.0.1:{p}/v1/systemone"));
         let mut tries = 0;
@@ -277,28 +191,28 @@ impl Jev {
             self.usage.attempts.fetch_add(1, Ordering::Relaxed);
             let resp = self
                 .http
-                .post(endpoint.as_deref().unwrap_or(model.endpoint()))
-                .bearer_auth(key)
-                .timeout(model.timeout())
+                .post(endpoint.as_deref().unwrap_or(ENDPOINT))
+                .bearer_auth(&self.key)
+                .timeout(TIMEOUT)
                 .json(&body)
                 .send()
                 .await
-                .map_err(|e| format!("{}: {e}", model.name()))?;
+                .map_err(failed)?;
             let status = resp.status();
             // Busy: back off and try again.
             if (status.as_u16() == 429 || status.as_u16() == 529 || status.as_u16() == 503) && tries < 3 {
                 tokio::time::sleep(Duration::from_millis(400 * tries)).await;
                 continue;
             }
-            let v: Value = resp.json().await.map_err(|e| format!("{}: {e}", model.name()))?;
+            let v: Value = resp.json().await.map_err(failed)?;
             if !status.is_success() {
-                let reason = if v.to_string().contains("max_tokens_exceeded") { "max_tokens_exceeded" } else { "request failed" };
-                return Err(format!("{}: HTTP {status} ({reason})", model.name()));
+                // The estimate is rough: Jev can still refuse for length.
+                if v.to_string().contains("max_tokens_exceeded") {
+                    return Err(AskError::TooLong);
+                }
+                return Err(AskError::Failed(format!("{NAME}: HTTP {status} (request failed)")));
             }
             self.usage.calls.fetch_add(1, Ordering::Relaxed);
-            if model == Model::SubQ {
-                self.usage.subq_calls.fetch_add(1, Ordering::Relaxed);
-            }
             if let Some(n) = v["usage"]["input_tokens"].as_u64() {
                 self.usage.input_tokens.fetch_add(n, Ordering::Relaxed);
                 self.usage.reported_input.fetch_add(1, Ordering::Relaxed);
@@ -423,9 +337,8 @@ fn answer_above(resp: &Value, options: usize, floor: f32) -> Result<Option<Decis
     if index >= options {
         return Err(format!("option {index} out of range"));
     }
-    let model = resp["model"].as_str().unwrap_or("jev-latest");
-    let name = if model.starts_with("subq") { "SubQ" } else { "Jev" };
-    Ok(Some(Decision { index, confidence, by: format!("{name} ({model})") }))
+    let model = resp["model"].as_str().unwrap_or(MODEL);
+    Ok(Some(Decision { index, confidence, by: format!("{NAME} ({model})") }))
 }
 
 impl Decider for Jev {
@@ -439,8 +352,8 @@ impl Decider for Jev {
         Box::pin(async move {
             let fallback = fallback.await;
             let asked = async {
-                let (answers, model) = jev.ask_with(body["state"].clone(), body["questions"].clone()).await?;
-                replay_answer(&json!({"answers": answers, "model": model.id()}), n, fallback.as_ref())
+                let answers = jev.ask(body["state"].clone(), body["questions"].clone()).await?;
+                replay_answer(&json!({"answers": answers, "model": MODEL}), n, fallback.as_ref())
             };
             match asked.await {
                 Ok(d) => d,
@@ -481,41 +394,14 @@ mod tests {
     }
 
     #[test]
-    fn long_requests_go_to_subq() {
-        let both = Jev::with_keys(Some("j".into()), Some("s".into()));
-        assert_eq!(both.route(500).unwrap(), Model::Jev);
-        assert_eq!(both.route(100_000).unwrap(), Model::SubQ);
-        assert!(both.route(1_000_000).is_err());
-        let jev_only = Jev::new("j".into());
-        assert!(jev_only.route(100_000).unwrap_err().contains("no SubQ key"));
-        let subq_only = Jev::with_keys(None, Some("s".into()));
-        assert_eq!(subq_only.route(500).unwrap(), Model::SubQ);
+    fn long_requests_are_not_sent() {
         let long = json!("word ".repeat(40_000));
-        assert!(estimate_tokens(&long, &json!({})) > Model::Jev.max_tokens());
-    }
-
-    #[test]
-    fn names_the_model_that_decided() {
-        let v = json!({"model": "subq-snap-preview", "answers": {"pick": {"choice": "0", "probabilities": {"0": 0.9}}}});
-        assert_eq!(answer(&v, 1).unwrap().unwrap().by, "SubQ (subq-snap-preview)");
-    }
-
-    /// Calls the real SubQ with a page too long for Jev; run with
-    /// `cargo test -p rail-browser subq_live -- --ignored`.
-    #[test]
-    #[ignore]
-    fn subq_live() {
-        let key = key_for(Model::SubQ).expect("a SubQ key in the keyring");
+        assert!(estimate_tokens(&long, &json!({})) > MAX_TOKENS);
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
-        let both = Jev::with_keys(api_key(), Some(key));
-        let page = format!(
-            "{}\nQ: Does it come with glue? A: Yes, a small tube of nut glue is in the box.\n{}",
-            "Q: Is it 38 mm wide? A: Yes, it fits a Jazz Bass.\n".repeat(3000),
-            "Review: great tone, easy install.\n".repeat(3000)
-        );
-        let p = rt.block_on(both.yes(&page, "Does the product come with glue?")).unwrap();
-        assert!(p > 0.7, "{p}");
-        assert_eq!(both.subq_calls(), 1);
+        let jev = Jev::new("j".into());
+        assert_eq!(rt.block_on(jev.try_ask(long.clone(), json!({}))), Err(AskError::TooLong));
+        assert_eq!(rt.block_on(jev.ask(long, json!({}))).unwrap_err(), "too long for Jev");
+        assert_eq!(jev.counts().attempts, 0, "nothing reached the network");
     }
 
     /// Calls the real Jev; run with `cargo test -p rail-browser jev_live -- --ignored`.

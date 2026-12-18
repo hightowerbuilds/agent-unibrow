@@ -11,7 +11,7 @@ impl Shell {
             return None;
         }
         if test_hooks::decision_port().is_none()
-            && (!(self.home_keys.jev || self.home_keys.subq)
+            && (!self.home_keys.jev
                 || (router::instance::test() && std::env::var("UNIBROW_ALLOW_JEV").as_deref() != Ok("1")))
         {
             return None;
@@ -108,23 +108,17 @@ impl Shell {
                 self.trace.push(Kind::Info, line.clone(), None);
                 self.notice(line);
             }
-            Event::Answer { id, text, calls, subq_calls, secs, counts } => {
-                use rail_browser::jev::Model;
+            Event::Answer { id, text, calls, secs, counts } => {
+                use rail_browser::jev::{MODEL, NAME};
                 let Some((_, asked, site)) = self.jev_pending.take_if(|p| p.0 == id) else { return };
                 self.push(ItemKind::Assistant, text.clone());
-                let (by, decisions, model) = match (calls - subq_calls, subq_calls) {
-                    (_, 0) => ("Jev", format!("{calls} decisions"), Model::Jev.id().to_owned()),
-                    (0, s) => ("SubQ", format!("{s} decisions"), Model::SubQ.id().to_owned()),
-                    (j, s) => {
-                        ("Jev and SubQ", format!("{j} Jev + {s} SubQ decisions"), format!("{}+{}", Model::Jev.id(), Model::SubQ.id()))
-                    }
-                };
-                self.routes.learned(by, counts);
-                self.push(ItemKind::Note, format!("Answered by {by} on {site} · {decisions} · {secs:.1} s · no Claude tokens"));
+                let decisions = format!("{calls} decisions");
+                self.routes.learned(NAME, counts);
+                self.push(ItemKind::Note, format!("Answered by {NAME} on {site} · {decisions} · {secs:.1} s · no Claude tokens"));
                 self.trace.push(
                     Kind::Assistant,
                     format!("Turn finished (jev, {decisions}, {secs:.1} s on {site})"),
-                    Some(format!("{text}\n\nmodel: {model}")),
+                    Some(format!("{text}\n\nmodel: {MODEL}")),
                 );
                 self.jev_context.push(format!("User: {asked}\nApp: {text}"));
                 self.set_busy(false, "", cx);
@@ -133,11 +127,11 @@ impl Shell {
             Event::Page { id, answer, secs, counts } => {
                 use rail_browser::tools::{PageAnswer, PageStatus};
                 let Some((_, asked, site)) = self.jev_pending.take_if(|p| p.0 == id) else { return };
-                let PageAnswer { text, status, provider, mut detail } = answer;
-                let service = provider.map(|p| p.name()).unwrap_or("No provider");
+                let PageAnswer { text, status, asked: reached_jev, mut detail } = answer;
+                let service = if reached_jev { rail_browser::jev::NAME } else { "No provider" };
                 let outcome = status.label();
                 self.routes.learned(outcome, counts);
-                detail["provider"] = serde_json::json!(provider.map(|p| p.name()));
+                detail["provider"] = serde_json::json!(reached_jev.then_some(rail_browser::jev::NAME));
                 detail["status"] = serde_json::json!(outcome);
                 let reference = detail["passage"].as_u64().map(|n| format!(" · passage {n}")).unwrap_or_default();
                 let note = format!("{service} · {outcome}{reference}");
@@ -146,7 +140,7 @@ impl Shell {
                 self.push(ItemKind::Note, format!("{note} · {site} · {secs:.1} s"));
                 let complete = matches!(status, PageStatus::Supported | PageStatus::NotStated);
                 let result = if complete { "jev" } else { "jev incomplete" };
-                let model = provider.map(|p| p.id()).unwrap_or("No provider");
+                let model = if reached_jev { rail_browser::jev::MODEL } else { "No provider" };
                 self.trace.push(Kind::Assistant, format!("Turn finished ({result}, {note})"), Some(format!("{text}\n\nmodel: {model}")));
                 if complete {
                     self.jev_context.push(format!("User: {asked}\nApp: {text}"));

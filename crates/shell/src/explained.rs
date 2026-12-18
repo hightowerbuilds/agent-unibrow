@@ -176,8 +176,7 @@ const FOCUS: &[Section] = &[
             "Questions about a product (\"does it come with glue?\", \"what's the warranty?\") are answered from \
              its page: the reply quotes the part of the page that answers it. If the page doesn't say, Claude \
              takes it.",
-            "Long pages go to SubQ, a decision model that reads up to 384K tokens at once (about a whole \
-             book), for a fraction of a cent. The note under each answer says which model answered.",
+            "A page too long for Jev to read goes to Claude as well.",
             "The Jev button on the site turns it off and on. View shows what it learned.",
         ])],
     },

@@ -40,7 +40,7 @@ impl Shell {
         if let Some(r) = &self.recap_preview {
             let prompt = r.display.as_ref().unwrap_or(&r.text).clone();
             if let Some(site) = &r.site {
-                card = card.child("Share with Jev or SubQ Snap").child(format!(
+                card = card.child("Share with Jev").child(format!(
                     "Your question and page or search results from {}. No chat history, visits or attachments.",
                     site.site
                 ));

@@ -227,13 +227,16 @@ fn settings_tab_holds_models_credentials_appearance_and_explained(cx: &mut TestA
     // Credentials: status in words for every service, built from yes/no only.
     click(cx, "settings-sub-credentials");
     shell.update(cx, |s, _| {
-        s.home_keys = home::Keys { anthropic: false, jev: true, subq: false, gmail_client: false, gmail_signed_in: false }
+        s.home_keys = home::Keys { anthropic: false, jev: true, gmail_client: false, gmail_signed_in: false }
     });
     let text = shell.read_with(cx, |s, _| s.credential_text());
-    for expected in ["Claude Code", "Codex", "OpenCode", "Anthropic API key | Not saved", "Jev | Key saved", "SubQ | No key", "Google"] {
+    for expected in ["Claude Code", "Codex", "OpenCode", "Anthropic API key | Not saved", "Jev | Key saved", "Google"] {
         assert!(text.contains(expected), "{expected} missing from:\n{text}");
     }
-    assert!(text.contains("account subq"), "a missing key says how to save one:\n{text}");
+    shell.update(cx, |s, _| s.home_keys.jev = false);
+    let text = shell.read_with(cx, |s, _| s.credential_text());
+    assert!(text.contains("Jev | No key"), "{text}");
+    assert!(text.contains("account jev"), "a missing key says how to save one:\n{text}");
 
     // Appearance: the sidebar width steps and resets.
     click(cx, "settings-sub-appearance");

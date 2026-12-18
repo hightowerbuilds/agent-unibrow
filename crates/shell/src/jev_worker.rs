@@ -1,6 +1,6 @@
 //! Runs Jev work (roadmap Phase 12) on its own thread: learning focus sites,
 //! and handling requests about learned sites without Claude. Decisions too
-//! long for Jev (whole pages) go to SubQ.
+//! long for Jev (whole long pages) go to Claude.
 //!
 //! Like the watch checker, it has its own Tokio runtime, so it works
 //! whether or not an agent is running.
@@ -32,12 +32,11 @@ pub enum Event {
     Progress { site: String, line: String },
     /// Learning finished: what the site can do now, or why it failed.
     Learned { site: String, result: Result<Vec<&'static str>, String> },
-    /// A request handled by Jev; `subq_calls` of the `calls` went to SubQ.
+    /// A request handled by Jev.
     Answer {
         id: u64,
         text: String,
         calls: u64,
-        subq_calls: u64,
         secs: f32,
         counts: Counts,
     },
@@ -55,8 +54,8 @@ pub enum Event {
     },
 }
 
-const NO_KEY: &str = "No Jev or SubQ key saved. Save one with: secret-tool store --label=\"agent-unibrow Jev key\" \
-                      service agent-unibrow-models account jev (or account subq for SubQ)";
+const NO_KEY: &str = "No Jev key saved. Save one with: secret-tool store --label=\"agent-unibrow Jev key\" \
+                      service agent-unibrow-models account jev";
 
 pub fn spawn(store: Arc<Browsing>, bridge: BrowserBridge) -> (async_channel::Sender<Job>, async_channel::Receiver<Event>) {
     let (job_tx, jobs) = async_channel::unbounded::<Job>();
@@ -84,7 +83,7 @@ pub fn spawn(store: Arc<Browsing>, bridge: BrowserBridge) -> (async_channel::Sen
                                     None => Event::Fallback {
                                         id,
                                         counts: Counts::default(),
-                                        reason: "no Jev or SubQ key is saved".into(),
+                                        reason: "no Jev key is saved".into(),
                                     },
                                     Some(jev) => match jev_handle(&bridge, &jev, &site, &text, &page).await {
                                         Ok(Handled::Answer { text }) => {
@@ -93,7 +92,6 @@ pub fn spawn(store: Arc<Browsing>, bridge: BrowserBridge) -> (async_channel::Sen
                                                 text,
                                                 calls: jev.calls(),
                                                 counts: jev.counts(),
-                                                subq_calls: jev.subq_calls(),
                                                 secs: started.elapsed().as_secs_f32(),
                                             }
                                         }

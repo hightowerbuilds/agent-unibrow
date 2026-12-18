@@ -283,24 +283,17 @@ impl Shell {
             state: if keys.anthropic { "Saved in the keyring".into() } else { "Not saved".into() },
             help: "Only the API key agent uses it. Unibrow asks for it when that agent is chosen.".into(),
         });
-        for (id, name, account, ready) in [("credential-jev", "Jev", "jev", keys.jev), ("credential-subq", "SubQ", "subq", keys.subq)] {
-            rows.push(Status {
-                id,
-                name,
-                ready,
-                state: if ready { "Key saved".into() } else { "No key".into() },
-                help: if ready {
-                    match name {
-                        "Jev" => "Answers on focus sites it has learned, without Claude.".into(),
-                        _ => "Answers questions about the open page, without Claude.".into(),
-                    }
-                } else {
-                    format!(
-                        "Save one in a terminal: secret-tool store --label=\"agent-unibrow {name} key\" service agent-unibrow-models account {account}"
-                    )
-                },
-            });
-        }
+        rows.push(Status {
+            id: "credential-jev",
+            name: "Jev",
+            ready: keys.jev,
+            state: if keys.jev { "Key saved".into() } else { "No key".into() },
+            help: if keys.jev {
+                "Answers on focus sites it has learned, without Claude.".into()
+            } else {
+                "Save one in a terminal: secret-tool store --label=\"agent-unibrow Jev key\" service agent-unibrow-models account jev".into()
+            },
+        });
         rows.push(Status {
             id: "credential-google",
             name: "Google (Gmail and Calendar)",

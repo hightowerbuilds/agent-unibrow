@@ -159,10 +159,10 @@ impl Gate {
         }
         let state = key.clone();
         let started = Instant::now();
-        let asked = tokio::time::timeout(ANSWER_WITHIN, jev.ask_with(json!(state), questions())).await;
+        let asked = tokio::time::timeout(ANSWER_WITHIN, jev.ask(json!(state), questions())).await;
         let ms = started.elapsed().as_millis() as u64;
         let a = match asked {
-            Ok(Ok((answers, model))) => Assessment { ms, ..parse(&answers, &format!("{} ({})", model.name(), model.id())) },
+            Ok(Ok(answers)) => Assessment { ms, ..parse(&answers, &format!("{} ({})", crate::jev::NAME, crate::jev::MODEL)) },
             Ok(Err(e)) => Assessment { ms, ..Assessment::none(e) },
             Err(_) => Assessment { ms, ..Assessment::none(format!("no answer within {} s", ANSWER_WITHIN.as_secs())) },
         };
@@ -439,10 +439,10 @@ impl Gate {
         };
         let state = verify_evidence(&check);
         let started = Instant::now();
-        let asked = tokio::time::timeout(ANSWER_WITHIN, jev.ask_with(json!(state), verify_questions())).await;
+        let asked = tokio::time::timeout(ANSWER_WITHIN, jev.ask(json!(state), verify_questions())).await;
         let ms = started.elapsed().as_millis() as u64;
         let o = match asked {
-            Ok(Ok((answers, model))) => Outcome { ms, ..parse_outcome(&answers, &format!("{} ({})", model.name(), model.id())) },
+            Ok(Ok(answers)) => Outcome { ms, ..parse_outcome(&answers, &format!("{} ({})", crate::jev::NAME, crate::jev::MODEL)) },
             Ok(Err(e)) => Outcome { ms, ..Outcome::none(e) },
             Err(_) => Outcome { ms, ..Outcome::none(format!("no answer within {} s", ANSWER_WITHIN.as_secs())) },
         };

@@ -3,8 +3,8 @@
 //! - **History**: every page the embedded browser shows (time, URL, title,
 //!   site), searchable by text, site and date.
 //! - **Focus sites**: sites the user has singled out. Agents see this list
-//!   with every message and can look it up with a tool. It is the scope later
-//!   decision models (Jev) and long-context models (SubQ) work within.
+//!   with every message and can look it up with a tool. It is the scope the
+//!   decision model (Jev) works within.
 //!
 //! - **Watches**: pages the app re-checks on a schedule ("tell me when
 //!   this price drops"). The app's checker loads them in the background and

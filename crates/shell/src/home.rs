@@ -452,7 +452,6 @@ pub fn commands() -> async_channel::Receiver<Cmd> {
 pub struct Keys {
     pub anthropic: bool,
     pub jev: bool,
-    pub subq: bool,
     pub gmail_client: bool,
     pub gmail_signed_in: bool,
 }
@@ -461,11 +460,9 @@ impl Keys {
     /// Looks them up. Reads the keyring, so the shell calls this at startup
     /// and when a key changes, never per request.
     pub fn check(anthropic: bool) -> Self {
-        use rail_browser::jev::{Model, key_for};
         Keys {
             anthropic,
-            jev: key_for(Model::Jev).is_some(),
-            subq: key_for(Model::SubQ).is_some(),
+            jev: rail_browser::jev::api_key().is_some(),
             gmail_client: !crate::experiment() && rail_api::client_secret_path().is_some_and(|p| p.exists()),
             gmail_signed_in: !crate::experiment() && rail_api::google_signed_in(),
         }
@@ -613,7 +610,7 @@ pub fn state(store: &Browsing, chats: Option<&chats::Chats>, status: &Status) ->
             "agent": status.agent, "model": status.model, "busy": status.busy,
             "backend": status.backend, "model_id": status.model_id, "choices": choices,
             "keys": {
-                "anthropic": k.anthropic, "jev": k.jev, "subq": k.subq,
+                "anthropic": k.anthropic, "jev": k.jev,
                 "gmail": if k.gmail_signed_in { "signed in" } else if k.gmail_client { "set up, not signed in" } else { "not set up" },
             },
         },
@@ -993,7 +990,7 @@ mod tests {
         assert_eq!(v["status"]["keys"]["jev"], true);
         assert_eq!(v["status"]["keys"]["gmail"], "not set up");
         // Keys are only ever yes or no.
-        for k in ["anthropic", "jev", "subq"] {
+        for k in ["anthropic", "jev"] {
             assert!(v["status"]["keys"][k].is_boolean());
         }
     }
