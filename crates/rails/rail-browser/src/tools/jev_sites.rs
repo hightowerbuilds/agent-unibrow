@@ -24,8 +24,7 @@ use super::extract::{BgPage, run_js};
 use crate::BrowserBridge;
 use crate::jev::{AskError, Jev, NAME};
 use browsing::jev_sites::{JevSite, JevSkills};
-use browsing::sitemap::{page_kind, url_pattern};
-use browsing::{Browsing, HistoryQuery};
+use browsing::sitemap::url_pattern;
 use serde_json::{Value, json};
 use std::collections::BTreeMap;
 use std::time::Duration;
@@ -62,42 +61,15 @@ fn s<'a>(v: &'a Value, k: &str) -> &'a str {
 
 // ------------------------------------------------------------ learning
 
-/// The search address in a URL like `/search?q=tusq+nut`, with `{q}` for
-/// the words, and the words searched.
-fn template_from(url: &str) -> Option<(String, String)> {
-    let u = url::Url::parse(url).ok()?;
-    let (key, val) = u
-        .query_pairs()
-        .find(|(k, v)| QUERY_KEYS.contains(&k.to_ascii_lowercase().as_str()) && v.chars().any(char::is_alphabetic))?;
-    let mut base = u.clone();
-    base.set_query(None);
-    base.set_fragment(None);
-    Some((format!("{base}?{key}={{q}}"), val.to_string()))
-}
-
-/// Ways to search the site, best first: from the user's own searches there,
-/// from its search box (Jev picks which box), then common addresses.
+/// Learn from the live site only. Never replay a private past search.
 async fn search_candidates(
     page: &BgPage,
-    store: &Browsing,
     jev: &Jev,
     site: &str,
     home: &str,
     log: &mut Vec<String>,
-) -> (Vec<String>, Option<String>) {
+) -> Vec<String> {
     let mut out: Vec<String> = Vec::new();
-    let mut query = None;
-    let visits = store.history(&HistoryQuery { site: Some(site.to_string()), limit: 300, ..Default::default() });
-    for v in &visits {
-        if page_kind(&url_pattern(&v.url), &v.title) != "search" {
-            continue;
-        }
-        if let Some((t, q)) = template_from(&v.url) && !out.contains(&t) {
-            log.push(format!("Search: found one of your searches here (“{q}”)"));
-            query.get_or_insert(q);
-            out.push(t);
-        }
-    }
     let inputs = page.eval_expr(FORMS_JS).await.ok().and_then(|v| v.as_array().cloned()).unwrap_or_default();
     let usable: Vec<&Value> = inputs.iter().filter(|i| s(i, "method") == "get" && !s(i, "action").is_empty()).collect();
     if !usable.is_empty() {
@@ -147,7 +119,7 @@ async fn search_candidates(
             }
         }
     }
-    (out, query)
+    out
 }
 
 /// One search result as the page lists it.
@@ -193,7 +165,6 @@ fn result_pattern(results: &[Result_]) -> Option<String> {
 /// gets a line per finding. Errors only when nothing usable was learned.
 pub async fn learn(
     bridge: &BrowserBridge,
-    store: &Browsing,
     jev: &Jev,
     site: &str,
     start: Option<&str>,
@@ -217,14 +188,13 @@ pub async fn learn(
 
     // Search.
     let mut found_log = Vec::new();
-    let (candidates, history_query) = search_candidates(&page, store, jev, site, &home, &mut found_log).await;
+    let candidates = search_candidates(&page, jev, site, &home, &mut found_log).await;
     for l in found_log {
         say(&mut log, l);
     }
-    // Things to search for: the user's own search here, then what the
-    // site's links name (Jev's pick of a product first).
+    // Search for a product named by the site's links.
     let title = s(&home_links, "title").to_lowercase();
-    let mut queries: Vec<String> = history_query.into_iter().collect();
+    let mut queries: Vec<String> = Vec::new();
     let options: Vec<String> = links
         .iter()
         .filter(|(_, _, area)| area == "main" || area == "nav")
@@ -1037,13 +1007,6 @@ mod tests {
         assert!(!spans.iter().any(|s| s.to_lowercase().contains("sweetwater")));
         assert!(!spans.iter().any(|s| s.starts_with("a ") || s.ends_with(" on")));
         assert_eq!(site_words("guitar-center.com"), vec!["guitar", "center"]);
-    }
-
-    #[test]
-    fn search_templates_from_history() {
-        let (t, q) = template_from("https://www.sweetwater.com/store/search?s=tusq+nut&sb=popular").unwrap();
-        assert_eq!((t.as_str(), q.as_str()), ("https://www.sweetwater.com/store/search?s={q}", "tusq nut"));
-        assert!(template_from("https://x.com/item/123").is_none());
     }
 
     #[test]

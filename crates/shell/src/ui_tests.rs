@@ -378,3 +378,134 @@ fn icon_buttons_say_their_name_on_hover_and_on_keyboard_focus(cx: &mut TestAppCo
     assert_eq!(store.bookmarks().len(), 1, "the click removes that bookmark");
     assert!(!cx.update(|window, _| focus.is_focused(window)), "the click leaves focus where it was");
 }
+
+#[gpui::test]
+fn ad_dashboard_is_native_and_opt_in(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let store = Arc::new(Browsing::in_memory());
+    store.record_visit(1, "https://unrelated.example/", "Earlier", false);
+    let (shell, cx) = open(cx, store.clone());
+    cx.simulate_resize(size(px(1100.), px(1100.)));
+    click(cx, "tab-history");
+    click(cx, "ad-open");
+    assert!(shell.read_with(cx, |s, _| s.popped_out && s.history_sub == HistorySub::AdProfile));
+    let path = Browsing::default_path().with_file_name("ad-profile.sqlite3");
+    assert!(!path.exists());
+    cx.simulate_resize(size(px(760.), px(920.)));
+    for id in ["ad-dashboard", "ad-privacy", "ad-activity", "ad-back", "ad-cart"] {
+        let button = bounds(cx, id);
+        assert!(
+            button.left() >= px(0.) && button.right() <= px(760.) && button.bottom() <= px(920.),
+            "{id}"
+        );
+    }
+    cx.simulate_resize(size(px(1100.), px(1100.)));
+    cx.run_until_parked();
+    click(cx, "ad-cart");
+    bounds(cx, "ad-reset");
+    click(cx, "ad-why-0");
+    click(cx, "ad-setup");
+    click(cx, "ad-enable");
+    let count = || {
+        rusqlite::Connection::open(&path)
+            .unwrap()
+            .query_row("SELECT count(*) FROM activity", [], |r| r.get::<_, i64>(0))
+            .unwrap()
+    };
+    assert_eq!(count(), 0, "no backfill");
+    let browser = shell.read_with(cx, |s, _| s.browser.clone());
+    let visit = |cx: &mut VisualTestContext| {
+        browser.update(cx, |_, cx| {
+            cx.emit(ad_profile::Observation::from_url("https://reverb.com/cart").unwrap())
+        });
+        cx.run_until_parked();
+    };
+    click(cx, "ad-pause");
+    visit(cx);
+    assert_eq!(count(), 0);
+    click(cx, "ad-resume");
+    visit(cx);
+    assert_eq!(count(), 1);
+    click(cx, "ad-activity");
+    let registry = shell.update(cx, |s, _| {
+        let mut registry = Registry::new();
+        s.register_normal_tools(&mut registry);
+        registry
+    });
+    let definitions = serde_json::to_string(&registry.definitions(false)).unwrap();
+    assert!(!definitions.contains("ad_profile") && !definitions.contains("strings.example"));
+    let history =
+        futures::executor::block_on(registry.get("browser_history").unwrap().call(serde_json::json!({}))).unwrap();
+    assert!(history.content.contains("unrelated.example"));
+    assert!(!history.content.contains("reverb.com"));
+    click(cx, "ad-privacy");
+    click(cx, "ad-site-reverb.com");
+    visit(cx);
+    assert_eq!(count(), 0);
+    click(cx, "ad-site-reverb.com");
+    visit(cx);
+    assert_eq!(count(), 1);
+    click(cx, "ad-back");
+    click(cx, "history-clear");
+    click(cx, "history-confirm");
+    assert_eq!(count(), 0);
+    assert!(store.history(&Default::default()).is_empty());
+    click(cx, "ad-open");
+    click(cx, "ad-privacy");
+    click(cx, "ad-delete");
+    click(cx, "ad-confirm-delete");
+    visit(cx);
+    assert_eq!(count(), 0);
+    assert_eq!(traced(&shell, cx, "strings.example"), 0);
+    assert_eq!(traced(&shell, cx, "reverb.com"), 0);
+}
+
+#[gpui::test]
+fn running_chats_keep_separate_pages_replies_and_approvals(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
+    let (first, pane) = shell.update(cx, |s, cx| {
+        s.push(ItemKind::User, "First chat".into());
+        s.set_busy(true, "Reading", cx);
+        (s.chat_id, s.browser.clone())
+    });
+    redraw(cx);
+    click(cx, "chat-new");
+    shell.update(cx, |s, cx| {
+        let second = s.chat_id;
+        assert_ne!(first, second);
+        assert_ne!(pane, s.browser);
+        s.push(ItemKind::User, "Second chat".into());
+        s.set_busy(true, "Working", cx);
+        s.route_event(first, AgentEvent::TextDelta("First reply. ".into()), cx);
+        let request = |respond| AgentEvent::ApprovalNeeded {
+            id: "approval-1".into(), name: "browser_click".into(), reason: "Test".into(),
+            description: "Test".into(), image: None, respond,
+        };
+        let (one, mut answer_one) = futures::channel::oneshot::channel();
+        let (two, mut answer_two) = futures::channel::oneshot::channel();
+        s.route_event(first, request(one), cx);
+        assert!(s.approvals.is_empty());
+        assert!(s.background[&first].waiting(cx));
+        s.route_event(second, request(two), cx);
+        let stale = s.approvals[0].id.clone();
+        assert!(s.items.iter().all(|i| !i.text.contains("First reply")));
+        s.close_chat(first, true, cx);
+        assert!(s.chats.get(first).is_some());
+        s.switch_chat(first, cx);
+        assert_eq!(s.browser, pane);
+        assert!(s.items.iter().any(|i| i.text.contains("First reply")));
+        s.resolve(&stale, Approval::Approve, cx);
+        assert_eq!(answer_one.try_recv().unwrap(), None);
+        let id = s.approvals[0].id.clone();
+        s.resolve(&id, Approval::Deny, cx);
+        assert_eq!(answer_one.try_recv().unwrap(), Some(Approval::Deny));
+        assert_eq!(answer_two.try_recv().unwrap(), None);
+        s.route_event(second, AgentEvent::Done {
+            stop_reason: "cancelled".into(), model: None, usage: serde_json::Value::Null,
+        }, cx);
+        assert!(s.busy);
+        assert!(!s.background[&second].busy);
+        s.prepare_exit(cx);
+    });
+}

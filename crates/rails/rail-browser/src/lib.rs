@@ -14,6 +14,7 @@ pub mod app_pages;
 pub mod bridge;
 pub mod jev;
 mod handlers;
+mod manual;
 pub mod keys;
 mod keymap;
 pub mod permissions;
@@ -266,6 +267,7 @@ pub fn downloads_dir() -> PathBuf {
 /// Everything the UI shows about a page, updated by CEF callbacks.
 #[derive(Default)]
 pub struct ViewState {
+    pub(crate) manual: manual::Manual,
     /// The page's favicon, BGRA, once downloaded; `favicon_seq` changes
     /// whenever it does (including when it's cleared).
     pub favicon: Option<Frame>,

@@ -53,6 +53,9 @@ impl Tool for Downloads {
 /// huge download isn't loaded whole.
 pub(super) fn read_download_text(path: &std::path::Path, max_chars: usize) -> Result<String, String> {
     use std::io::Read;
+    if router::instance::private_database(path) {
+        return Err("Private browser databases are off limits.".into());
+    }
     let limit = (max_chars as u64 + 1) * 4;
     use std::os::unix::fs::{MetadataExt, OpenOptionsExt};
     let meta = std::fs::symlink_metadata(path).map_err(|_| "File unavailable.")?;
@@ -229,6 +232,9 @@ impl Tool for Upload {
                 None => std::path::PathBuf::from(raw),
             };
             let path = expanded.canonicalize().map_err(|_| format!("There's no file at {raw}."))?;
+            if router::instance::private_database(&path) {
+                return Err("Private browser databases cannot be uploaded.".into());
+            }
             if !path.is_file() {
                 return Err(format!("{} isn't a file.", path.display()));
             }

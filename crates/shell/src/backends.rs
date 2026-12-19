@@ -200,6 +200,7 @@ impl Shell {
         registry.add_rail(&rail_files::FilesRail::new((*self.files_cfg).clone()));
         registry.add_tool(chats::TaskProgress::new(self.chats.clone(), self.chat_id));
         registry.add_tool(Arc::new(home::Customize));
+        registry.add_tool(Arc::new(browser_pane::playlist::Compile));
         for n in &notes {
             self.trace.push(Kind::Info, n.clone(), None);
         }
@@ -250,9 +251,10 @@ impl Shell {
             Some((self.chats.clone(), self.chat_id)),
         );
         self.agent = Some(handle);
+        let owner = self.chat_id;
         self._events = Some(cx.spawn(async move |this, cx| {
             while let Ok(ev) = events.recv().await {
-                if this.update(cx, |shell, cx| shell.on_event(ev, cx)).is_err() {
+                if this.update(cx, |shell, cx| shell.route_event(owner, ev, cx)).is_err() {
                     break;
                 }
             }

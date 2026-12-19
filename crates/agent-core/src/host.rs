@@ -131,6 +131,7 @@ impl ToolHost {
                 summary: crate::first_line(&content),
                 content: content.clone(),
                 evidence: Vec::new(),
+                page_labels: Vec::new(),
                 changes: Vec::new(),
             });
             Outcome { content, is_error: true, images: Vec::new() }
@@ -184,6 +185,12 @@ impl ToolHost {
         };
         if plan.expanded(&name, site.as_deref(), &input) {
             reason = Some(format!("Beyond the reviewed plan · {} ", reason.unwrap_or_else(|| "new destination".into())));
+        }
+        if router::shares_history(&name) {
+            reason = Some(match reason {
+                Some(r) => format!("Share browsing history once? {r}"),
+                None => "Share browsing history once?".into(),
+            });
         }
         let mut direct = None;
         if commits {
@@ -240,6 +247,9 @@ impl ToolHost {
                     }
                     return fail("The user declined this action.".into());
                 }
+                Approval::AlwaysAllow if router::shares_history(&name) => {
+                    return fail("History requires one-time approval.".into());
+                }
                 Approval::AlwaysAllow => {
                     let mut policy = self.policy.lock().expect("policy lock");
                     if tool.effect() == Effect::Commit {
@@ -258,6 +268,9 @@ impl ToolHost {
         if account.is_some() && (tool.approval_account().await.ok().flatten() != account || !self.steering.current(revision)) {
             if let Some(action) = &mut direct {
                 let _ = action.record("withdrawn", "Account changed or unavailable");
+            }
+            if router::shares_history(&name) {
+                return fail("The working tab changed or became unavailable. History was not shared.".into());
             }
             return fail("The sending account changed or could not be verified. Nothing was sent.".into());
         }
@@ -326,6 +339,7 @@ impl ToolHost {
                     summary: out.summary,
                     content: out.content.clone(),
                     evidence,
+                    page_labels: out.page_labels,
                     changes: out.changes,
                 });
                 Outcome { content: out.content, is_error: false, images: out.images }
@@ -470,7 +484,11 @@ impl Approver for CallApprover {
                 reason = format!("Purchase: {reason}");
                 if over_limit {
                     let limit = limit.map(|l| format!("${l:.2}")).unwrap_or_default();
-                    reason.push_str(&format!(" (over your {limit} limit for approving purchases automatically)"));
+                    if pu.amount.is_none() {
+                        reason.push_str(&format!(" (unknown amount, check your {limit} limit)"));
+                    } else {
+                        reason.push_str(&format!(" (over your {limit} limit)"));
+                    }
                 }
             }
             let plan = host.control.plan.lock().unwrap().clone();
@@ -500,8 +518,8 @@ impl Approver for CallApprover {
             if retry {
                 reason.push_str(" · Previous result unresolved. Check before submitting again.");
             }
-            if purchase.is_some() && let Some(quote) = host.control.quote.lock().unwrap().as_ref() {
-                let note = if quote.url == checkout { "Quoted checkout" } else { "Different checkout · verify merchant and terms" };
+            if let Some(pu) = &purchase && let Some(quote) = host.control.quote.lock().unwrap().as_ref() {
+                let note = quote.review(&checkout, pu);
                 description = format!("{note}\n{}\nCurrent {description}", quote.terms);
             }
             let target = if purchase.is_some() {

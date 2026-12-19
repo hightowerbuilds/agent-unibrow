@@ -34,6 +34,29 @@ pub(crate) fn init(conn: &Connection) -> rusqlite::Result<()> {
              at INTEGER NOT NULL
          );",
     )?;
+    // The browsing database is independently restorable. Keep its own replica
+    // and advance its clock in the same transaction as each inserted version.
+    for column in ["replica TEXT", "lamport INTEGER"] {
+        if !conn.column_exists(None, "playbook_versions", column.split_whitespace().next().unwrap())? {
+            conn.execute(&format!("ALTER TABLE playbook_versions ADD COLUMN {column}"), [])?;
+        }
+    }
+    conn.execute_batch(
+        "CREATE TABLE IF NOT EXISTS playbook_clock (
+             id INTEGER PRIMARY KEY CHECK(id=1), replica TEXT NOT NULL, tick INTEGER NOT NULL
+         );
+         INSERT OR IGNORE INTO playbook_clock VALUES(1, lower(hex(randomblob(16))), 0);
+         UPDATE playbook_versions SET replica=(SELECT replica FROM playbook_clock), lamport=id
+             WHERE lamport IS NULL;
+         UPDATE playbook_clock SET tick=max(tick, coalesce((SELECT max(lamport) FROM playbook_versions),0));
+         CREATE UNIQUE INDEX IF NOT EXISTS version_op ON playbook_versions(replica,lamport);
+         CREATE TRIGGER IF NOT EXISTS stamp_version AFTER INSERT ON playbook_versions
+         WHEN new.lamport IS NULL BEGIN
+             UPDATE playbook_clock SET tick=tick+1;
+             UPDATE playbook_versions SET (replica,lamport)=(SELECT replica,tick FROM playbook_clock)
+                 WHERE id=new.id;
+         END;",
+    )?;
     // Older databases: the playbook's current version, and a first version
     // for each playbook saved before versions were kept.
     let _ = conn.execute("ALTER TABLE playbooks ADD COLUMN version INTEGER NOT NULL DEFAULT 1", []);
@@ -76,6 +99,8 @@ impl VersionKind {
 /// One version of a playbook.
 #[derive(Clone, Debug)]
 pub struct PlaybookVersion {
+    pub replica: String,
+    pub lamport: i64,
     pub site: String,
     pub name: String,
     pub version: i64,
@@ -101,10 +126,12 @@ fn version_row(r: &rusqlite::Row) -> rusqlite::Result<PlaybookVersion> {
         params: serde_json::from_str(&params).unwrap_or_default(),
         steps: serde_json::from_str(&steps).unwrap_or_default(),
         at: when(r.get(8)?),
+        replica: r.get(9)?,
+        lamport: r.get(10)?,
     })
 }
 
-const VERSION_COLUMNS: &str = "site, name, version, kind, from_version, description, params, steps, at";
+const VERSION_COLUMNS: &str = "site, name, version, kind, from_version, description, params, steps, at, replica, lamport";
 
 /// The number the next version of `site`/`name` gets.
 pub(crate) fn next_version(conn: &Connection, site: &str, name: &str) -> i64 {
@@ -243,6 +270,10 @@ mod tests {
         let versions = b.playbook_versions("shop.example", "BUY");
         assert_eq!(versions.iter().map(|v| (v.version, v.description.as_str())).collect::<Vec<_>>(), [(2, "Second way"), (1, "First way")]);
 
+        assert!(!versions[0].replica.is_empty());
+        assert_eq!(versions[0].replica, versions[1].replica);
+        assert!(versions[0].lamport > versions[1].lamport);
+
         // Each run records the version that ran.
         b.record_playbook_run(&pb, Ok(()));
         b.record_playbook_run(&pb, Err("the page changed".into()));
@@ -253,6 +284,7 @@ mod tests {
         let back = b.restore_playbook("shop.example", "buy", 1).unwrap();
         assert_eq!((back.version, back.description.as_str(), back.runs), (3, "First way", 0));
         let v3 = &b.playbook_versions("shop.example", "buy")[0];
+        assert!(v3.lamport > versions[0].lamport);
         assert_eq!((v3.kind, v3.from_version), (VersionKind::Restored, Some(1)));
         assert!(b.restore_playbook("shop.example", "buy", 9).is_err());
     }

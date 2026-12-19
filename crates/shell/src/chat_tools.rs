@@ -208,7 +208,7 @@ impl Shell {
                 .flex_1()
                 .min_w(px(0.))
                 .cursor_pointer()
-                .on_click(cx.listener(move |this, _, _, cx| this.switch_chat(id, cx)))
+                .on_click(cx.listener(move |this, _, window, cx| this.switch_from_strip(id, window, cx)))
                 .child(
                     div()
                         .text_sm()
@@ -287,6 +287,16 @@ impl Shell {
                     let _ = cx.update_window(handle, |_, window, _| window.remove_window());
                     return;
                 }
+                if step == "parallel" {
+                    let _ = cx.update_window(handle, |_, window, cx| {
+                        let _ = this.update(cx, |s, cx| {
+                            s.new_chat(window, cx);
+                            window.refresh();
+                        });
+                        window.draw(cx).clear();
+                    });
+                    continue;
+                }
                 if step == "idle" {
                     for _ in 0..120 {
                         if !this.update(cx, |s, _| s.busy).unwrap_or(false) {
@@ -342,8 +352,29 @@ impl Shell {
                 "Answered restore prompt".into()
             }
             "desktop" => "Desktop test".into(),
+            "parallel-check" => {
+                let Some((&other, state)) = self.background.iter().next() else { return };
+                eprintln!("parallel locations: {:?} {:?}", state.browser.read(cx).location(), self.browser.read(cx).location());
+                let distinct = state.browser != self.browser
+                    && state.browser.read(cx).location().0.ends_with("/one")
+                    && self.browser.read(cx).location().0.ends_with("/two");
+                let waiting = state.waiting(cx);
+                let foreground = self.chat_id;
+                self.switch_chat(other, cx);
+                format!("separate pages={distinct} waiting={waiting} switched={} approvals={}", self.chat_id != foreground, self.approvals.len())
+            }
+            "parallel-page" => {
+                self.browser.update(cx, |b,cx| b.navigate(arg,cx));
+                "Second page".into()
+            }
+
+            "ad-dashboard" => {
+                self.open_ad_profile(cx);
+                "Opened simulation".into()
+            }
             "sample-approval" => {
                 let (respond, answer) = futures::channel::oneshot::channel();
+                let owner = id;
                 let id = "desktop-test-only".to_string();
                 self.set_busy(true, "Waiting for approval", cx);
                 self.on_event(agent_core::AgentEvent::ApprovalNeeded {
@@ -355,8 +386,8 @@ impl Shell {
                 cx.spawn(async move |this,cx| {
                     let approval = answer.await.unwrap_or(agent_core::Approval::Deny);
                     let _ = this.update(cx, |s,cx| {
-                        s.on_event(agent_core::AgentEvent::ApprovalDecided {id, name:"browser_click".into(),approval},cx);
-                        s.set_busy(false,"",cx);
+                        s.route_event(owner, agent_core::AgentEvent::ApprovalDecided {id, name:"browser_click".into(),approval},cx);
+                        if owner == s.chat_id { s.set_busy(false,"",cx); }
                         cx.notify();
                     });
                 }).detach();

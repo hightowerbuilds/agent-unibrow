@@ -173,6 +173,7 @@ impl BrowserPane {
         if busy && !self.agent_busy && self.agent_tab.is_none() {
             self.agent_tab = self.tabs.get(self.active).map(|t| AgentTab { id: t.id, chosen: false });
         }
+        self.cancel_manual();
         self.agent_busy = busy;
         if !busy {
             self.agent_driving = false;

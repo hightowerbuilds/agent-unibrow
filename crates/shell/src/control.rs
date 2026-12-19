@@ -50,6 +50,11 @@ fn guarded(text: &str, actions: &[&Operation]) -> String {
                     "payment was successful",
                     "payment is successful",
                     "order confirmed",
+                    "order was confirmed",
+                    "booking was confirmed",
+                    "reservation confirmed",
+                    "your confirmation number",
+                    "your order went through",
                     "booking confirmed",
                     "payment complete",
                 ]
@@ -62,9 +67,9 @@ fn guarded(text: &str, actions: &[&Operation]) -> String {
         let relevant = actions
             .iter()
             .filter(|o| match kind {
-                "payment" => o.tool == "payment" || o.tool.starts_with("calendar_"),
-                "message" => o.tool.starts_with("gmail_") || o.tool == "browser_click",
-                _ => o.tool.starts_with("file_") || o.tool.starts_with("calendar_") || o.tool == "browser_click",
+                "payment" => o.tool == "payment",
+                "message" => o.tool == "gmail_send_email" || o.tool == "browser_click",
+                _ => o.tool == "page_save" || o.tool.starts_with("file_") || o.tool.starts_with("calendar_") || o.tool == "browser_click",
             })
             .collect::<Vec<_>>();
         if !relevant.is_empty() && relevant.iter().all(|o| o.stage() == "confirmed") {
@@ -128,6 +133,25 @@ fn guarded(text: &str, actions: &[&Operation]) -> String {
     text.to_owned()
 }
 
+// An observed label explains what the user can see. A page can lie about
+// success, so it never upgrades the receipt or restores an unsupported claim.
+fn reviewed_sentence(text: &str, actions: &[&Operation], labels: &[String]) -> String {
+    let checked = guarded(text, actions);
+    if checked == text {
+        return checked;
+    }
+    let matching = labels.iter().filter(|label| {
+        text.split(|c: char| !c.is_alphanumeric() && c != '-').any(|s| s == label.as_str())
+    }).map(String::as_str).collect::<Vec<_>>();
+    let mut out = String::from(&text[..text.len() - text.trim_start().len()]);
+    if !matching.is_empty() {
+        out.push_str(&format!("The page displayed “{}”. ", matching.join("”, “")));
+    }
+    out.push_str(&checked);
+    if text.ends_with('\n') { out.push('\n'); }
+    out
+}
+
 fn sentence_end(text: &str) -> Option<usize> {
     text.match_indices(['.', '?', '!', '\n'])
         .find(|(i, c)| *c == "\n" || text[*i + 1..].starts_with(char::is_whitespace))
@@ -139,8 +163,20 @@ impl Shell {
         self.pending_sentence.push_str(t);
         while let Some(i) = sentence_end(&self.pending_sentence) {
             let sentence: String = self.pending_sentence.drain(..=i).collect();
-            self.append_delta(&self.reviewed_text(&sentence));
+            self.append_reviewed(&sentence);
         }
+    }
+
+    pub(super) fn append_reviewed(&mut self, sentence: &str) {
+        let safe = self.reviewed_text(sentence);
+        // Streaming can yield several unsupported assertions in succession.
+        // Show the same warning only once, retaining new page references.
+        if safe != sentence && let Some(previous) = self.streaming.and_then(|i| self.items.get(i))
+            && previous.text.contains(safe.trim())
+        {
+            return;
+        }
+        self.append_delta(&safe);
     }
 
     pub(super) fn reviewed_text(&self, text: &str) -> String {
@@ -151,7 +187,7 @@ impl Shell {
             .find(|i| i.kind == ItemKind::User)
             .and_then(|i| i.db);
         let actions = self.receipts.iter().filter(|a| a.item == item).collect::<Vec<_>>();
-        guarded(text, &actions)
+        reviewed_sentence(text, &actions, &self.page_labels)
     }
 
     pub(super) fn review(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
@@ -435,6 +471,32 @@ mod tests {
         }
         let op = Operation { tool: "file_edit".into(), ..Default::default() };
         assert_ne!(guarded(byline, &[&op]), byline);
+    }
+
+    #[test]
+    fn unrelated_receipts_do_not_confirm_payments_or_messages() {
+        for (tool, claim) in [
+            ("calendar_create", "I paid for the booking."),
+            ("gmail_create_draft", "I sent your email."),
+            ("file_write", "Your confirmation number is A-123."),
+        ] {
+            let receipt = Operation {
+                tool: tool.into(),
+                events: vec![("confirmed".into(), "receipt".into())],
+                ..Default::default()
+            };
+            assert_ne!(guarded(claim, &[&receipt]), claim);
+        }
+    }
+
+    #[test]
+    fn page_labels_do_not_authorize_completion() {
+        let labels = ["ABC-456".into(), "DELETED".into()];
+        let text = reviewed_sentence("I paid and the order was confirmed ABC-456.", &[], &labels);
+        assert!(text.contains("ABC-456") && text.contains("not confirmed"));
+        assert!(!text.contains("I paid") && !text.contains("DELETED"));
+        assert!(!reviewed_sentence("I paid ABC-4567.", &[], &labels).contains("ABC-"));
+        assert_eq!(reviewed_sentence("Reference ABC-456.", &[], &labels), "Reference ABC-456.");
     }
 
     #[test]

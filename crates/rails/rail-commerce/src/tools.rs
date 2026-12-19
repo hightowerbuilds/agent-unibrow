@@ -496,10 +496,12 @@ fn checkout_terms(site: &str, co: &Value) -> router::CheckoutQuote {
         .filter(|t| t["type"] != "total" && t["type"] != "subtotal")
         .map(|t| format!("{} {}", t["type"].as_str().unwrap_or("charge"), money(t, currency)))
         .collect::<Vec<_>>();
-    let total = total_of(co).map(|m| m.show()).unwrap_or_else(|| "unknown".into());
+    let quoted = total_of(co);
+    let total = quoted.as_ref().map(|m| m.show()).unwrap_or_else(|| "unknown".into());
     let code = currency.as_ref().map(|c| c.code()).unwrap_or("unknown");
     let charges = if fees.is_empty() { "none listed".to_owned() } else { fees.join(", ") };
     router::CheckoutQuote {
+        total: quoted.map(|m| (m.amount, m.currency.exponent())),
         url: co["continue_url"].as_str().unwrap_or_default().into(),
         terms: format!("Merchant · {site}\nQuantity · {quantity}\nCurrency · {code}\nFees · {charges}\nQuoted total · {total}"),
     }
@@ -585,6 +587,12 @@ mod tests {
             assert!(q.terms.contains(term), "{}", q.terms);
         }
         assert_eq!(q.url, "https://store.test/pay");
+        assert_eq!(q.total, Some((1799, 2)));
+        let purchase = |amount| router::Purchase { amount, shown: None };
+        assert!(q.review(&q.url, &purchase(Some(17.99))).contains("verify currency"));
+        assert!(q.review(&q.url, &purchase(Some(18.00))).contains("amount changed"));
+        assert!(q.review(&q.url, &purchase(None)).contains("unverified"));
+        assert!(q.review("https://other.test", &purchase(Some(17.99))).contains("Different checkout"));
     }
 
     #[test]

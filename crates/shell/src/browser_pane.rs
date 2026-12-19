@@ -10,6 +10,7 @@
 //! `split`, `sidebar_tab`, `printing`, `file_drop`, `ime` and `session`.
 
 mod cards;
+pub(crate) mod playlist;
 mod control_bar;
 mod input;
 mod menu;
@@ -77,6 +78,9 @@ const MEDIA_JS: &str = r#"(async action => {
   }
   scan(document, 0);
   const playing = media.filter(m => !m.paused && !m.ended);
+  const primary = media.find(m => m.controls) || media[0];
+  if (action === 'play' && primary?.paused) await primary.play().catch(() => {});
+  if (action === 'pause') primary?.pause();
   if (action === 'toggle') {
     const key = Symbol.for('agent-unibrow.paused-players');
     if (playing.length) {
@@ -89,7 +93,9 @@ const MEDIA_JS: &str = r#"(async action => {
       else if (first) await first.play();
     }
   }
-  return { available: media.length > 0, playing: playing.length > 0,
+  return { location: location.href, ended: !!primary?.ended,
+    primaryPlaying: !!primary && !primary.paused && !primary.ended,
+    available: media.length > 0, playing: playing.length > 0,
     audible: playing.some(m => !m.muted && m.volume > 0 && m.readyState > 2) };
 })"#;
 
@@ -487,6 +493,10 @@ fn render_image(frame: rail_browser::Frame) -> Option<Arc<RenderImage>> {
 }
 
 pub struct BrowserPane {
+    playlist: playlist::Playlist,
+    parked: bool,
+    manual_enabled: bool,
+    foreground: bool,
     store: Arc<Browsing>,
     /// Requests from agent tools (DevTools commands, navigation, highlights).
     requests: async_channel::Receiver<Request>,
@@ -512,7 +522,7 @@ pub struct BrowserPane {
     nav_menu: Option<NavMenu>,
     nav_press: Option<(bool, Instant)>,
     nav_long_fired: bool,
-    next_tab_id: u32,
+
     /// Page size and scale every tab is laid out at.
     size: Option<(i32, i32, f32)>,
     /// Why Chromium couldn't start, if it couldn't.
@@ -602,6 +612,10 @@ impl BrowserPane {
         let page_focus = cx.focus_handle();
         let address_focus = address.focus_handle(cx);
         let subscriptions = vec![
+            cx.observe_window_activation(window, |this: &mut Self, window, _| {
+                this.foreground = window.is_window_active();
+                if !this.foreground { this.cancel_manual(); }
+            }),
             cx.subscribe(&address, |this: &mut Self, _, ev: &Submit, cx| this.navigate(&ev.0, cx)),
             cx.subscribe(&find_input, |this: &mut Self, input, _: &Changed, cx| {
                 let text = input.read(cx).text().to_string();
@@ -650,6 +664,10 @@ impl BrowserPane {
         };
 
         Self {
+            playlist: Default::default(),
+            parked: false,
+            manual_enabled: false,
+            foreground: window.is_window_active(),
             store,
             requests,
             highlight: None,
@@ -666,7 +684,7 @@ impl BrowserPane {
             nav_menu: None,
             nav_press: None,
             nav_long_fired: false,
-            next_tab_id: 1,
+
             size: None,
             unavailable: cef.err(),
             popup: None,
@@ -709,6 +727,30 @@ impl BrowserPane {
             _pump: pump,
             _subscriptions: subscriptions,
         }
+    }
+
+    pub(crate) fn availability(&self) -> Result<(), String> {
+        self.unavailable.clone().map_or(Ok(()), Err)
+    }
+
+    pub(crate) fn park(&mut self, parked: bool) {
+        self.parked = parked;
+        if parked {
+            self.observe_manual_loads(false);
+        }
+    }
+
+    pub(crate) fn observe_manual_loads(&mut self, enabled: bool) {
+        self.cancel_manual();
+        self.manual_enabled = enabled;
+    }
+
+    fn cancel_manual(&self) {
+        for t in &self.tabs { t.view.cancel_manual(); }
+    }
+
+    fn can_observe(&self) -> bool {
+        self.manual_enabled && self.foreground && !self.agent_busy && !self.sidebar_tab_shown()
     }
 
     /// One pump step: create/resize the view to fit, pick up new frames and
@@ -769,6 +811,7 @@ impl BrowserPane {
         // Asked for the user's attention (a handoff): show the agent's tab.
         let mut bring_forward = false;
         while let Ok(req) = self.requests.try_recv() {
+            if self.manual_enabled && !req.is_background() { self.cancel_manual(); }
             if self.agent_busy && !req.is_background() {
                 if !self.agent_driving {
                     self.agent_driving = true;
@@ -887,8 +930,7 @@ impl BrowserPane {
                         WebView::create(&url, BG_PAGE_SIZE.0, BG_PAGE_SIZE.1, 1.0).map(|view| {
                             view.set_hidden(true);
                             view.refuse_popups();
-                            let id = self.next_tab_id;
-                            self.next_tab_id += 1;
+                            let id = next_tab_id();
                             self.background.push(BgPage { id, view, opened: Instant::now() });
                             id
                         })
@@ -1028,7 +1070,7 @@ impl BrowserPane {
         shown.extend(self.split_cells().into_iter().map(|(i, _)| i).filter(|i| *i != self.active));
         // Behind the sidebar tab nothing is drawn, so frames wait (and old
         // ones aren't released until the page is drawn again).
-        if !self.sidebar_tab_shown() {
+        if !self.parked && !self.sidebar_tab_shown() {
             for i in shown {
                 changed |= self.take_tab_frame(i, cx);
             }
@@ -1036,7 +1078,7 @@ impl BrowserPane {
         let view = &self.tabs[self.active].view;
 
         // Open dropdown list (painted separately by Chromium).
-        if let Some((x, y, _w, _h, frame)) = view.take_popup_frame() {
+        if !self.parked && let Some((x, y, _w, _h, frame)) = view.take_popup_frame() {
             if let Some(buf) = image::RgbaImage::from_raw(frame.width, frame.height, frame.bgra) {
                 let img = Arc::new(RenderImage::new(vec![image::Frame::new(buf)]));
                 if let Some((_, _, old)) = self.popup.replace((x as f32, y as f32, img)) {
@@ -1047,6 +1089,13 @@ impl BrowserPane {
         } else if !view.popup_visible() && let Some((_, _, old)) = self.popup.take() {
             self.retired.push(old);
             changed = true;
+        }
+
+        if self.manual_enabled && let Some(v) = self.view()
+            && v.take_manual_load() && self.can_observe()
+            && let Some(load) = crate::ad_profile::Observation::from_url(&v.state().url)
+        {
+            cx.emit(load);
         }
 
         // Every tab records history; the active one drives the toolbar.
@@ -1183,7 +1232,9 @@ impl BrowserPane {
     pub fn navigate(&mut self, input: &str, cx: &mut Context<Self>) {
         self.show_page(cx);
         if let Some(v) = self.view() {
-            v.navigate(&normalize_address(input));
+            let url = normalize_address(input);
+            if self.can_observe() { v.manual_input(Some(&url)); }
+            v.navigate(&url);
         }
         cx.notify();
     }
@@ -1375,7 +1426,7 @@ impl Render for BrowserPane {
             .min_w(px(0.))
             .bg(rgb(theme::BG));
         root = root.children(self.control_bar(cx));
-        if let Some(reason) = &self.unavailable {
+        if let Some(reason) = &self.unavailable && !self.sidebar_tab_shown() {
             return root.child(
                 div().flex().flex_1().justify_center().items_center().child(
                     div()
@@ -1396,7 +1447,7 @@ impl Render for BrowserPane {
         if let Some(body) = self.sidebar_tab_body() {
             return root.child(body);
         }
-        root = root.child(self.toolbar(cx)).child(self.panels(cx));
+        root = root.child(self.toolbar(cx)).children(self.playlist_bar(cx)).child(self.panels(cx));
         if let Some(err) = &self.chrome.load_error {
             root = root.child(
                 div()
@@ -1574,4 +1625,12 @@ mod tests {
         assert_eq!(pdf_path(&dir, "  ").file_name().unwrap().to_string_lossy(), "page.pdf");
         let _ = std::fs::remove_dir_all(&dir);
     }
+}
+
+
+// Redirect history and download ownership use ids across panes.
+fn next_tab_id() -> u32 {
+    use std::sync::atomic::{AtomicU32, Ordering};
+    static NEXT: AtomicU32 = AtomicU32::new(1);
+    NEXT.fetch_add(1, Ordering::Relaxed)
 }

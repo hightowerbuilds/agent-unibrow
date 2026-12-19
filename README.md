@@ -55,6 +55,27 @@ has its own: [docs/HOMEPAGE_ROADMAP.md](docs/HOMEPAGE_ROADMAP.md).
 
 ## Using it
 
+While a chat is running, choose **New chat** or another chat in the strip.
+Each running chat keeps its own tabs, conversation and approvals. Select the
+chat marked as waiting to review a request. These panes share your signed-in
+accounts and files. Only the foreground tabs reopen after a restart.
+
+Ask for a web playlist by genre or artist. The agent searches for non-Spotify
+music pages and queues up to 30 tracks. Review titles and sites under
+**Queue**, then press **Play**. A new tab advances when the main HTML audio
+or video player ends. Use **Next** to skip a page or **Stop** to pause and
+clear the queue. Navigating away cancels automatic advancement. Some embedded
+players and sign-in pages need manual playback.
+
+Open **History → Ad profile dashboard** or press **Alt+8**. Try the fictional sample and
+choose **Ignore cart views** to see how a single detail changes which example ads match.
+**Privacy & sites** enables optional local collection for seven stores. Collection starts
+off and ignores past history. [Privacy](docs/PRIVACY.md#local-ad-profile) explains what
+gets saved, which visits count and how to delete the profile.
+
+Agents now ask for approval on each history search, site map and tab history request.
+Approving one of these requests gives no access to the ad profile.
+
 See [Repeat visits](docs/REPEAT_WORKFLOWS.md) for dated supplier quotes, playbook repair,
 watch recovery, order shortcuts and the measured cost of each route.
 

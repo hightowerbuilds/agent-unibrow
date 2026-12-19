@@ -87,13 +87,16 @@ impl Tool for SiteMapTool {
         Effect::Read
     }
     fn describe_call(&self, input: &Value) -> String {
-        format!("Site map for {}", input["site"].as_str().unwrap_or("a site"))
+        format!("{} and subdomains · up to 1,000 recent visits, all dates. Share page patterns, titles, counts, actions and playbooks.", input["site"].as_str().unwrap_or("a site"))
     }
     fn call(&self, input: Value) -> BoxFuture<'static, ToolResult> {
         let store = self.0.clone();
         Box::pin(async move {
             let site = input["site"].as_str().map(str::trim).filter(|s| !s.is_empty()).ok_or("Invalid input: `site` is required")?;
             let site = crate::site_of(site).or_else(|| crate::site_of(&format!("https://{site}"))).unwrap_or_else(|| site.to_string());
+            if site.is_empty() {
+                return Err("Invalid input: expected a nonempty site".into());
+            }
             let map = store.site_map(&site);
             let summary = format!("{}: {} pages, {} playbooks", map.site, map.pages.len(), map.playbooks.len());
             Ok(ToolOutput::text(describe_site_map(&map), summary))
@@ -292,9 +295,14 @@ impl Tool for History {
         if let Some(t) = input["text"].as_str() {
             parts.push(format!("for “{t}”"));
         }
-        if let Some(s) = input["site"].as_str() {
-            parts.push(format!("on {s}"));
-        }
+        let site = input["site"].as_str().map(router::site::bare_host).filter(|s| !s.is_empty());
+        parts.push(match site {
+            Some(s) => format!("on {s} and subdomains"),
+            None => "on all sites".into(),
+        });
+        let days = input["since_days"].as_u64().map(|n| format!("last {} days", n.min(3650))).unwrap_or_else(|| "all dates".into());
+        let limit = input["limit"].as_u64().unwrap_or(30).clamp(1, 200);
+        parts.push(format!("· {days} · up to {limit} visits. Share times, titles, sites and URLs."));
         parts.join(" ")
     }
     fn call(&self, input: Value) -> BoxFuture<'static, ToolResult> {
@@ -307,6 +315,9 @@ impl Tool for History {
                 if !["text", "site", "since_days", "limit"].contains(&key.as_str()) {
                     return Err(format!("Invalid input: unknown field `{key}`"));
                 }
+            }
+            if input.get("site").is_some() && input["site"].as_str().is_none_or(|s| router::site::bare_host(s).is_empty()) {
+                return Err("Invalid input: expected a nonempty site".into());
             }
             let q = HistoryQuery {
                 text: input["text"].as_str().map(str::to_string),

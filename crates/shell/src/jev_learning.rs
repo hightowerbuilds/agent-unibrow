@@ -54,7 +54,7 @@ impl Shell {
         // test sites aren't at https://site/.
         let start = start.or_else(|| test_hooks::var("UNIBROW_TEST_JEV_START"));
         self.jev_notes.remove(&site);
-        if self.jev_jobs.try_send(jev_worker::Job::Learn { site: site.clone(), start }).is_err() {
+        if self.jev_jobs.try_send(jev_worker::Job::Learn { bridge: self.bridge.clone(), site: site.clone(), start }).is_err() {
             self.trace.push(Kind::Error, format!("Jev couldn't start learning {site}: its worker has stopped"), None);
             self.jev_notes.insert(site, "Jev's background worker has stopped. Restart Unibrow, then try again.".into());
             cx.notify();

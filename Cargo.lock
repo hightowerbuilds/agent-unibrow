@@ -5848,6 +5848,7 @@ dependencies = [
  "rail-commerce",
  "rail-files",
  "router",
+ "rusqlite",
  "serde",
  "serde_json",
  "tempfile",
@@ -6734,6 +6735,7 @@ checksum = "8df9b6e13f2d32c91b9bd719c00d1958837bc7dec474d94952798cc8e69eeec3"
 name = "trace"
 version = "0.1.0"
 dependencies = [
+ "chats",
  "chrono",
  "dirs 6.0.0",
  "router",

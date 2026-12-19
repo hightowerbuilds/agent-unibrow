@@ -112,8 +112,8 @@ const SAFETY: &[Section] = &[
                  that emails other people (invitations, updates, cancellations) asks first, and so does every \
                  delete.",
                 "Focus › Safety: \"Only act on focus sites\" makes clicking or typing anywhere else ask first (reading \
-                 is still fine). \"Always ask for purchases over\" shows you any bigger purchase, with its amount, even \
-                 where you said always allow.",
+                 is still fine). Every purchase needs approval. \"Warn about purchases over\" adds a warning \
+                 when the amount exceeds your limit or is unknown.",
                 "Each turn stops after 60 tool calls or 5 actions that send, buy, post or delete; the agent reports \
                  back and you can say \"continue\".",
                 "Stop it any time: the Stop button on the page, Esc, or just click or type on the page yourself.",
@@ -235,8 +235,9 @@ const HISTORY: &[Section] = &[
     Section {
         title: "History",
         blocks: &[Block::Bullets(&[
-            "History keeps every page you open here, and the agent can search it (\"that bass part I looked at yesterday\").",
-            "Search it with the box at the top; Clear empties it.",
+            "Agents ask each time they search history, open a site map or list a tab's history.",
+            "Clear removes history, saved price comparisons and ad profile observations.",
+            "Alt+8 opens the ad profile simulation. Try fictional visits or enable 30 days of local observations. Models have no profile tool.",
         ])],
     },
     Section {
@@ -350,6 +351,7 @@ const KEYS: &[Section] = &[
             ("Alt+5", "Settings → Explained (this guide)"),
             ("Alt+6", "Workspace (your saved files)"),
             ("Alt+7", "Settings"),
+            ("Alt+8", "Ad profile dashboard"),
             ("Tab / Shift+Tab", "Move between icon buttons; each shows its name. Enter presses it"),
             ("Esc", "Stop the agent"),
             ("Alt+T", "Stop and take over the agent’s tab"),

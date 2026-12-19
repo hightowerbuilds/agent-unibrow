@@ -22,6 +22,13 @@ cd "$repo"
 # systemd user services start with a short PATH.
 export PATH="$HOME/.local/bin:$HOME/.cargo/bin:$PATH"
 
+# A checkout can opt in to an installed, matching CEF build for the
+# H.264/AAC cases without changing the stock build used for packaging.
+if [[ -z "${CEF_PATH:-}" && -L .cef/nightly-codecs ]]; then
+    CEF_PATH="$(realpath -e .cef/nightly-codecs)"
+    export CEF_PATH
+fi
+
 if [[ -z "${WAYLAND_DISPLAY:-}" && -z "${DISPLAY:-}" ]]; then
     echo "No graphical session in this environment; the evals need one. Is your session's environment" >&2
     echo "imported into systemd (systemctl --user import-environment WAYLAND_DISPLAY HYPRLAND_INSTANCE_SIGNATURE)?" >&2
@@ -40,6 +47,7 @@ fi
 set +e
 {
     echo "== $(date -Is) on $(git rev-parse --abbrev-ref HEAD) @ $(git rev-parse --short HEAD)"
+    echo "CEF runtime: ${CEF_PATH:-stock}"
     # shellcheck disable=SC2086  # case names are words
     cargo build -p shell && python3 crates/evals/run_evals.py --nightly ${EVAL_CASES:-}
 } >"$log" 2>&1

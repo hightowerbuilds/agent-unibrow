@@ -110,7 +110,7 @@ impl BrowserPane {
             let due = t.audio.last_check.is_none_or(|at| now.duration_since(at) >= AUDIO_CHECK);
             let visible_web = Some(t.id) == active_id
                 && (t.chrome.url.starts_with("https://") || t.chrome.url.starts_with("http://"));
-            if due && (t.audio.audible || t.audio.available || visible_web)
+            if due && (t.audio.audible || t.audio.available || visible_web || self.playlist.tab == Some(t.id))
                 && !t.view.is_discarded() && !t.audio.checking && t.chrome.dialog.is_none() {
                 t.audio.checking = true;
                 t.audio.last_check = Some(now);
@@ -184,6 +184,7 @@ impl BrowserPane {
             debug(|| format!("tab {id} media available={available} playing={playing} audible={audible}"));
             cx.notify();
         }
+        self.playlist_media(id, url, &v, cx);
     }
 
     pub(super) fn toggle_playback(&mut self, id: u32, cx: &mut Context<Self>) {
@@ -286,8 +287,7 @@ impl BrowserPane {
     /// Adds a tab for `view`. `agent` makes it the agent's tab (with
     /// whether the agent chose it), before it's shown or hidden.
     pub(super) fn add_tab(&mut self, view: WebView, url: &str, activate: bool, agent: Option<bool>, cx: &mut Context<Self>) -> u32 {
-        let id = self.next_tab_id;
-        self.next_tab_id += 1;
+        let id = next_tab_id();
         if let Some(chosen) = agent {
             self.agent_tab = Some(AgentTab { id, chosen });
         }
@@ -384,6 +384,7 @@ impl BrowserPane {
             return;
         }
         if index != self.active {
+            self.cancel_manual();
             self.cancel_composition();
         }
         // Leaving a tab ends its fullscreen video.
@@ -425,6 +426,7 @@ impl BrowserPane {
         if self.nav_menu.as_ref().is_some_and(|m| m.tab_id == id) {
             self.nav_menu = None;
         }
+        if self.playlist.tab == Some(id) { self.playlist = Default::default(); }
         self.tabs.remove(index); // dropping the WebView closes its page
         self.split_forget(id);
         self.peeked.remove(&id);

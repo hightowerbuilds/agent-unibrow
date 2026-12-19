@@ -176,6 +176,7 @@ pub enum AgentEvent {
         content: String,
         /// Screenshots and other images for the trace.
         evidence: Vec<router::ToolImage>,
+        page_labels: Vec<String>,
         /// Changes made to the user's files (the change log).
         changes: Vec<router::FileChange>,
     },

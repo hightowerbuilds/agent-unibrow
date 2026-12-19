@@ -5,7 +5,7 @@ use crate::{Shell, theme};
 use gpui::{Context, IntoElement, SharedString, div, prelude::*, px, rgb};
 use rail_browser::permissions;
 
-/// Choices for "Always ask for purchases over".
+/// Choices for "Warn about purchases over".
 const PURCHASE_LIMITS: [(Option<f64>, &str); 5] = [
     (None, "Off"),
     (Some(0.0), "$0"),
@@ -127,10 +127,17 @@ impl Shell {
             .child(div().flex().flex_wrap().gap_1()
                 .child(Self::small_button("strict-reads".into(),if strict {"● Strict reads"} else {"Strict reads"},strict)
                     .on_click(cx.listener(move |s,_,_,cx| {
-                        if s.busy || s.sharing() || s.preview.is_some() || !s.jev_progress.is_empty() {
+                        if s.busy || s.background_running() || s.sharing() || s.preview.is_some() || !s.jev_progress.is_empty() {
                             s.notice("Finish or cancel pending work before changing privacy settings.".into());
                         } else {
                             s.end_agent(cx);
+                            for chat in s.background.values_mut() {
+                                chat.agent = None;
+                                chat._events = None;
+                                chat.pending_recap = None;
+                                chat.jev_context.clear();
+                                chat.change_log.told_agent.clear();
+                            }
                             let saved = s.policy.lock().unwrap().set_strict_reads(!strict);
                             if let Err(e)=saved {s.notice(e);s.tab=crate::SidebarTab::Chat;}
                             s.pending_recap = None;
@@ -160,11 +167,11 @@ impl Shell {
                     .flex_wrap()
                     .items_center()
                     .gap_1()
-                    .child(div().text_xs().text_color(rgb(theme::FG)).child("Always ask for purchases over"))
+                    .child(div().text_xs().text_color(rgb(theme::FG)).child("Warn about purchases over"))
                     .children(chips),
             )
             .child(div().text_xs().text_color(rgb(theme::MUTED)).child(format!(
-                "Even on sites you've always allowed. Each turn stops after {} tool calls or {} actions that send, \
+                "Every purchase needs approval, even below this amount. Each turn stops after {} tool calls or {} actions that send, \
                  buy, post or delete (policy.json).",
                 limits.max_calls_per_turn, limits.max_commits_per_turn
             )))

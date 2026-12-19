@@ -4,6 +4,7 @@
 //! session can be audited after the app closes. Corrections append entries.
 //! Chat deletion and expiry erase the trace and its image directory.
 
+use std::sync::Arc;
 use chrono::{DateTime, Local};
 use serde::{Deserialize, Serialize};
 use std::fs::{File, OpenOptions};
@@ -36,6 +37,11 @@ pub enum Kind {
 
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct Entry {
+    // Old JSONL records predate operation ids and remain untouched.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub replica: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub lamport: Option<i64>,
     pub at: DateTime<Local>,
     pub kind: Kind,
     /// One line, shown in the trace pane.
@@ -49,6 +55,7 @@ pub struct Entry {
 }
 
 pub struct Trace {
+    clock: Arc<chats::Chats>,
     entries: Vec<Entry>,
     file: Option<File>,
     path: Option<PathBuf>,
@@ -56,17 +63,18 @@ pub struct Trace {
 
 impl Trace {
     /// Reopens a chat's audit trail across app restarts and chat switches.
-    pub fn open_chat(id: i64, key: Option<u128>) -> Self {
+    pub fn open_chat(id: i64, clock: Arc<chats::Chats>) -> Self {
+        let key = clock.trace_key(id);
         let Some(key) = key else { return Self::in_memory() };
         let root = router::instance::data_dir().or_else(|| dirs::data_local_dir().map(|d| d.join("agent-unibrow")));
         let Some(dir) = root.map(|d| d.join("traces")) else { return Self::in_memory() };
         if std::fs::DirBuilder::new().recursive(true).mode(0o700).create(&dir).is_err() {
             return Self::in_memory();
         }
-        Self::open_file(dir.join(format!("chat-{id}-{key:032x}.jsonl")))
+        Self::open_file(dir.join(format!("chat-{id}-{key:032x}.jsonl")), clock)
     }
 
-    fn open_file(path: PathBuf) -> Self {
+    fn open_file(path: PathBuf, clock: Arc<chats::Chats>) -> Self {
         let entries = File::open(&path).ok().map(|file| {
             BufReader::new(file).lines().map_while(Result::ok)
                 .filter_map(|line| serde_json::from_str(&line).ok()).collect()
@@ -80,12 +88,12 @@ impl Trace {
                 let _ = f.write_all(b"\n");
             }
         }
-        Self { entries, file, path: Some(path) }
+        Self { clock, entries, file, path: Some(path) }
     }
 
     /// A trace that is never written to disk (tests).
     pub fn in_memory() -> Self {
-        Self { entries: Vec::new(), file: None, path: None }
+        Self { clock: Arc::new(chats::Chats::in_memory()), entries: Vec::new(), file: None, path: None }
     }
 
     pub fn push(&mut self, kind: Kind, summary: impl Into<String>, detail: Option<String>) -> &Entry {
@@ -121,7 +129,8 @@ impl Trace {
                 router::privacy::redact(&s)
             }
         });
-        let entry = Entry { at: Local::now(), kind, summary: router::privacy::redact(&summary.into()), detail, images: paths };
+        let op = self.clock.next_trace_op();
+        let entry = Entry { replica: Some(op.replica), lamport: Some(op.lamport), at: Local::now(), kind, summary: router::privacy::redact(&summary.into()), detail, images: paths };
         if let Some(f) = self.file.as_mut() && let Ok(line) = serde_json::to_string(&entry) {
             let _ = writeln!(f, "{line}");
         }
@@ -145,12 +154,17 @@ mod tests {
     #[test]
     fn reopens_after_an_interrupted_write() {
         let path = std::env::temp_dir().join(format!("unibrow-trace-test-{}-{}.jsonl", std::process::id(), Local::now().format("%s%9f")));
-        let mut trace = Trace::open_file(path.clone());
+        let clock = Arc::new(chats::Chats::in_memory());
+        let mut trace = Trace::open_file(path.clone(), clock.clone());
         trace.push(Kind::User, "first", None);
         trace.file.as_mut().unwrap().write_all(b"{").unwrap();
         drop(trace);
-        Trace::open_file(path.clone()).push(Kind::Assistant, "second", None);
-        let trace = Trace::open_file(path.clone());
+        Trace::open_file(path.clone(), clock.clone()).push(Kind::Assistant, "second", None);
+        let trace = Trace::open_file(path.clone(), clock);
+        let entries = trace.entries();
+        assert!(entries[0].replica.is_some());
+        assert_eq!(entries[0].replica, entries[1].replica);
+        assert!(entries[0].lamport < entries[1].lamport);
         assert_eq!(trace.entries.iter().map(|e| e.summary.as_str()).collect::<Vec<_>>(), ["first", "second"]);
         std::fs::remove_file(path).unwrap();
     }
@@ -169,7 +183,7 @@ mod tests {
 #[test]
 fn redacts_diagnostics_before_they_reach_memory_or_disk() {
     let path = std::env::temp_dir().join(format!("ub-trace-{}-{}.jsonl", std::process::id(), Local::now().format("%s%9f")));
-    let mut trace = Trace::open_file(path.clone());
+    let mut trace = Trace::open_file(path.clone(), Arc::new(chats::Chats::in_memory()));
     let detail = serde_json::json!({"client_name":"CedarPebble","cardNumber":"4916523456789123",
         "error":"Password: NIGHTJAR-cloud","verification_code":"337190"})
     .to_string();

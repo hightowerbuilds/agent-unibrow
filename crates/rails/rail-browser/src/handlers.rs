@@ -399,6 +399,12 @@ wrap_load_handler! {
             }
         }
 
+        fn on_load_end(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, status: ::std::os::raw::c_int) {
+            if frame.is_some_and(|f| f.is_main() == 1) {
+                self.handler.state.borrow_mut().manual.end(status);
+            }
+        }
+
         fn on_load_error(
             &self,
             _browser: Option<&mut Browser>,
@@ -409,6 +415,9 @@ wrap_load_handler! {
         ) {
             let is_main = frame.map(|f| f.is_main() == 1).unwrap_or(true);
             let code: cef::sys::cef_errorcode_t = error_code.into();
+            if is_main {
+                self.handler.state.borrow_mut().manual = Default::default();
+            }
             // ERR_ABORTED (-3) fires for every navigation the user cancels.
             if !is_main || code == cef::sys::cef_errorcode_t::ERR_ABORTED {
                 return;
@@ -494,11 +503,20 @@ wrap_request_handler! {
             _browser: Option<&mut Browser>,
             frame: Option<&mut Frame>,
             request: Option<&mut Request>,
-            _user_gesture: ::std::os::raw::c_int,
+            user_gesture: ::std::os::raw::c_int,
             is_redirect: ::std::os::raw::c_int,
         ) -> ::std::os::raw::c_int {
             let Some(request) = request else { return 0 };
             let url = CefString::from(&request.url()).to_string();
+            if frame.as_ref().is_some_and(|f| f.is_main() == 1) {
+                self.handler.state.borrow_mut().manual.begin(&url, user_gesture == 1, is_redirect == 1);
+            }
+            if url.starts_with("file:")
+                && let Some(path) = url::Url::parse(&url).ok().and_then(|u| u.to_file_path().ok())
+                && router::instance::private_database(&path.canonicalize().unwrap_or(path))
+            {
+                return 1;
+            }
             if !crate::app_pages::is_app_page(&url) {
                 return 0;
             }

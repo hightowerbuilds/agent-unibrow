@@ -22,6 +22,11 @@ impl BrowserPane {
         };
         eprintln!("pane test: {step}");
         match name {
+            "playlist" => {
+                self.stage_playlist(arg, cx);
+                self.play_playlist(cx);
+            }
+            "playlist-stop" => self.stop_playlist(cx),
             "dropfile" => self.drop_files(self.active, 60., 60., &[arg.into()], cx),
             "print" => self.print_page(None, cx),
             "zoom+" => self.zoom(1, cx),
@@ -44,6 +49,7 @@ impl BrowserPane {
                 if let (Some(v), Some((x, y))) = (self.view(), xy()) {
                     let b = if name == "rclick" { rail_browser::MouseButton::Right } else { rail_browser::MouseButton::Left };
                     v.set_focus(true);
+                    if name == "userclick" && self.can_observe() { v.manual_input(None); }
                     v.mouse_move(x, y, Modifiers::default());
                     v.mouse_button(x, y, b, false, 1, Modifiers::default());
                     v.mouse_button(x, y, b, true, 1, Modifiers::default());

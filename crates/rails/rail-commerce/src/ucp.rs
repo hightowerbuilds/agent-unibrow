@@ -97,7 +97,7 @@ impl Currency {
     }
 
     /// Minor-unit digits: 0 for yen, 2 for most.
-    fn exponent(&self) -> u32 {
+    pub(crate) fn exponent(&self) -> u32 {
         match self.code() {
             "JPY" | "KRW" | "VND" | "CLP" | "ISK" | "HUF" => 0,
             "BHD" | "KWD" | "OMR" | "JOD" | "TND" => 3,

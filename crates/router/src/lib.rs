@@ -13,6 +13,11 @@ use std::sync::Arc;
 /// never used to decide whether to display an app warning.
 pub const INJECTION_MARK: &str = "Prompt-injection warning:";
 
+/// Reads that expose historical activity require a new decision for every call.
+pub fn shares_history(name: &str) -> bool {
+    matches!(name, "browser_history" | "browser_history_list" | "site_map")
+}
+
 /// How risky a call is. Policy decides what to do with it; tools only report it.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub enum Effect {
@@ -83,6 +88,8 @@ impl FileChange {
 pub struct ToolOutput {
     /// Typed evidence from the rail, separate from page or model prose.
     pub verification: Option<Verification>,
+    /// Newly visible status words and reference codes, never proof of a transaction.
+    pub page_labels: Vec<String>,
     pub quote: Option<CheckoutQuote>,
     /// Text returned to the model as the tool_result.
     pub content: String,
@@ -297,6 +304,29 @@ pub enum Verification {
 pub struct CheckoutQuote {
     pub url: String,
     pub terms: String,
+    /// Quoted minor units and the currency's decimal places, when known.
+    pub total: Option<(i64, u32)>,
+}
+
+impl CheckoutQuote {
+    /// The browser can extract a number without identifying the currency.
+    /// Flag discrepancies, never use agreement to authorize a purchase.
+    pub fn review(&self, checkout: &str, purchase: &Purchase) -> &'static str {
+        if checkout.is_empty() || checkout != self.url {
+            return "Different checkout · verify merchant and terms";
+        }
+        let Some(((minor, places), amount)) = self.total.zip(purchase.amount) else {
+            return "Quoted checkout · total unverified";
+        };
+        let scaled = amount * 10_f64.powi(places as i32);
+        if !scaled.is_finite() || scaled.abs() >= (1u64 << 53) as f64 {
+            "Quoted checkout · total unverified"
+        } else if (scaled - minor as f64).abs() > 0.000001 {
+            "Quoted checkout · amount changed · review before paying"
+        } else {
+            "Quoted checkout · verify currency and terms"
+        }
+    }
 }
 pub mod args;
 pub mod instance;

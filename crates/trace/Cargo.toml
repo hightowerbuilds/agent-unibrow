@@ -10,3 +10,4 @@ serde_json.workspace = true
 chrono.workspace = true
 dirs.workspace = true
 router.workspace = true
+chats.workspace = true

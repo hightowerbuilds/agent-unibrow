@@ -32,3 +32,21 @@ pub fn experiment() -> bool {
 pub fn test() -> bool {
     isolated() && !experiment()
 }
+
+/// Private profile database and SQLite side files, including in isolated
+/// instances outside the usual hidden data folder.
+pub const AD_PROFILE_DB: &str = "ad-profile.sqlite3";
+
+pub fn private_database(path: &std::path::Path) -> bool {
+    let Some(name) = path.file_name().and_then(|f| f.to_str()) else {
+        return false;
+    };
+    let Some(dir) = path.parent() else { return false };
+    [AD_PROFILE_DB, "browsing.sqlite3"].iter().any(|db| {
+        name.strip_prefix(db)
+            .is_some_and(|suffix| matches!(suffix, "" | "-wal" | "-shm" | "-journal"))
+    }) && (matches!(
+        dir.file_name().and_then(|n| n.to_str()),
+        Some("agent-unibrow" | "agent-unibrow-experiment")
+    ) || data_dir().is_some_and(|root| root == dir || root.canonicalize().is_ok_and(|p| p == dir)))
+}

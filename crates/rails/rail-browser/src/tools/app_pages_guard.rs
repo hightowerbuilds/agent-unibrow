@@ -61,6 +61,9 @@ impl Tool for NotOnAppPages {
     fn describe_call(&self, input: &Value) -> String {
         self.inner.describe_call(input)
     }
+    fn approval_account(&self) -> BoxFuture<'static, Result<Option<String>, String>> {
+        self.inner.approval_account()
+    }
     fn counterparties(&self, input: &Value) -> Vec<String> {
         self.inner.counterparties(input)
     }

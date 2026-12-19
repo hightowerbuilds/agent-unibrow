@@ -269,6 +269,9 @@ pub fn check(cfg: &Config, path: &Path, how: Use) -> Result<(), String> {
              settings live). The file tools never read or change those; the user can do it themselves."
         ));
     }
+    if router::instance::private_database(path) {
+        return Err("Private browser databases are off limits.".into());
+    }
     if path.file_name().is_some_and(|n| secret_name(&n.to_string_lossy())) {
         return Err(format!("{shown} looks like a private key or password file, which the file tools never open."));
     }
@@ -287,7 +290,7 @@ pub fn check(cfg: &Config, path: &Path, how: Use) -> Result<(), String> {
 /// searches (hidden, protected or a secret's name).
 pub(crate) fn hidden_entry(cfg: &Config, path: &Path) -> bool {
     let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-    name.starts_with('.') || secret_name(&name) || cfg.protected.iter().any(|p| path.starts_with(p))
+    router::instance::private_database(path) || name.starts_with('.') || secret_name(&name) || cfg.protected.iter().any(|p| path.starts_with(p))
 }
 
 /// Pin the nearest existing destination directory while a creation or
@@ -391,6 +394,20 @@ pub(crate) mod tests {
         assert_eq!(resolve(&cfg, "~/a/b.txt", Last::Follow, Use::Change).unwrap(), files.join("a/b.txt"));
         assert_eq!(resolve(&cfg, "~", Last::Follow, Use::Read).unwrap(), files);
         assert_eq!(resolve(&cfg, "./x/../y.txt", Last::Follow, Use::Change).unwrap(), files.join("y.txt"));
+    }
+
+    #[test]
+    fn profile_records_and_side_files_are_private() {
+        let (data, cfg) = sandbox("profile-private");
+        let dir = data.join("files/agent-unibrow");
+        std::fs::create_dir(&dir).unwrap();
+        for suffix in ["", "-wal", "-shm", "-journal"] {
+            let path = dir.join(format!("ad-profile.sqlite3{suffix}"));
+            std::fs::write(&path, "private").unwrap();
+            assert!(hidden_entry(&cfg, &path));
+            assert!(resolve(&cfg, path.to_str().unwrap(), Last::Follow, Use::Read).is_err());
+            assert!(resolve(&cfg, path.to_str().unwrap(), Last::Follow, Use::Change).is_err());
+        }
     }
 
     #[test]

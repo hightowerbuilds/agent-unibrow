@@ -149,7 +149,7 @@ impl Shell {
             self.trace.push(Kind::Info, format!("Jev handling a request on {}", site.site), None);
             self.routes.start(site.site.clone(), "Learned site");
             self.jev_pending = Some((id, text.clone(), site.site.clone()));
-            let _ = self.jev_jobs.try_send(jev_worker::Job::Handle { id, site, text, page: page.unwrap_or_default() });
+            let _ = self.jev_jobs.try_send(jev_worker::Job::Handle { bridge: self.bridge.clone(), id, site, text, page: page.unwrap_or_default() });
             self.set_busy(true, "Jev is on it…", cx);
         } else {
             self.dispatch_message(text, cx);
@@ -159,6 +159,7 @@ impl Shell {
     }
 
     pub(super) fn dispatch_message(&mut self, text: String, cx: &mut Context<Self>) {
+        self.page_labels.clear();
         if self.strict_reads() {
             // One fresh provider session per request, including after an exception.
             self.agent = None;
@@ -258,8 +259,7 @@ impl Shell {
     pub(super) fn end_stream(&mut self) {
         if !self.pending_sentence.is_empty() {
             let pending = std::mem::take(&mut self.pending_sentence);
-            let safe = self.reviewed_text(&pending);
-            self.append_delta(&safe);
+            self.append_reviewed(&pending);
         }
         if let Some(i) = self.streaming.take()
             && let Some(item) = self.items.get(i)
@@ -356,9 +356,11 @@ impl Shell {
         self.busy = busy;
         self.status = status.to_string().into();
         // The box stays open while the agent works: Enter steers it.
-        self.refresh_placeholder(cx);
         self.browser.update(cx, |b, cx| b.set_agent_busy(busy, cx));
-        self.publish_home(cx);
+        if !self.background_event {
+            self.refresh_placeholder(cx);
+            self.publish_home(cx);
+        }
     }
 
     /// Stops the agent's current turn (Stop button, Esc, or the user taking
@@ -435,6 +437,12 @@ impl Shell {
             AgentEvent::Resume(handle) => {
                 self.chats.set_resume(self.chat_id, &backend_key(self.settings.backend), Some(&handle));
             }
+            AgentEvent::ResumeFailed if self.background_event => {
+                self.end_stream();
+                self.pending_recap = self.chats.recap(self.chat_id, RECAP_CHARS);
+                self.push(ItemKind::Error, "Session expired. Return to this chat and resend the request.".into());
+                self.set_busy(false, "", cx);
+            }
             AgentEvent::ResumeFailed => {
                 // The saved session is gone: resend the last message with a recap.
                 self.end_stream();
@@ -462,11 +470,17 @@ impl Shell {
                 let pretty = serde_json::to_string_pretty(&input).unwrap_or_default();
                 self.trace.push(Kind::ToolCall, format!("{name} {}", compact(&input)), Some(pretty));
             }
-            AgentEvent::ToolResult { id, name, ok, summary, content, evidence, changes } => {
+            AgentEvent::ToolResult { id, name, ok, summary, content, evidence, changes, page_labels } => {
+                if name.starts_with("browser_") && name != "browser_verify" {
+                    self.page_labels = page_labels;
+                }
                 if !ok {
                     self.routes.failed();
                 }
                 self.log_changes(&id, &changes);
+                if name == "web_playlist" && ok {
+                    self.browser.update(cx, |b, cx| b.stage_playlist(&content, cx));
+                }
                 if name == "task_progress" {
                     self.task_plan = self.chats.plan(self.chat_id);
                 }
@@ -479,6 +493,9 @@ impl Shell {
                 self.status = "Thinking…".into();
             }
             AgentEvent::ApprovalNeeded { id, name, description, reason, image, respond } => {
+                // Host counters restart in each chat. Stale buttons and accessible
+                // actions must never match a different chat's approval.
+                let id = format!("{}-{id}", self.chat_id);
                 if self.stopping || respond.is_canceled() {
                     return;
                 }
@@ -490,10 +507,16 @@ impl Shell {
                 } else {
                     " · Website account unverified"
                 };
-                let description = format!("{} profile{account}\n{description}", profile_label());
+                let description = if router::shares_history(&name) {
+                    format!("{} profile → {} · {}\n{description}", profile_label(), self.settings.backend.label(), self.model_label(self.settings.backend))
+                } else {
+                    format!("{} profile{account}\n{description}", profile_label())
+                };
                 self.status = "Waiting for your approval".into();
-                self.sidebar_open = true;
-                self.tab = SidebarTab::Chat;
+                if !self.background_event {
+                    self.sidebar_open = true;
+                    self.tab = SidebarTab::Chat;
+                }
                 let shot: Vec<Vec<u8>> = image.iter().filter_map(rail_browser::tools::decode_image).collect();
                 let entry =
                     self.trace.push_with_images(Kind::ApprovalRequested, format!("Approval needed: {reason}"), Some(description.clone()), shot);
@@ -530,6 +553,7 @@ impl Shell {
                 }
             }
             AgentEvent::ApprovalWithdrawn { id } => {
+                let id = format!("{}-{id}", self.chat_id);
                 self.approvals.retain(|a| a.id != id);
                 self.trace.push(Kind::Info, "Approval withdrawn", None);
             }
@@ -586,7 +610,7 @@ impl Shell {
                 // Otherwise the agent sends the queued messages as its next
                 // turn and stays busy.
             }
-            AgentEvent::Error(e) if self.order_task.is_some() => {
+            AgentEvent::Error(e) if !self.background_event && self.order_task.is_some() => {
                 // The selected backend may still be starting up while an order check runs.
                 self.trace.push(Kind::Error, first_line(&e), Some(e.clone()));
                 self.notice(format!("{}: {e}", self.settings.backend.label()));
@@ -610,11 +634,11 @@ impl Shell {
                     self.drop_queued_steering();
                     self.agent = None;
                     self._events = None;
-                    self.ask_for_key("That API key was rejected. Paste a valid key and press Enter.", cx);
+                    if !self.background_event { self.ask_for_key("That API key was rejected. Paste a valid key and press Enter.", cx); }
                 }
             }
         }
-        self.scroll_to_bottom();
+        if !self.background_event { self.scroll_to_bottom(); }
         cx.notify();
     }
 

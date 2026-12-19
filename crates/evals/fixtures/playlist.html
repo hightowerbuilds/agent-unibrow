@@ -1,0 +1,17 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>Local record shop</title>
+<h1>Local record shop</h1>
+<main>
+  <a href="?one">First Light</a>
+  <a href="?two">Dark Skies</a>
+</main>
+<script>
+const title = { '?one': 'First Light', '?two': 'Dark Skies' }[location.search];
+if (title) {
+  document.title = document.querySelector('h1').textContent = title;
+  document.querySelector('main').innerHTML = '<p>Full track</p><audio controls src="/media/silent.mp3"></audio>';
+}
+</script>
+</html>

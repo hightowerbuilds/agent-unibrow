@@ -46,6 +46,10 @@ impl Shell {
             agent.cancel();
         }
         self.approvals.clear();
+        for chat in self.background.values_mut() {
+            if let Some(agent) = &chat.agent { agent.cancel(); }
+            chat.approvals.clear();
+        }
     }
 
     pub(super) fn toggle_recovery(&mut self, cx: &mut Context<Self>) {

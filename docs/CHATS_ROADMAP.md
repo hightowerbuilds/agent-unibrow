@@ -22,9 +22,9 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial · todo.
 - **Recap fallback.** If the handle can't be used (the chat was with a
   different backend, or the session is gone), the next message carries a
   recap of the chat so far.
-- **One agent at a time.** The agent works in one chat; the browser is
-  shared, so two agents driving it at once would collide. Switching chats
-  while it's working is blocked with a note (stop it or let it finish).
+- **Background agents.** Switching away from a running agent keeps its tabs,
+  approvals and conversation together. The chat strip shows which agents
+  are working and which need input. Select a chat to review its requests.
 - **Steering.** Every tool call goes through the app's `ToolHost`, for all
   four backends. Messages typed while the agent works are queued there and
   attached to the next tool result, so the model reads them mid-task and
@@ -66,8 +66,8 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial · todo.
   for inactivity limits and the data that remains.
 
 ### C2.3 Switching — ✅ **COMPLETED**
-- Switching stops nothing: it's blocked while the agent is working, with
-  a note saying why. Idle, it restarts the agent on that chat's handle.
+- During an agent turn, use **+ New** or choose another chat in the strip or All chats. Each concurrent chat keeps a separate browser pane, agent, draft, trace and approval queue. A dot marks an active task and **Your turn** marks a pending approval or handoff. Switch back to review or stop it. Close a chat after its work has finished.
+- Idle switches to a saved chat resume its provider session as before. A pending local order, Jev request or review must finish before leaving. Browser cookies, file workspace, accounts, policy and provider quota are shared. On exit, tasks are cancelled. Only the foreground pane participates in desktop tab recovery.
 - Backend switches keep the chat; review any recap before sending it. Strict reads start fresh.
 
 ## Phase C3: Steering
@@ -110,7 +110,7 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial · todo.
 
 ## Later
 
-- Agents in background chats (needs per-chat browser tabs).
+- Browser pane isolation check: `python3 crates/evals/background_chats.py`.
 - ✅ **COMPLETED**: rename chats (double-click the title), search across chats (All chats), export a chat to Markdown.
 - Per-chat trace files are stored under `traces/chat-<id>-<key>.jsonl` and reopened when switching back to a chat. The file key keeps a new chat separate if SQLite reuses a deleted chat's numeric ID.
 - ✅ **COMPLETED**: the change log (DeltaDB-style, step 1). Every change the
@@ -128,6 +128,4 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial · todo.
   the old steps as a numbered version, a removed playbook keeps its last
   version, every replay records the version that ran, and any version can
   be restored from the site view (browsing's `playbook_versions`; eval
-  `playbook-versions`). Left: operation ids on trace entries, and on
-  playbook versions (they live in the browsing database, which has no
-  clock of its own yet).
+  `playbook-versions`). New trace records share the chat operation clock. Older trace lines remain readable without IDs. Playbook versions use a separate replica and clock in the browsing database, including migrated versions.

@@ -16,10 +16,12 @@ use std::time::Instant;
 pub enum Job {
     /// Learn a site, starting from its home page or the given address.
     Learn {
+        bridge: BrowserBridge,
         site: String,
         start: Option<String>,
     },
     Handle {
+        bridge: BrowserBridge,
         id: u64,
         site: JevSite,
         text: String,
@@ -57,7 +59,7 @@ pub enum Event {
 const NO_KEY: &str = "No Jev key saved. Save one with: secret-tool store --label=\"agent-unibrow Jev key\" \
                       service agent-unibrow-models account jev";
 
-pub fn spawn(store: Arc<Browsing>, bridge: BrowserBridge) -> (async_channel::Sender<Job>, async_channel::Receiver<Event>) {
+pub fn spawn(store: Arc<Browsing>) -> (async_channel::Sender<Job>, async_channel::Receiver<Event>) {
     let (job_tx, jobs) = async_channel::unbounded::<Job>();
     let (tx, events) = async_channel::unbounded::<Event>();
     // Learning that was cut off (the app closed) didn't finish.
@@ -72,11 +74,11 @@ pub fn spawn(store: Arc<Browsing>, bridge: BrowserBridge) -> (async_channel::Sen
             let Ok(rt) = tokio::runtime::Builder::new_multi_thread().worker_threads(2).enable_all().build() else { return };
             rt.block_on(async move {
                 while let Ok(job) = jobs.recv().await {
-                    let (store, bridge, tx) = (store.clone(), bridge.clone(), tx.clone());
+                    let (store, tx) = (store.clone(), tx.clone());
                     tokio::spawn(async move {
                         match job {
-                            Job::Learn { site, start } => learn(&store, &bridge, &tx, site, start).await,
-                            Job::Handle { id, site, text, page } => {
+                            Job::Learn { bridge, site, start } => learn(&store, &bridge, &tx, site, start).await,
+                            Job::Handle { bridge, id, site, text, page } => {
                                 let started = Instant::now();
                                 let client = crate::test_hooks::decision_port().map(Jev::local_fixture).or_else(Jev::from_saved_key);
                                 let ev = match client {
@@ -123,7 +125,7 @@ async fn learn(store: &Browsing, bridge: &BrowserBridge, tx: &async_channel::Sen
             let _ = tx.try_send(Event::Progress { site: site.clone(), line });
         }
     };
-    let result = match jev_learn(bridge, store, &jev, &site, start.as_deref(), &progress).await {
+    let result = match jev_learn(bridge, &jev, &site, start.as_deref(), &progress).await {
         Ok((skills, log)) => {
             store.save_jev_site(&site, "ready", &skills, &log);
             Ok(skills.abilities())

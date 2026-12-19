@@ -243,6 +243,7 @@ impl Tool for Drag {
                 _ => from,
             };
             let mut drop_risk = None;
+            let mut assessment = None;
             if target.is_none()
                 && let Some(hit) = b.thing_at(to.0, to.1).await
             {
@@ -257,6 +258,7 @@ impl Tool for Drag {
                 let worded = has_word(&label, DROP_COMMIT_WORDS) || has_word(&label, COMMIT_WORDS);
                 let judged = b.assess("drop onto", &hit.tag, &label, &probe, worded).await;
                 if worded || probe.context_risk().is_some() || judged.asks().is_some() {
+                    assessment = Some(judged);
                     drop_risk = Some((label, "The drop target may cause an immediate change".to_owned()));
                 }
             }
@@ -268,6 +270,7 @@ impl Tool for Drag {
                     || p.context_risk().is_some()
                     || judged.asks().is_some()
                 {
+                    assessment = Some(judged);
                     drop_risk = Some((t.label(), "Dropping here could delete, send or save something".to_owned()));
                 }
             }
@@ -292,6 +295,9 @@ impl Tool for Drag {
                 let judged = b.assess("click by dragging", "button", &name, &p, has_word(&name, words)).await;
                 (has_word(&name, words) || (p.is_submit && p.submit_commits()) || p.context_risk().is_some() || judged.asks().is_some())
                     .then(|| {
+                        if judged.purchase() || assessment.is_none() {
+                            assessment = Some(judged);
+                        }
                         (
                             format!("“{name}”"),
                             "This drag clicks a button that could buy, send, post, delete or confirm something".to_owned(),
@@ -305,7 +311,7 @@ impl Tool for Drag {
                     Some(el) => b.probe(el).await,
                     None => Default::default(),
                 };
-                let terms = b.confirm_with(&ctx, format!("Drag on {what}"), why, &probe, None).await?;
+                let terms = b.confirm_with(&ctx, format!("Drag on {what}"), why, &probe, assessment.as_ref()).await?;
                 let current = b.isolated_read(&expr).await?;
                 if current != between {
                     return Err("The drag target changed. Review again.".into());

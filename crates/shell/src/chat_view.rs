@@ -406,6 +406,10 @@ impl Shell {
             cx.notify();
             return;
         }
+        if self.background.contains_key(&id) {
+            self.activate_live(id, cx);
+            return;
+        }
         if self.busy_guard(cx) {
             return;
         }
@@ -420,7 +424,7 @@ impl Shell {
         self.load_draft(cx);
         self.jev_context.clear();
         self.change_log.told_agent.clear();
-        self.trace = Trace::open_chat(id, self.chats.trace_key(id));
+        self.trace = Trace::open_chat(id, self.chats.clone());
         self.expanded.clear();
         self.chats.mark_active(id);
         self.items = load_items(&self.chats, id);
@@ -450,22 +454,25 @@ impl Shell {
 
     pub(super) fn new_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // An empty chat is already a new chat.
-        if self.items.iter().all(|i| i.db.is_none()) && self.input.read(cx).text().is_empty() {
+        if !self.busy && self.items.iter().all(|i| i.db.is_none()) && self.input.read(cx).text().is_empty() {
             self.chat_list_open = false;
             window.focus(&self.input.focus_handle(cx));
             cx.notify();
             return;
         }
-        if self.busy_guard(cx) {
-            return;
-        }
+        if self.busy && !self.can_leave_running() && self.busy_guard(cx) { return; }
         let id = self.chats.create();
-        self.switch_chat(id, cx);
+        self.switch_from_strip(id, window, cx);
         window.focus(&self.input.focus_handle(cx));
     }
 
     /// Takes a chat out of the strip (it stays in All chats), or deletes it.
     pub(super) fn close_chat(&mut self, id: chats::ChatId, delete: bool, cx: &mut Context<Self>) {
+        if self.background.get(&id).is_some_and(|chat| chat.busy) {
+            self.notice("Open the running chat and stop it before closing it.".into());
+            cx.notify();
+            return;
+        }
         if id == self.chat_id && self.busy_guard(cx) {
             return;
         }
@@ -479,6 +486,8 @@ impl Shell {
             let next = open.last().copied().unwrap_or_else(|| self.chats.create());
             self.switch_chat(next, cx);
         }
+        if id == self.chat_id { return; }
+        self.background.remove(&id);
         if delete || empty {
             match self.chats.delete(id) {
                 Ok(()) => {
@@ -536,10 +545,12 @@ impl Shell {
                                 if ev.click_count() >= 2 {
                                     this.start_rename(id, false, window, cx);
                                 } else {
-                                    this.switch_chat(id, cx);
+                                    this.switch_from_strip(id, window, cx);
                                 }
                             }))
-                            .when(active && self.busy, |d| d.child(div().text_color(rgb(theme::ACCENT)).child("●")))
+                            .when(self.background.get(&id).is_some_and(|chat| chat.waiting(cx)), |d|
+                                d.child(div().text_color(rgb(theme::WARN)).child("Your turn")))
+                            .when((active && self.busy) || self.background.get(&id).is_some_and(|chat| chat.busy), |d| d.child(div().text_color(rgb(theme::ACCENT)).child("●")))
                             .child(self.strip_title(id, title, cx))
                             .child(
                                 self.icons.button(SharedString::from(format!("chat-close-{id}")), "Close chat", cx)
@@ -557,7 +568,7 @@ impl Shell {
                     })),
             )
             .child(
-                chip("chat-new".into())
+                chip("chat-new".into()).debug_selector(|| "chat-new".into())
                     .flex_none()
                     .border_color(rgb(theme::RULE))
                     .text_color(rgb(theme::FG))
@@ -632,7 +643,8 @@ impl Shell {
                             .on_click(cx.listener(move |this, _, _, cx| this.resolve(&id1, Approval::Approve, cx))),
                     )
                     .when(
-                        !a.reason.starts_with("Purchase:")
+                        !router::shares_history(&a.name)
+                            && !a.reason.starts_with("Purchase:")
                             && !a.reason.contains("unresolved")
                             && !a.reason.starts_with("Beyond the reviewed")
                             && a.name != "reorder_proposal"

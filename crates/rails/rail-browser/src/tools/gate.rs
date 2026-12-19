@@ -560,7 +560,7 @@ impl router::Tool for VerifyTool {
             let st = b.state().await?;
             let before = b.last_seen.lock().ok().and_then(|l| l.clone());
             let (page, after) = b.outline_with_snapshot(0, VERIFY_OUTLINE_CHARS).await?;
-            let changes = super::Browser::changes_since(before.as_ref(), after.as_ref());
+            let (changes, _, _) = super::Browser::compare(before.as_ref(), after.as_ref());
             let url_before = before.as_ref().map(|s| s.url.clone()).unwrap_or_else(|| st.url.clone());
             // Without Jev, the deterministic version: the claim's words on the page.
             if !b.gate.available() {

@@ -23,7 +23,7 @@ const FIRST_CHECK_AFTER: Duration = Duration::from_secs(20);
 
 /// Starts the checker. Each check sends `None` (so the Focus tab can show
 /// the new value), or `Some` when a watch fired.
-pub fn spawn(store: Arc<Browsing>, bridge: BrowserBridge) -> async_channel::Receiver<Option<WatchFired>> {
+pub fn spawn(store: Arc<Browsing>, bridge: Arc<std::sync::Mutex<BrowserBridge>>) -> async_channel::Receiver<Option<WatchFired>> {
     let (tx, rx) = async_channel::unbounded();
     std::thread::Builder::new()
         .name("watches".into())
@@ -38,6 +38,7 @@ pub fn spawn(store: Arc<Browsing>, bridge: BrowserBridge) -> async_channel::Rece
                         if !store.due_watches(now).iter().any(|current| current.same_revision(&w)) {
                             continue;
                         }
+                        let bridge = bridge.lock().unwrap().clone();
                         let result = rail_browser::tools::watch_value(
                             &bridge,
                             &w.url,

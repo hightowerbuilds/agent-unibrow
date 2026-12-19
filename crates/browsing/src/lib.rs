@@ -398,9 +398,10 @@ impl Browsing {
             args.push(pat.into());
         }
         if let Some(site) = q.site.as_ref().map(|s| router::site::bare_host(s)).filter(|s| !s.is_empty()) {
-            sql.push_str(" AND (site = ? OR site LIKE ?)");
+            sql.push_str(" AND (site = ? OR site LIKE ? ESCAPE '\\')");
             args.push(site.clone().into());
-            args.push(format!("%.{site}").into());
+            let literal = site.replace('\\', "\\\\").replace('%', "\\%").replace('_', "\\_");
+            args.push(format!("%.{literal}").into());
         }
         if let Some(days) = q.since_days {
             sql.push_str(" AND at >= ?");
@@ -419,8 +420,17 @@ impl Browsing {
     }
 
     pub fn clear_history(&self) {
-        let _ = self.conn().execute_batch("DELETE FROM visits; DELETE FROM quote_prices;");
+        let _ = self.try_clear_history();
+    }
+
+    pub fn try_clear_history(&self) -> rusqlite::Result<()> {
+        let mut conn = self.conn();
+        let tx = conn.transaction()?;
+        tx.execute_batch("DELETE FROM visits; DELETE FROM quote_prices;")?;
+        tx.commit()?;
+        drop(conn);
         self.prune_favicons();
+        Ok(())
     }
 
     /// Bookmarks, newest first.
@@ -654,6 +664,7 @@ mod tests {
         assert_eq!(tusq[0].title, "TUSQ nut | Sweetwater");
         let site = b.history(&HistoryQuery { site: Some("www.sweetwater.com".into()), limit: 50, ..Default::default() });
         assert_eq!(site.len(), 1);
+        assert!(b.history(&HistoryQuery { site: Some("%".into()), limit: 50, ..Default::default() }).is_empty());
         // LIKE wildcards in the query are literal.
         assert!(b.history(&HistoryQuery { text: Some("%".into()), limit: 50, ..Default::default() }).is_empty());
     }

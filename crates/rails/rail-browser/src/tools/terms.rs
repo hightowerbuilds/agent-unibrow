@@ -96,14 +96,16 @@ impl Probe {
 impl Browser {
     pub(super) async fn check_edit(&self, ctx: &ToolContext, el: &Element, change: &str) -> Result<(), String> {
         let probe = self.probe(el).await;
-        if probe.auto_saves() {
+        // Describe the control only. The value being entered stays out of the gate.
+        let judged = self.assess("edit", &el.role, &el.name, &probe, probe.auto_saves()).await;
+        if let Some(reason) = probe.context_risk().or_else(|| judged.asks()) {
             let terms = self
                 .confirm_with(
                     ctx,
                     format!("Change {} to {change}", el.label()),
-                    "This control may save changes immediately".into(),
+                    reason,
                     &probe,
-                    None,
+                    Some(&judged),
                 )
                 .await?;
             if self.probe(el).await != probe {

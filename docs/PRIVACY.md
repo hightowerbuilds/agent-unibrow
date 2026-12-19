@@ -18,6 +18,49 @@ The [order shortcuts](REPEAT_WORKFLOWS.md#w4--check-an-order-or-prepare-a-reorde
 
 The recent request summary in Focus keeps counts, timing, route labels and reported usage in window memory. Conversation and trace retention are separate.
 
+### Local ad profile
+
+Press **Alt+8** or open **History → Ad profile dashboard**. Without enabling anything, try
+the fictional sample, compare one store with all stores, or remove product and cart
+views from the preview. Hover over a day for counts. **Why this ad?** shows the rule,
+dates, sites and page types behind a match. These are hypothetical advertising rules.
+Unibrow cannot tell whether an advertiser actually observed a visit or targeted you.
+
+Collection starts **off** for every profile. **Privacy & sites → Enable local collection**
+starts counting new visits. It never scans earlier history. Coverage is limited to
+recognized HTTPS home, product and cart paths on seven stores listed in the dashboard.
+Unknown addresses, background activity and agent turns are skipped. The browser checks
+for address entry or a recent manual click or Enter followed by a successful foreground
+load. New tabs, pages that change without a full navigation and uncertain gestures can
+be missed. A cart view does not establish that you bought something.
+
+The native shell stores a local date, covered host and page type once per combination in
+`ad-profile.sqlite3` beside `browsing.sqlite3`. It also keeps collection settings, rule
+version and exclusions there. The dashboard recomputes matches on-device. No profile
+tool, model request, sync, export or advertising service is involved. The SQLite file
+is unencrypted. Protect local access and backups like ordinary browsing history.
+
+- **Pause** stops new observations. Old observations expire after 30 calendar days,
+  including while paused. Expiry runs on launch and on day changes while open.
+- **Activity → Forget site** removes all observations of that store. **Exclude** in
+  **Privacy & sites** also prevents new observations until you allow that store again.
+- **Delete ad profile** resets settings and removes all profile records. Ordinary
+  browsing history remains. **History → Clear** asks before clearing visits, price
+  comparisons and ad profile observations together. It keeps collection preferences.
+
+Ordinary history still saves URLs and titles independently. The shared agent tool host
+asks each time before a history search, site map or tab history request, even while
+profile collection is off. Approval can send the requested history to the selected
+provider and put the result in the chat trace. Site learning no longer replays past
+searches. Agents can still observe pages they work on and receive Focus sites in normal
+mode. Deleting local records does not erase previous provider sessions or backups.
+
+To check collection with a real browser, build the shell and run
+`python3 crates/evals/ad_profile.py` on a graphical desktop. Keep its temporary
+window in front for six seconds. It substitutes a local fixture for a store and
+verifies the initial page is skipped, a redirect and a click count, and the raw
+fixture marker stays out of the profile.
+
 ## P2 · Separate reads from actions
 
 **Only act on focus sites** governs approval for actions outside Focus. **Strict reads** is a separate, opt-in setting. Each strict agent request starts fresh with the current request. Its only tool reads up to 60,000 characters of rendered text from the open focus page. The URL and text come from the same document. The check uses the app's focus-site host matching, which normalizes a leading www and ignores the port. It does not distinguish accounts on a site.

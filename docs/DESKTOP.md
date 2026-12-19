@@ -33,7 +33,9 @@ CEF_PATH=/absolute/path/to/cef CARGO_TARGET_DIR=target/codec \
 
 To uninstall, quit Unibrow and remove only the installed directory. Daily and Experiment keep their own data in `~/.local/share/agent-unibrow/` and `~/.local/share/agent-unibrow-experiment/` by default. Keep configuration, workspaces, keyring entries and provider credentials unless you mean to erase them. See [Privacy](PRIVACY.md).
 
-**Verification scope.** Built from the stock download, checked missing assets, launched the movable package with temporary profiles and exercised WebM on the reference desktop. The build and package checks used the same Linux host. A fresh OS installation and proprietary media playback remain unverified.
+The nightly runner can use an installed codec build. Link the matching runtime directory to `.cef/nightly-codecs` in this checkout. An explicit `CEF_PATH` takes precedence. The link is local and ignored by Git. Remove the link to return nightly testing to stock CEF. Rebuild the shell before running the standalone eval runner after switching runtimes.
+
+**Verification scope.** Built from the stock download, checked missing assets, launched the movable package with temporary profiles and exercised WebM on the reference desktop. The build and package checks used the same Linux host. A fresh OS installation and proprietary media playback on the stock package remain unverified.
 
 ## First result
 

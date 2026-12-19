@@ -11,7 +11,9 @@
 //! `home_bridge` (the home page), `jev_learning`, and the smaller ones
 //! declared below.
 
+mod ad_profile;
 mod backends;
+mod background;
 mod browser_pane;
 mod chat_view;
 mod focus_tab;
@@ -67,7 +69,7 @@ use trace::{Kind, Trace};
 
 gpui::actions!(
     shell,
-    [ToggleSidebar, ShowChat, ShowHistory, ShowFocus, ShowTrace, ShowExplained, ShowSettings, ShowWorkspace, TogglePopOut, StopAgent, TakeOver, ReviewFocus, ReviewNext, ReviewChoose, LargeText, PrintPage, ReopenTabs, Quit, NewTab, CloseTab, NextTab, PrevTab, FocusAddress, FindInPage, ZoomIn, ZoomOut, ZoomReset]
+    [ToggleSidebar, ShowChat, ShowHistory, ShowAdProfile, ShowFocus, ShowTrace, ShowExplained, ShowSettings, ShowWorkspace, TogglePopOut, StopAgent, TakeOver, ReviewFocus, ReviewNext, ReviewChoose, LargeText, PrintPage, ReopenTabs, Quit, NewTab, CloseTab, NextTab, PrevTab, FocusAddress, FindInPage, ZoomIn, ZoomOut, ZoomReset]
 );
 
 const KEYRING_SERVICE: &str = "agent-unibrow";
@@ -203,6 +205,7 @@ enum SidebarTab {
 /// The sub-tabs of the History tab.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum HistorySub {
+    AdProfile,
     Visits,
     Bookmarks,
     Trace,
@@ -227,6 +230,10 @@ struct PendingApproval {
 }
 
 struct Shell {
+    background: std::collections::HashMap<chats::ChatId, background::LiveChat>,
+    background_event: bool,
+    watch_bridge: Arc<Mutex<BrowserBridge>>,
+    ad_profile: ad_profile::Dashboard,
     focus_handle: FocusHandle,
     input: Entity<TextInput>,
     browser: Entity<BrowserPane>,
@@ -295,6 +302,7 @@ struct Shell {
     receipts: Vec<chats::operations::Operation>,
     operation_filter: Option<String>,
     pending_sentence: String,
+    page_labels: Vec<String>,
     /// Index of the assistant item currently receiving streamed text.
     streaming: Option<usize>,
     stream_saved: Instant,
@@ -379,7 +387,7 @@ impl Shell {
         let items = load_items(&chats, chat_id);
         let task_plan = chats.plan(chat_id);
         let receipts = chats.operations(chat_id).unwrap_or_default();
-        let mut trace = Trace::open_chat(chat_id, chats.trace_key(chat_id));
+        let mut trace = Trace::open_chat(chat_id, chats.clone());
         if let Some(err) = cleanup_error {
             trace.push(Kind::Error, format!("Chat cleanup needs attention ({err})"), None);
         }
@@ -389,23 +397,8 @@ impl Shell {
             t
         });
         let (bridge, requests) = rail_browser::bridge::channel();
-        let (jev_jobs, jev_events) = jev_worker::spawn(store.clone(), bridge.clone());
+        let (jev_jobs, jev_events) = jev_worker::spawn(store.clone());
         let browser = cx.new(|cx| BrowserPane::new(cef, store.clone(), requests, window, cx));
-        let control_sub = cx.subscribe(&browser, |this: &mut Self, _, ev: &AgentControl, cx| match ev {
-            AgentControl::Stop => this.stop_agent("Stopped.", cx),
-            AgentControl::TookOver => {
-                this.interrupt_pending = false;
-                this.stop_agent("You took over the page. Press Continue when you want the agent to pick up from there.", cx);
-                this.set_can_continue(true, cx);
-            }
-            AgentControl::Continue => this.continue_agent(cx),
-            AgentControl::KeepControl => {
-                this.set_can_continue(false, cx);
-                cx.notify();
-            }
-        });
-        // The sidebar tab's ×: back beside the page.
-        let dock_sub = cx.subscribe(&browser, |this: &mut Self, _, _: &browser_pane::DockSidebar, cx| this.set_popped_out(false, cx));
         let history_filter = cx.new(|cx| TextInput::new("Search history", cx));
         let login_site = cx.new(|cx| TextInput::new("Site, e.g. sweetwater.com", cx));
         let login_user = cx.new(|cx| TextInput::new("Username or email", cx));
@@ -415,13 +408,7 @@ impl Shell {
             t
         });
         let subscription = cx.subscribe(&input, |this: &mut Self, _, ev: &Submit, cx| this.submit(ev.0.clone(), cx));
-        let browsing_sub = cx.subscribe(&browser, |this: &mut Self, _, _: &BrowsingChanged, cx| {
-            if matches!(this.tab, SidebarTab::History | SidebarTab::Focus) {
-                cx.notify();
-            }
-        });
         let filter_sub = cx.subscribe(&history_filter, |_: &mut Self, _, _: &Changed, cx| cx.notify());
-        let fullscreen_sub = cx.subscribe(&browser, |_: &mut Self, _, _: &FullscreenChanged, cx| cx.notify());
         window.focus(&input.focus_handle(cx));
         let (chat_tools, chat_tools_subs) = chat_tools::ChatTools::new(window, cx);
         let (workspace, workspace_subs) = workspace_tab::WorkspaceTab::new(window, cx);
@@ -436,6 +423,10 @@ impl Shell {
         let policy = Arc::new(Mutex::new(policy));
 
         let mut shell = Self {
+            background: Default::default(),
+            background_event: false,
+            watch_bridge: Arc::new(Mutex::new(bridge.clone())),
+            ad_profile: ad_profile::Dashboard::new(),
             focus_handle: cx.focus_handle(),
             input,
             browser,
@@ -483,6 +474,7 @@ impl Shell {
             receipts,
             operation_filter: None,
             pending_sentence: String::new(),
+            page_labels: Vec::new(),
             streaming: None,
             stream_saved: Instant::now(),
             pending_recap: None,
@@ -522,9 +514,11 @@ impl Shell {
             chat_select: Default::default(),
             chat_focus: cx.focus_handle(),
             trace_scroll: ScrollHandle::new(),
-            _subscriptions: vec![subscription, browsing_sub, filter_sub, fullscreen_sub, control_sub, dock_sub],
+            _subscriptions: vec![subscription, filter_sub],
             _events: None,
         };
+        shell.subscribe_pane(&shell.browser.clone(), cx);
+        shell.init_ad_profile(cx);
         shell._subscriptions.extend(chat_tools_subs);
         shell.refresh_placeholder(cx);
         shell.reload_changes();
@@ -561,7 +555,7 @@ impl Shell {
         })
         .detach();
         // Watches (9.4): changes arrive from the checker thread.
-        let fired = watcher::spawn(shell.store.clone(), shell.bridge.clone());
+        let fired = watcher::spawn(shell.store.clone(), shell.watch_bridge.clone());
         cx.spawn(async move |this, cx| {
             while let Ok(f) = fired.recv().await {
                 let ok = this.update(cx, |s, cx| {
@@ -904,7 +898,7 @@ impl Shell {
             .when(!self.popped_out, |d| d.w(px(self.sidebar_width)).flex_none())
             .child(self.render_tabs(cx))
             .child(div().flex().flex_col().flex_1().min_h(px(0.)).child(body))
-            .child(self.render_model_bar(cx))
+            .when(self.tab != SidebarTab::History || self.history_sub != HistorySub::AdProfile, |v| v.child(self.render_model_bar(cx)))
             .when(self.model_menu_open, |d| {
                 d.child(
                     // Clicking anywhere else closes the menu.
@@ -1005,6 +999,10 @@ impl Render for Shell {
                 this.browser.update(cx, |b, cx| b.focus_address(window, cx))
             }))
             .on_action(cx.listener(|this, _: &ShowChat, window, cx| this.show_tab(SidebarTab::Chat, window, cx)))
+            .on_action(cx.listener(|this, _: &ShowAdProfile, window, cx| {
+                window.focus(&this.focus_handle);
+                this.open_ad_profile(cx);
+            }))
             .on_action(cx.listener(|this, _: &ShowHistory, window, cx| this.show_tab(SidebarTab::History, window, cx)))
             .on_action(cx.listener(|this, _: &ShowFocus, window, cx| this.show_tab(SidebarTab::Focus, window, cx)))
             .on_action(cx.listener(|this, _: &ShowTrace, window, cx| {
@@ -1240,6 +1238,7 @@ fn main() -> std::process::ExitCode {
             gpui::KeyBinding::new("ctrl-0", ZoomReset, None),
             gpui::KeyBinding::new("alt-1", ShowChat, None),
             gpui::KeyBinding::new("alt-2", ShowHistory, None),
+            gpui::KeyBinding::new("alt-8", ShowAdProfile, None),
             gpui::KeyBinding::new("alt-3", ShowFocus, None),
             gpui::KeyBinding::new("alt-4", ShowTrace, None),
             gpui::KeyBinding::new("alt-5", ShowExplained, None),

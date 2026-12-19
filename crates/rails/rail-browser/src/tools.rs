@@ -538,10 +538,17 @@ impl Browser {
         Ok((out, Some(snap)))
     }
 
+    fn compare(before: Option<&Snapshot>, after: Option<&Snapshot>) -> (String, Vec<String>, bool) {
+        let (Some(b), Some(a)) = (before, after) else { return Default::default() };
+        let diff = page_model::diff(&b.lines, &a.lines);
+        let labels = if a.url == b.url { Self::page_labels(&diff.added) } else { Vec::new() };
+        let changed = a.url != b.url || a.title != b.title || !diff.is_empty();
+        (Self::changes_since(b, a, &diff), labels, changed)
+    }
+
     /// What changed since the agent last looked (roadmap 1.2), as a short
     /// "Changes:" section; empty when there's nothing to compare with.
-    fn changes_since(before: Option<&Snapshot>, after: Option<&Snapshot>) -> String {
-        let (Some(b), Some(a)) = (before, after) else { return String::new() };
+    fn changes_since(b: &Snapshot, a: &Snapshot, c: &page_model::Changes) -> String {
         let mut out = String::from("Changes since you last looked at the page:\n");
         if b.url != a.url {
             out.push_str(&format!("URL: {} → {}\n", b.url, a.url));
@@ -554,7 +561,6 @@ impl Browser {
             out.push_str("A different page is showing now; read the outline below.\n");
             return out;
         }
-        let c = page_model::diff(&b.lines, &a.lines);
         if c.is_empty() {
             out.push_str("Nothing on the page changed.\n");
         } else if c.mostly_new() {
@@ -567,6 +573,30 @@ impl Browser {
             out.push_str(&c.render(CHANGES_LINES, CHANGES_CHARS));
         }
         out
+    }
+
+    // Keep only brief labels in newly visible, non-interactive text. Never lift
+    // form values, prose, URLs or numbers from the outline into the chat UI.
+    fn page_labels(added: &[String]) -> Vec<String> {
+        let mut labels = Vec::new();
+        for line in added {
+            let Some(text) = line.strip_prefix("text ").map(|s| s.trim_matches('"')) else { continue };
+            if router::privacy::redact(text) != text {
+                continue;
+            }
+            for word in text.split(|c: char| !c.is_alphanumeric() && c != '-') {
+                let status = word == text && matches!(word, "DELETED" | "SAVED" | "SENT" | "CANCELLED" | "FAILED" | "DECLINED");
+                let reference = word.split_once('-').is_some_and(|(prefix, suffix)| {
+                    (2..=10).contains(&prefix.len()) && prefix.bytes().all(|c| c.is_ascii_uppercase())
+                        && (2..=12).contains(&suffix.len()) && suffix.bytes().all(|c| c.is_ascii_digit())
+                });
+                if status || reference {
+                    labels.push(word.to_owned());
+                    if labels.len() == 8 { return labels; }
+                }
+            }
+        }
+        labels
     }
 
     /// Waits until the page has stopped loading (or `timeout` passes).
@@ -676,7 +706,7 @@ impl Browser {
             .outline_with_snapshot(0, AFTER_ACTION_CHARS)
             .await
             .unwrap_or_else(|e| (format!("(couldn't read the page: {e})"), None));
-        let changes = Self::changes_since(before.as_ref(), after.as_ref());
+        let (changes, page_labels, changed) = Self::compare(before.as_ref(), after.as_ref());
         // Verify (6.9): Jev reads the page after an approved action and says
         // whether it took effect, failed, or can't be told yet.
         let mut verification = None;
@@ -698,7 +728,7 @@ impl Browser {
             if outcome.answered() {
                 verification = Some(match outcome.verdict() {
                     gate::Verdict::Failed => router::Verification::Failed("The page reported a failure".into()),
-                    gate::Verdict::Succeeded if !changes.is_empty() => {
+                    gate::Verdict::Succeeded if changed => {
                         router::Verification::Confirmed("Page change and positive verification".into())
                     }
                     _ => router::Verification::Pending,
@@ -711,7 +741,7 @@ impl Browser {
         // A frozen page can't produce a screenshot.
         let evidence = if dialog_open { Vec::new() } else { self.screenshot(55, 0.5).await.into_iter().collect() };
         let changes = if changes.is_empty() { String::new() } else { format!("\n\n{changes}") };
-        Ok(ToolOutput { verification, content: format!("{what}{changes}\n\n{page}"), summary, evidence, ..Default::default() })
+        Ok(ToolOutput { verification, page_labels, content: format!("{what}{changes}\n\n{page}"), summary, evidence, ..Default::default() })
     }
 
     async fn element(&self, r: &str) -> Result<Element, String> {
@@ -1204,14 +1234,28 @@ mod tests {
         };
         let a = snap("https://shop.test/cart", &["[e1] button \"Add\"", "text \"Cart is empty\""]);
         let b = snap("https://shop.test/cart", &["[e1] button \"Add\"", "text \"1 item\""]);
-        let out = Browser::changes_since(Some(&a), Some(&b));
+        let out = Browser::compare(Some(&a), Some(&b)).0;
         assert!(out.contains("+ text \"1 item\"") && out.contains("- text \"Cart is empty\""), "{out}");
         let c = snap("https://shop.test/checkout", &["text \"Pay\""]);
-        let out = Browser::changes_since(Some(&a), Some(&c));
+        let out = Browser::compare(Some(&a), Some(&c)).0;
         assert!(out.contains("URL: https://shop.test/cart → https://shop.test/checkout"), "{out}");
         assert!(out.contains("A different page"), "{out}");
-        assert!(Browser::changes_since(None, Some(&a)).is_empty());
-        assert!(Browser::changes_since(Some(&a), Some(&a)).contains("Nothing on the page changed"));
+        assert!(Browser::compare(None, Some(&a)).0.is_empty());
+        assert!(Browser::compare(Some(&a), Some(&a)).0.contains("Nothing on the page changed"));
+    }
+
+    #[test]
+    fn observations_are_limited_to_new_non_field_text_on_the_same_page() {
+        let before = Snapshot { url: "https://store.test/".into(), title: String::new(),
+            lines: vec![r#"text "OLD-123""#.into()] };
+        let mut after = before.clone();
+        after.lines.extend([
+            r#"text "New reference ABC-345""#.into(), r#"[e1] textbox "X" value="FIELD-456""#.into(),
+            r#"text "SAVED""#.into(), r#"text "Code 123456""#.into(), r#"text "I sent the money""#.into(),
+        ]);
+        assert_eq!(Browser::compare(Some(&before), Some(&after)).1, ["ABC-345", "SAVED"]);
+        after.url.push_str("elsewhere");
+        assert!(Browser::compare(Some(&before), Some(&after)).1.is_empty());
     }
 
     #[test]

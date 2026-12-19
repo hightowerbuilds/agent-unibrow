@@ -14,6 +14,7 @@ impl BrowserPane {
     /// Pop out (`Some`): the sidebar becomes a tab, shown at once. `None`
     /// takes the tab away.
     pub fn set_sidebar_tab(&mut self, view: Option<AnyView>, cx: &mut Context<Self>) {
+        self.cancel_manual();
         self.sidebar_shown = view.is_some();
         self.sidebar_tab = view;
         self.sync_visibility();
@@ -28,6 +29,7 @@ impl BrowserPane {
     /// Selects the sidebar tab.
     pub(crate) fn show_sidebar_tab(&mut self, cx: &mut Context<Self>) {
         if self.sidebar_tab.is_some() && !self.sidebar_shown {
+            self.cancel_manual();
             self.sidebar_shown = true;
             self.close_menu(cx);
             self.sync_visibility();

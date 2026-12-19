@@ -69,12 +69,15 @@ impl Tool for SavePage {
     }
     fn effect(&self) -> Effect {
         // A new file in the workspace, like file_write there.
-        Effect::Read
+        Effect::Stage
     }
     fn describe_call(&self, input: &Value) -> String {
         format!("Save page “{}”", page_stem(input["name"].as_str().unwrap_or("")))
     }
-    fn call(&self, input: Value) -> BoxFuture<'static, ToolResult> {
+    fn call(&self, _input: Value) -> BoxFuture<'static, ToolResult> {
+        Box::pin(async { Err("page_save needs the tool context".into()) })
+    }
+    fn call_with(&self, input: Value, ctx: ToolContext) -> BoxFuture<'static, ToolResult> {
         let b = self.0.clone();
         Box::pin(async move {
             check_keys(&input, &["name", "html", "open"])?;
@@ -85,6 +88,9 @@ impl Tool for SavePage {
             }
             if html.len() > MAX_PAGE {
                 return Err(format!("The page is too big to save ({} MB; the limit is 5 MB).", html.len() / (1024 * 1024)));
+            }
+            if !ctx.approver.permitted_local("page_save", &format!("Save page {stem}")) {
+                return Err("The page could not be recorded. Nothing saved.".into());
             }
             let bytes = page_bytes(html);
             let digest = hash(&bytes);

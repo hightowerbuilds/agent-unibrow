@@ -15,7 +15,7 @@
 use super::{ChatId, Chats, ItemId, now, when};
 use chrono::{DateTime, Local};
 use router::FileChange;
-use rusqlite::{OptionalExtension, Row, params};
+use rusqlite::{Row, params};
 use std::os::unix::ffi::{OsStrExt, OsStringExt};
 use std::path::{Path, PathBuf};
 
@@ -138,36 +138,30 @@ fn record(r: &Row) -> rusqlite::Result<Option<ChangeRecord>> {
     }))
 }
 
-/// A new replica id: random enough to tell installs apart.
-fn new_replica() -> String {
-    use std::hash::{BuildHasher, Hasher};
-    let mut h = std::collections::hash_map::RandomState::new().build_hasher();
-    h.write_u128(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).map(|d| d.as_nanos()).unwrap_or(0));
-    h.write_u32(std::process::id());
-    format!("{:016x}", h.finish())
-}
-
 impl Chats {
-    /// The next operation id: this install's replica and the Lamport clock,
-    /// one past the last.
+    /// Reserve an id for a trace event using the same clock as items and changes.
+    pub fn next_trace_op(&self) -> OpId {
+        Self::next_op_in(&self.conn())
+    }
+
     pub(crate) fn next_op_in(c: &rusqlite::Connection) -> OpId {
-        let replica: String = match c.query_row("SELECT value FROM meta WHERE key = 'replica'", [], |r| r.get(0)).optional() {
-            Ok(Some(r)) => r,
-            _ => {
-                let r = new_replica();
-                let _ = c.execute("INSERT OR IGNORE INTO meta (key, value) VALUES ('replica', ?1)", params![r]);
-                c.query_row("SELECT value FROM meta WHERE key = 'replica'", [], |row| row.get(0)).unwrap_or(r)
-            }
+        // RETURNING keeps concurrent connections from observing the same tick.
+        let allocate = || -> rusqlite::Result<OpId> {
+            c.execute("INSERT OR IGNORE INTO meta(key, value) VALUES ('replica', lower(hex(randomblob(16))))", [])?;
+            c.query_row(
+                "INSERT INTO meta (key, value) VALUES ('lamport', '1')
+                 ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1
+                 RETURNING (SELECT value FROM meta WHERE key = 'replica'), CAST(value AS INTEGER)",
+                [],
+                |r| Ok(OpId { replica: r.get(0)?, lamport: r.get(1)? }),
+            )
         };
-        let _ = c.execute(
-            "INSERT INTO meta (key, value) VALUES ('lamport', '1') \
-             ON CONFLICT(key) DO UPDATE SET value = CAST(value AS INTEGER) + 1",
-            [],
-        );
-        let lamport = c
-            .query_row("SELECT CAST(value AS INTEGER) FROM meta WHERE key = 'lamport'", [], |r| r.get(0))
-            .unwrap_or(0);
-        OpId { replica, lamport }
+        // An unavailable clock must never reuse an id from the persistent replica.
+        allocate().unwrap_or_else(|_| {
+            use std::hash::{BuildHasher, Hasher};
+            let h = std::collections::hash_map::RandomState::new().build_hasher();
+            OpId { replica: format!("temporary-{:016x}", h.finish()), lamport: 1 }
+        })
     }
 
     /// Logs a change made in `chat`, answering the user's message `item`,

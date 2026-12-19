@@ -83,10 +83,19 @@ impl Tool for HistoryList {
     fn effect(&self) -> Effect {
         Effect::Read
     }
+    fn approval_account(&self) -> BoxFuture<'static, Result<Option<String>, String>> {
+        let bridge = self.0.bridge.clone();
+        Box::pin(async move {
+            let tab = bridge.tabs(crate::bridge::TabOp::List).await?.into_iter().find(|t| t.agent)
+                .ok_or("The working tab is unavailable.")?;
+            let site = browsing::site_of(&tab.url).unwrap_or_else(|| "local page".into());
+            Ok(Some(format!("tab {} · {site}", tab.id)))
+        })
+    }
     fn describe_call(&self, input: &Value) -> String {
         match input["go_to"].as_u64() {
-            Some(i) => format!("Go to history entry {i}"),
-            None => "List the tab's history".into(),
+            Some(i) => format!("Go to entry {i} in the working tab and share the destination page"),
+            None => "Share titles and URLs for all back and forward entries in the working tab".into(),
         }
     }
     fn call(&self, input: Value) -> BoxFuture<'static, ToolResult> {

@@ -60,7 +60,7 @@ impl Harness {
         let calls = Arc::new(AtomicUsize::new(0));
         let release = Arc::new(tokio::sync::Notify::new());
         let mut registry = Registry::new();
-        for name in ["browser_wait", "scroll", "send", "button", "in_flight", "spoof", "flagged"] {
+        for name in ["browser_wait", "scroll", "send", "button", "in_flight", "spoof", "flagged", "browser_history", "browser_history_list", "site_map"] {
             registry.add_tool(Arc::new(Probe(name, calls.clone(), release.clone())));
         }
         let (tx, events) = async_channel::unbounded();
@@ -304,7 +304,7 @@ async fn control_matrix() {
             let mut host = ToolHost::new(registry, Arc::new(Mutex::new(Policy::in_memory())), tx, Steering::default());
             host.control.journal = Some((db.clone(), chat));
             *host.control.quote.lock().unwrap() =
-                Some(router::CheckoutQuote { url: "https://store.test/?checkout=C1".into(), terms: "Quoted $17.99".into() });
+                Some(router::CheckoutQuote { url: "https://store.test/?checkout=C1".into(), terms: "Quoted $17.99".into(), total: Some((1799, 2)) });
             host.new_turn(0);
             let mut call = std::pin::pin!(host.execute(host.revision(), "call".into(), name, json!({"lost":decision=="lost"})));
             assert!(poll!(&mut call).is_pending());
@@ -315,6 +315,7 @@ async fn control_matrix() {
                 }
             };
             if name == "browser_click" {
+                assert!(description.contains("amount changed"));
                 assert!(description.contains("$17.99") && description.contains("$19.99"));
             }
             match decision {
@@ -375,4 +376,19 @@ async fn strict_reads_deny_unknown_sources_and_expire_after_one_task() {
     h.host.new_turn(0);
     assert!(h.host.execute(h.host.revision(), "4".into(), "file_read", json!({})).await.is_error);
     assert_eq!(h.calls.load(Ordering::Relaxed), 2);
+}
+
+#[tokio::test]
+async fn history_requires_a_fresh_one_time_decision() {
+    for name in ["browser_history", "browser_history_list", "site_map"] {
+        let h = Harness::new();
+        for decision in [Approval::Approve, Approval::Deny, Approval::AlwaysAllow] {
+            let mut call = std::pin::pin!(h.host.execute(h.host.revision(), "1".into(), name, json!({})));
+            assert!(poll!(&mut call).is_pending());
+            h.approval().send(decision).unwrap();
+            assert_eq!(call.await.is_error, decision != Approval::Approve);
+            while h.events.try_recv().is_ok() {}
+        }
+        assert_eq!(h.calls.load(Ordering::Relaxed), 1);
+    }
 }

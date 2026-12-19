@@ -18,6 +18,7 @@ agent-core.workspace = true
 rail-api.workspace = true
 rail-commerce.workspace = true
 browsing.workspace = true
+rusqlite = { version = "0.37", features = ["bundled"] }
 chats.workspace = true
 async-channel.workspace = true
 chrono.workspace = true

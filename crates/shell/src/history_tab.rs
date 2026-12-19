@@ -72,6 +72,7 @@ impl Shell {
     /// The History tab: History, Bookmarks and Trace sub-tabs.
     pub(super) fn render_history_tab(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let sub = self.history_sub;
+        if sub == HistorySub::AdProfile { return self.render_ad_profile(cx); }
         let marks = self.lists.bookmarks(&self.store).len();
         let pill = |key: HistorySub, id: &'static str, label: String| {
             let selected = sub == key;
@@ -105,11 +106,13 @@ impl Shell {
             .py_1()
             .border_b_1()
             .border_color(rgb(theme::RULE))
+            .flex_wrap()
             .child(pill(HistorySub::Visits, "history-sub-visits", "History".into()))
             .child(pill(HistorySub::Bookmarks, "history-sub-bookmarks", count(marks, "Bookmarks")))
             .child(pill(HistorySub::Trace, "history-sub-trace", count(self.trace.entries().len(), "Trace")))
             .child(pill(HistorySub::Changes, "history-sub-changes", "Changes".into()));
         let body = match sub {
+            HistorySub::AdProfile => unreachable!(),
             HistorySub::Visits => self.render_history(cx).into_any_element(),
             HistorySub::Bookmarks => self.render_bookmarks(cx).into_any_element(),
             HistorySub::Trace => self.render_trace(cx).into_any_element(),
@@ -233,11 +236,29 @@ impl Shell {
                     .child(
                         Self::small_button("history-clear".into(), "Clear", false)
                             .on_click(cx.listener(|this, _, _, cx| {
-                                this.store.clear_history();
+                                this.ad_profile.clear_history = true;
                                 cx.notify();
                             })),
                     ),
             )
+            .when(self.ad_profile.clear_history, |d| d.child(
+                div().flex().flex_col().gap_2().px_3().py_2().text_sm()
+                    .child(if self.ad_profile.clear_failed {
+                        "Could not finish clearing local data. Retry to clear both stores."
+                    } else {
+                        "Clear history, saved price comparisons and ad profile observations? Collection settings stay the same."
+                    })
+                    .child(div().flex().gap_2()
+                        .child(Self::small_button("history-confirm".into(), "Clear all", true)
+                            .on_click(cx.listener(|this,_,_,cx| this.clear_browsing_data(cx))))
+                        .child(Self::small_button("history-cancel".into(), "Cancel", false)
+                            .on_click(cx.listener(|this,_,_,cx| { this.ad_profile.clear_history=false; this.ad_profile.clear_failed=false; cx.notify(); }))))
+            ))
+            .child(div().flex().px_3().pb_2().child(Self::small_button("ad-open".into(),"Ad profile dashboard",true)
+                .on_click(cx.listener(|this,_,window,cx| {
+                    window.focus(&this.focus_handle);
+                    this.open_ad_profile(cx);
+                }))))
             .child(
                 div()
                     .id("history")
@@ -249,7 +270,7 @@ impl Shell {
                     .overflow_y_scroll()
                     .when(empty, |d| {
                         d.child(div().p_3().text_sm().text_color(rgb(theme::MUTED)).child(if filter.trim().is_empty() {
-                            "Pages you visit in the browser show up here. Agents can search this history."
+                            "Pages you visit in the browser show up here. Agents must ask to search this history."
                         } else {
                             "No pages match."
                         }))
