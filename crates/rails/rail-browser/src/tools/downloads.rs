@@ -9,8 +9,7 @@ impl Tool for Downloads {
     }
     fn description(&self) -> &'static str {
         "List files downloaded in the app's browser: name, where it was saved, progress, and whether it finished. \
-         Downloads save automatically to the Downloads folder in the app's workspace \
-         (~/Desktop/unibrow-workspace). Use browser_read_download to read one."
+         Downloads save automatically to the Downloads folder in the app's workspace. Use browser_read_download to read one."
     }
     fn input_schema(&self) -> Value {
         json!({"type": "object", "properties": {}, "additionalProperties": false})
@@ -115,7 +114,7 @@ impl Tool for ReadDownload {
     fn description(&self) -> &'static str {
         "Read a downloaded file's text (CSV, TXT, JSON, HTML, Markdown, and PDF when pdftotext is installed), \
          by its name or path from browser_downloads, or a path to a PDF saved with browser_save_pdf. Only files \
-         in the app's workspace folder (~/Desktop/unibrow-workspace) can be read. For a fresh USD item,price CSV supply quote_items to calculate a dated quote and compare with first prices in local history. Save via file_write. Draft and send only on request."
+         in the app's workspace folder can be read. For a fresh USD item,price CSV supply quote_items to calculate a dated quote and compare with first prices in local history. Save via file_write. Draft and send only on request."
     }
     fn input_schema(&self) -> Value {
         json!({

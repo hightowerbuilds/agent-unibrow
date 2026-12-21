@@ -66,18 +66,18 @@ struct Found {
 #[derive(Clone, Default)]
 pub struct McpRail(Arc<Mutex<Found>>);
 
-/// `~/.config/agent-unibrow/mcp-servers.json`.
+/// User-configured servers for this browser profile.
 pub fn config_path() -> Option<PathBuf> {
-    dirs::config_dir().map(|d| d.join("agent-unibrow").join("mcp-servers.json"))
+    dirs::config_dir().map(|d| d.join(router::instance::integration_folder()).join("mcp-servers.json"))
 }
 
 impl McpRail {
     /// Starts the servers in the user's config file. Returns at once: each
     /// server connects on a thread of its own, and its tools are offered
     /// from the next agent start after it has answered. An isolated
-    /// instance (an eval, a test, the experiment profile) starts none.
+    /// instance starts none except an explicitly connected Elixir workspace.
     pub fn start() -> Self {
-        if router::instance::isolated() {
+        if router::instance::isolated() && !router::instance::beam_connected() {
             return Self::default();
         }
         let Some(text) = config_path().and_then(|p| std::fs::read_to_string(p).ok()) else {

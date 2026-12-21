@@ -22,10 +22,17 @@ cargo build --locked -p shell
 scripts/beam unibrow.browse
 ```
 
-The debug launcher restores its own tabs, split layout and history. The
-[three-pane demo](beam/README.md) runs separately in a disposable profile.
-See the [engineering roadmap](docs/BEAM_ROADMAP.md) and
-[pilot measurements](docs/BEAM_RESULTS.md).
+Press **Alt+1** to chat and **Alt+7** to select a model. Elixir restores the
+tabs and split layout. The native shell runs the original agent, approval
+cards and history in a separate profile. To enable desktop files, commerce,
+and configured Google and MCP services, launch with
+`scripts/beam unibrow.browse --connected`. Review the
+[permissions and setup](docs/BEAM_WORKSPACE.md#choose-a-launch-mode) first.
+
+The [agent migration map](docs/BEAM_AGENT_MIGRATION.md) lists restored features,
+test results and remaining release checks. See also the
+[engineering roadmap](docs/BEAM_ROADMAP.md), [three-pane demo](beam/README.md)
+and [pilot measurements](docs/BEAM_RESULTS.md).
 
 ## Layout
 

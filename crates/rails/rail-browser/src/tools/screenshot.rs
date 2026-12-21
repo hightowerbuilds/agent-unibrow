@@ -240,7 +240,7 @@ impl Tool for SaveScreenshot {
     }
     fn description(&self) -> &'static str {
         "Save a screenshot as a PNG file in the Screenshots folder of the user's workspace \
-         (~/Desktop/unibrow-workspace/Screenshots), for the user to keep or share. It captures what's visible \
+         for the user to keep or share. It captures what's visible \
          in the app's browser, or one element (`ref` from browser_read) or region (`clip`, viewport CSS \
          pixels), as browser_screenshot does. Sensitive fields and embedded frames are hidden, \
          as in every screenshot. Returns the file's path, not the image: use browser_screenshot first if you \

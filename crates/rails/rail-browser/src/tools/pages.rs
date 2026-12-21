@@ -49,7 +49,7 @@ impl Tool for SavePage {
     }
     fn description(&self) -> &'static str {
         "Save an HTML page you wrote (a report, a comparison table, a summary, a chart, a small tool) as a file on \
-         the user's computer, in the Pages folder of the app's workspace (~/Desktop/unibrow-workspace/Pages), and show \
+         the user's computer, in the Pages folder of the app's workspace, and show \
          it to the user in a new tab. Give the whole document in `html`; put its styles and scripts inline so the \
          one file is the whole page. Needs no approval and never replaces a file: a name that's taken gets a number. \
          Returns the file's path and address. To change a page you saved, use file_edit on that path, or save a new \

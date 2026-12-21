@@ -5,6 +5,33 @@ defmodule Unibrow.DesktopTest do
 
   @urls ["https://one.test/page", "https://two.test/"]
 
+  test "agent status must match the requested permissions and protect pending reviews" do
+    idle = %{
+      "chat" => 1,
+      "backend" => "claude_code",
+      "occupied" => false,
+      "approvals" => 0,
+      "background" => 1,
+      "connected" => false
+    }
+
+    assert Desktop.agent_status!(idle, :standard) == idle
+    reviewing = %{idle | "occupied" => true, "approvals" => 1, "connected" => true}
+    assert Desktop.agent_status!(reviewing, :connected) == reviewing
+
+    for invalid <- [
+          nil,
+          reviewing,
+          %{idle | "approvals" => 1},
+          %{idle | "occupied" => nil},
+          Map.put(idle, "prompt", "private")
+        ] do
+      assert_raise RuntimeError, fn -> Desktop.agent_status!(invalid, :standard) end
+    end
+
+    assert_raise RuntimeError, fn -> Desktop.agent_status!(idle, :connected) end
+  end
+
   @tag :tmp_dir
   test "SQLite preserves stable identities, order, mute, split and active tab", %{tmp_dir: root} do
     assert Store.load(root) == nil

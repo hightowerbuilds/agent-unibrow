@@ -15,7 +15,10 @@ defmodule Unibrow.Desktop.Check do
     try do
       first =
         launch(root, exe, fn pid ->
-          [a] = Desktop.state(pid).row["keys"]
+          initial = Desktop.state(pid)
+          %{"occupied" => false, "connected" => false, "approvals" => 0} = initial.agent
+          false = Map.has_key?(initial.row, "agent")
+          [a] = initial.row["keys"]
           :ok = Desktop.command(pid, {:navigate, a, base <> "/first"})
           wait(pid, [base <> "/first"])
           :ok = Desktop.command(pid, {:open, base <> "/second"})

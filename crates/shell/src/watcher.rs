@@ -84,7 +84,7 @@ pub fn describe(f: &WatchFired) -> String {
 
 /// A desktop notification (not from isolated test instances).
 fn notify(f: &WatchFired) {
-    if router::instance::isolated() {
+    if router::instance::isolated() && !router::instance::beam_connected() {
         return;
     }
     let _ = std::process::Command::new("notify-send")

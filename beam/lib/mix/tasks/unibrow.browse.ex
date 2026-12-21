@@ -12,11 +12,17 @@ defmodule Mix.Tasks.Unibrow.Browse do
 
     for tool <- ~w(sqlite3 flock), !System.find_executable(tool), do: Mix.raise("Missing #{tool}")
 
+    {mode, args} =
+      case args do
+        ["--connected" | rest] -> {:connected, rest}
+        _ -> {:standard, args}
+      end
+
     case args do
-      ["--check"] ->
+      ["--check"] when mode == :standard ->
         Desktop.Check.run(exe)
 
-      ["--check-live"] ->
+      ["--check-live"] when mode == :standard ->
         Desktop.Check.live(exe)
 
       urls when length(urls) <= 4 ->
@@ -44,7 +50,7 @@ defmodule Mix.Tasks.Unibrow.Browse do
           do: Mix.raise("Expected a private profile directory")
 
         File.chmod!(root, 0o700)
-        {:ok, pid} = Desktop.start_link({root, exe, urls})
+        {:ok, pid} = Desktop.start_link({root, exe, urls, mode})
         ref = Process.monitor(pid)
 
         receive do
@@ -53,7 +59,9 @@ defmodule Mix.Tasks.Unibrow.Browse do
         end
 
       _ ->
-        Mix.raise("Usage: scripts/beam unibrow.browse [--check | --check-live | URL ...]")
+        Mix.raise(
+          "Usage: scripts/beam unibrow.browse [--check | --check-live | [--connected] URL ...]"
+        )
     end
   end
 end

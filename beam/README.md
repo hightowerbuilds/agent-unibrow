@@ -1,6 +1,6 @@
 # Agent Unibrow · Elixir desktop pilot
 
-For normal browsing and session restore, use `scripts/beam unibrow.browse`. The [workspace guide](../docs/BEAM_WORKSPACE.md) covers its separate persistent profile, launch options and tests.
+Use `scripts/beam unibrow.browse` for browsing, agent chat and session restore. Press **Alt+1** for chat. The [workspace guide](../docs/BEAM_WORKSPACE.md) explains the separate profile and the optional `--connected` launch. The [agent migration map](../docs/BEAM_AGENT_MIGRATION.md) records what works and how to repeat the checks.
 
 The following trials use disposable profiles. A Mix task owns each trial's browser process. The three-pane demo adds tab supervision and one local chart operation. The regular app still uses its Rust workspace, policy and agent backend.
 

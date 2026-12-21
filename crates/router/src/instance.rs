@@ -31,6 +31,19 @@ pub fn beam_desktop() -> bool {
     isolated() && experiment() && std::env::var("UNIBROW_BEAM_DESKTOP").as_deref() == Ok("1")
 }
 
+/// Additional user integrations are opt-in on each launch. The experiment
+/// and disposable trials cannot acquire these capabilities from a lone flag.
+pub fn beam_connected() -> bool {
+    cfg!(debug_assertions)
+        && beam_desktop()
+        && std::env::var("UNIBROW_BEAM_CONNECTED").as_deref() == Ok("1")
+}
+
+/// Configuration for external services is independent of daily credentials.
+pub fn integration_folder() -> &'static str {
+    if beam_desktop() { "agent-unibrow-beam" } else { "agent-unibrow" }
+}
+
 /// Whether this is an eval or a test: isolated, and not the experiment
 /// profile. Test hooks work only here, and nothing here may reach the
 /// user's desktop, clipboard or paid services unasked.

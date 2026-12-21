@@ -8,7 +8,7 @@ The end-to-end test from the Desktop plan (`unibrow-engine-plan.html`) is the pr
 
 ## Pilot status
 
-**21 December 2026** — The [persistent Elixir workspace](BEAM_WORKSPACE.md) now supervises ordinary browser tabs, maps stable IDs across restarts and saves the active tab, muted tabs and split layouts to SQLite. Both example HTTPS pages loaded in a live split. The existing browser handles native gestures and history. The next engineering work is stage 3, starting with scoped, read-only page observations and denial tests. Keep agent actions confined to local fixtures until permission checks match the current broker.
+**21 December 2026** — The [persistent Elixir workspace](BEAM_WORKSPACE.md) now supervises ordinary browser tabs, maps stable IDs across restarts and saves the active tab, muted tabs and split layouts to SQLite. Both example HTTPS pages loaded in a live split. The existing browser handles native gestures and history. The [agent migration map](BEAM_AGENT_MIGRATION.md) records how the workspace reuses the original tool broker, approval cards and ledger. The connected launch matched the regular launcher's tool list under the same fixture configuration. Stage 3 still applies to any future agent actions issued directly from OTP. The desktop Port carries workspace commands and agent status only.
 
 The [runnable prototype](../beam/README.md) covers the two-pane benchmark, three supervised fixture tabs, one caption-driven chart change and controlled recovery. See the [measurements and remaining risks](BEAM_RESULTS.md) for the evidence behind each decision. Keep the regular browser in place. Physical input, presentation timing, renderer isolation and general permissions still need validation before a private alpha.
 

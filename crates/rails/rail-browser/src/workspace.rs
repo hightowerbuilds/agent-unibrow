@@ -1,7 +1,6 @@
-//! The workspace: one folder for everything the app saves for the user,
-//! `~/Desktop/unibrow-workspace` (`$UNIBROW_DATA_DIR/workspace` in a test
-//! instance), with a subfolder per kind of save. The shell's Workspace tab
-//! browses it.
+//! The Workspace tab browses one folder per profile, with a subfolder
+//! per kind of save. Daily and connected profiles have separate Desktop
+//! folders. Other isolated instances keep exports under their data root.
 
 use std::path::PathBuf;
 
@@ -62,6 +61,10 @@ impl Folder {
 pub fn root() -> PathBuf {
     static ROOT: std::sync::OnceLock<PathBuf> = std::sync::OnceLock::new();
     ROOT.get_or_init(|| match router::instance::data_dir() {
+        Some(_) if router::instance::beam_connected() => dirs::desktop_dir()
+            .or_else(|| dirs::home_dir().map(|h| h.join("Desktop")))
+            .unwrap_or_else(crate::data_dir)
+            .join("unibrow-beam-workspace"),
         Some(d) => d.join("workspace"),
         None => dirs::desktop_dir()
             .or_else(|| dirs::home_dir().map(|h| h.join("Desktop")))

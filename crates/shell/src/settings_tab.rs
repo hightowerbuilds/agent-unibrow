@@ -253,7 +253,7 @@ impl Shell {
     /// What's set up, in words: found or missing, and how to fix it.
     fn credential_rows(&self) -> Vec<Status> {
         let keys = &self.home_keys;
-        let experiment = crate::experiment();
+        let experiment = crate::experiment() && !router::instance::beam_connected();
         let mut rows = Vec::new();
         for (kind, id, sign_in) in [
             (BackendKind::ClaudeCode, "credential-claude", "claude"),
@@ -298,7 +298,9 @@ impl Shell {
             id: "credential-google",
             name: "Google (Gmail and Calendar)",
             ready: keys.gmail_signed_in,
-            state: if experiment {
+            state: if experiment && router::instance::beam_desktop() {
+                "Off in the standard workspace".into()
+            } else if experiment {
                 "Off in the experiment profile".into()
             } else if keys.gmail_signed_in {
                 "Signed in".into()
@@ -307,8 +309,11 @@ impl Shell {
             } else {
                 "Not set up".into()
             },
-            help: if experiment {
-                "Google tools are only in the daily profile.".into()
+            help: if router::instance::beam_desktop() && !keys.gmail_signed_in {
+                let client = rail_api::client_secret_path().unwrap_or_default();
+                format!("Launch with --connected and put your OAuth client at {}. Google asks for consent on first use.", client.display())
+            } else if experiment {
+                "Google tools are disabled here.".into()
             } else if keys.gmail_signed_in {
                 "The agent can read mail and the calendar; sending and changes ask first.".into()
             } else if keys.gmail_client {

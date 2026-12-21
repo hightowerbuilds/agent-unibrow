@@ -123,7 +123,8 @@ impl Shell {
             .border_b_1()
             .border_color(rgb(theme::RULE))
             .child(div().text_xs().text_color(rgb(theme::ACCENT)).child(format!("SAFETY · {} profile",crate::profile_label())))
-            .when(crate::experiment(), |d| d.child(div().text_xs().text_color(rgb(theme::MUTED)).child("Google tools are off. Claude Code, Codex and OpenCode share desktop sign-ins. Jev shares its saved key. Environment keys also apply. The saved Anthropic API key is separate.")))
+            .when(router::instance::beam_connected(), |d| d.child(div().text_xs().text_color(rgb(theme::MUTED)).child("Connected workspace with desktop files, commerce and configured Google and MCP tools. CLI agents and Jev use desktop sign-ins.")))
+            .when(crate::experiment() && !router::instance::beam_connected(), |d| d.child(div().text_xs().text_color(rgb(theme::MUTED)).child("Google tools are off. Claude Code, Codex and OpenCode share desktop sign-ins. Jev shares its saved key. Environment keys also apply. The saved Anthropic API key is separate.")))
             .child(div().flex().flex_wrap().gap_1()
                 .child(Self::small_button("strict-reads".into(),if strict {"● Strict reads"} else {"Strict reads"},strict)
                     .on_click(cx.listener(move |s,_,_,cx| {
@@ -155,10 +156,14 @@ impl Shell {
                     })))))
             .child(div().text_xs().text_color(rgb(theme::MUTED)).child(
                 "Strict reads start a fresh session with your request and allow visible text from the open focus site. No frames, files, account tools, history, comparisons or actions. The one-task exception restores normal tools and approval checks."))
-            .child(Self::small_button("desktop-recovery".into(), if self.recovery.enabled { "● Save tabs and chat drafts" } else { "Save tabs and chat drafts" }, self.recovery.enabled)
+            .child(Self::small_button("desktop-recovery".into(), if router::instance::beam_desktop() {
+                if self.recovery.enabled { "● Save chat drafts" } else { "Save chat drafts" }
+            } else if self.recovery.enabled { "● Save tabs and chat drafts" } else { "Save tabs and chat drafts" }, self.recovery.enabled)
                 .on_click(cx.listener(|s, _, _, cx| s.toggle_recovery(cx))))
             .child(div().text_xs().text_color(rgb(theme::MUTED)).child(
-                "Store up to 100 tab URLs and unsent chat drafts as plain text in this profile. Reopen tabs on request. Turning this off erases the saved copies."))
+                if router::instance::beam_desktop() {
+                    "Store unsent drafts as plain text in this profile. Turning this off erases saved drafts. Elixir restores tabs independently."
+                } else { "Store up to 100 tab URLs and unsent chat drafts as plain text in this profile. Reopen tabs on request. Turning this off erases the saved copies." }))
             .child(scope)
             .child(div().text_xs().text_color(rgb(theme::MUTED)).child(scope_help))
             .child(

@@ -374,7 +374,8 @@ impl Shell {
         let ws = &self.workspace;
         let root = workspace::root();
         // unibrow-workspace / Screenshots / ...
-        let mut crumbs = vec![(workspace::NAME.to_string(), root.clone())];
+        let name = root.file_name().and_then(|s| s.to_str()).unwrap_or(workspace::NAME);
+        let mut crumbs = vec![(name.to_owned(), root.clone())];
         let mut at = root.clone();
         for part in ws.dir.strip_prefix(&root).map(|r| r.components().collect::<Vec<_>>()).unwrap_or_default() {
             at = at.join(part);

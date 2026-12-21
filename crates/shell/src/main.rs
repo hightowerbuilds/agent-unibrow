@@ -87,6 +87,7 @@ fn experiment() -> bool {
 }
 
 fn profile_label() -> &'static str {
+    if router::instance::beam_connected() { return "Elixir connected"; }
     if router::instance::beam_desktop() { return "Elixir workspace"; }
     if experiment() {
         "Experiment"
@@ -471,11 +472,9 @@ impl Shell {
         shell.begin_recovery(window, cx);
         #[cfg(debug_assertions)]
         if router::instance::beam_desktop() {
-            shell.sidebar.open = false;
-            shell.tab = SidebarTab::History;
-            window.focus(&shell.chat.browser.focus_handle(cx));
+            // OTP owns workspace persistence. Keep the normal Home, Jev,
+            // watch and chat startup below, including the existing ToolHost.
             browser_pane::desktop_port::listen(window, cx);
-            return shell;
         }
         #[cfg(debug_assertions)]
         if test_hooks::var("UNIBROW_BEAM_TRIAL").as_deref() == Some("1") {
@@ -485,7 +484,7 @@ impl Shell {
             return shell;
         }
         #[cfg(debug_assertions)]
-        dev::listen(window, cx);
+        if !router::instance::beam_desktop() { dev::listen(window, cx); }
         shell.spawn_chat_test(window, cx);
         #[cfg(debug_assertions)]
         if let Some(port) = test_hooks::var("UNIBROW_TEST_REPEAT").and_then(|p| p.parse().ok()) {

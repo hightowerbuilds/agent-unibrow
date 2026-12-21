@@ -25,12 +25,37 @@ scripts/beam unibrow.browse https://example.com/ https://example.org/
 | Open or close a tab | Ctrl+T or Ctrl+W |
 | Select next or previous tab | Ctrl+Tab or Ctrl+Shift+Tab |
 | Add or remove a pane | Ctrl+click a tab or use the split control |
-| View browsing history | Alt+2 |
+| Focus chat or stop a running request | Alt+1 or Escape |
+| Take control of the page from the agent | Alt+T |
+| View history, focus sites or trace | Alt+2, Alt+3 or Alt+4 |
+| Browse saved files or select a model in Settings | Alt+6 or Alt+7 |
+| Review a proposed action | F6 selects Deny. Tab switches choices. Enter confirms. |
 | Toggle maximize | Ctrl+Shift+M |
+
+## Choose a launch mode
+
+**Standard** starts with the original chat and browser tools. The file tools work inside this profile's `files/` and `workspace/` folders. New exports appear in Workspace. Google, user MCP servers, desktop watch notifications and live commerce tools are off. The experiment's Zinc sandbox remains available.
+
+**Connected** enables the regular browser's file permissions, desktop watch notifications, commerce and configured services for this launch. Read access extends to ordinary files in your home folder, temporary folders and mounted drives. File protections still apply. New files in the workspace Files folder can be created without a card. Overwrites require review. Configured MCP programs start as your user, so only configure programs you trust.
+
+```sh
+scripts/beam unibrow.browse --connected
+```
+
+Look for **Connected** in the window title. You can append up to four page addresses after the flag. Close with Ctrl+Q and relaunch without the flag to return to standard permissions. The two modes share the Elixir browser profile, chats, cookies and policy. Files exported in connected mode stay in `unibrow-beam-workspace` on your Desktop. Standard mode opens its own export folder again.
+
+| Feature | Setup |
+| --- | --- |
+| Models | Choose Claude Code, Codex, OpenCode or the direct Anthropic API in Settings. CLI tools use their desktop sign-ins. Environment keys and Jev's saved key can apply in both modes. The saved Anthropic API key and browser logins have separate Elixir keyring entries. Model requests can use your provider quota. |
+| Gmail and Calendar | In connected mode, use a Google Desktop OAuth client at `~/.config/agent-unibrow-beam/google_client.json`. Restart after adding it. The first request prompts for consent. The refresh token is separate from the daily browser. |
+| MCP servers | Put the trusted server definitions in `~/.config/agent-unibrow-beam/mcp-servers.json` using the [existing format](../crates/rails/rail-mcp/src/lib.rs). Restart connected mode to load changes. |
+| Strict reads | In Safety, enable strict reads to limit the agent to `focus_read`. The existing site and approval controls are described in [User Control](USER_CONTROL.md). |
+
+The configuration paths above follow `XDG_CONFIG_HOME` when set. The first launch can use the daily browser's model preferences as defaults. Changes save to the Elixir profile. No existing mailbox credentials, chats, browser cookies or saved passwords are copied.
 
 ## What survives a restart
 
-Elixir saves the last workspace in `$XDG_DATA_HOME/agent-unibrow-beam/workspace.sqlite3`. With the default environment, that folder is `~/.local/share/agent-unibrow-beam`. The browser keeps history in `browsing.sqlite3` and CEF data in `browser/` within the same profile. One shell holds a profile lock. The daily and older experiment profiles keep separate files and login keyring names. Nothing is imported automatically.
+Elixir saves the last workspace in `$XDG_DATA_HOME/agent-unibrow-beam/workspace.sqlite3`. With the default environment, that folder is `~/.local/share/agent-unibrow-beam`. The browser keeps history in `browsing.sqlite3` and CEF data in `browser/` within the same profile. One shell holds a profile lock. The daily and older experiment profiles keep separate files and login keyring names. Chat history and operation records live in `chats.sqlite3`. **Save chat drafts** in Safety also saves unsent messages in plain text. Disabling it erases those drafts without affecting tab restoration.
 
 - The checkpoint includes stable logical tab IDs, tab order, selected tab, layout choices, ordered split membership, muted tabs and filtered URLs. The limit is 100 tabs. Above that, saving pauses until the tab count returns to 100 or fewer.
 - Restoring opens URLs again. It can make network requests. It does not replay form submissions, restore typed text, reopen approval prompts or reconstruct the back and forward stacks. Local files and unsupported URLs become Home. Fragments are stripped. URLs containing credentials or recognized sign-in query keys are excluded from restore.
@@ -43,7 +68,7 @@ The [Mix task](../beam/lib/mix/tasks/unibrow.browse.ex) starts the [OTP controll
 
 Native clicks, key events and page navigation take effect immediately inside Rust. Elixir checks the actual workspace every 200 ms and [saves changes](../beam/lib/unibrow/desktop/store.ex) in a SQLite transaction. The [desktop Port](../crates/shell/src/browser_pane/desktop_port.rs) uses a four-byte big-endian length, a 1 MiB limit, protocol version 2 and one outstanding command. Commands carry a revision. A changed document, layout, focus or page input can invalidate a pending command. Acceptance of navigation and observation of the loaded document are separate steps.
 
-The persistent workspace supports browsing. Its chat submission path is disabled. The [caption demo](../beam/README.md#three-pane-demo-and-recovery) retains its separate disposable profile and restricted protocol. There is no general live-site agent command in this build.
+The [native agent](../crates/shell/src/backends.rs) handles typed requests, page references, approvals and receipts. The controller sees the current chat ID, backend, occupied flag, approval count, running background count and connection mode. This status stays out of the tab checkpoint. Both sides refuse competing workspace commands during foreground work, pending review or a user takeover. Users can still interact with the native window and stop a request. The [caption demo](../beam/README.md#three-pane-demo-and-recovery) retains its separate disposable profile and restricted protocol.
 
 ## Verification
 
@@ -58,7 +83,8 @@ The last two commands open temporary windows and remove their test profiles on c
 
 | Check | Result on 21 December |
 | --- | --- |
-| Rust and Elixir | 416 Rust tests passed with three ignored. All 18 Elixir tests passed. |
+| Rust and Elixir | 416 Rust tests passed with three ignored. All 19 Elixir tests passed. |
+| Agent and tools | [Four-launch check](BEAM_AGENT_MIGRATION.md#repeat-the-agent-check) verified chat, page interaction, file approval and cancellation, draft recovery, strict reads and the connected tool list. |
 | Local restart | Five consecutive two-launch checks across 1× and 2× Wayland verified HTTP 200, background navigation, worker restart, stale reply rejection, closure, persistent history, identity, focus and split restoration. |
 | Live browsing | Both HTTPS example pages completed with HTTP 200 in a two-pane split. |
 | Browser shortcuts | In a nested Xwayland display, launched two local pages, opened a third with Ctrl+T, typed its address, switched tabs, quit immediately and reopened. All three identities and the original split survived. Closing a tab and quitting persisted the removal. |

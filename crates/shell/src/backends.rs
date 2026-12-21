@@ -162,8 +162,11 @@ impl Shell {
     pub(super) fn register_normal_tools(&mut self, registry: &mut Registry) {
         // Isolated test instances never get the user's real Gmail: they'd
         // be signed in through the shared keyring otherwise.
-        let test_instance =
-            experiment() || router::instance::isolated() && std::env::var("UNIBROW_ALLOW_GMAIL").as_deref() != Ok("1");
+        let test_instance = if experiment() {
+            !router::instance::beam_connected()
+        } else {
+            router::instance::isolated() && std::env::var("UNIBROW_ALLOW_GMAIL").as_deref() != Ok("1")
+        };
         let mut codes: Option<Arc<dyn router::CodeSource>> = None;
         let notes = if test_instance {
             // Test hook: a fake inbox file stands in for Gmail's codes.
@@ -215,7 +218,7 @@ impl Shell {
             None if !test_instance => registry.add_rail(&rail_commerce::CommerceRail::new()),
             None => {}
         }
-        if experiment() {
+        if experiment() && !router::instance::beam_connected() {
             registry.add_tool(Arc::new(rail_commerce::zinc::ZincSandbox));
         }
         // Files on the user's computer (a sandbox folder in test instances).

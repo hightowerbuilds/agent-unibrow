@@ -426,7 +426,7 @@ impl Tool for ReadFile {
         json!({
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "The file, e.g. ~/Documents/notes.txt."},
+                "path": {"type": "string", "description": workspace_example(&self.0, "notes.txt")},
                 "offset": {"type": "integer", "minimum": 1, "description": "First line to show (default 1)."},
                 "limit": {"type": "integer", "minimum": 1, "maximum": 5000, "description": "Lines to show (default 2000)."},
                 "max_chars": {"type": "integer", "minimum": 1000, "maximum": 100000, "description": "Default 30000."}
@@ -787,6 +787,15 @@ impl WriteFile {
     }
 }
 
+// The browser chooses the workspace per profile. Give the provider a
+// usable example even on desktops with a nonstandard XDG directory.
+fn workspace_example(cfg: &Config, name: &str) -> String {
+    match &cfg.free_dir {
+        Some(dir) => format!("For example, {} in the workspace Files folder.", cfg.show(&dir.join(name))),
+        None => format!("For example, ~/Documents/{name}."),
+    }
+}
+
 impl Tool for WriteFile {
     fn name(&self) -> &'static str {
         Self::NAME
@@ -794,7 +803,7 @@ impl Tool for WriteFile {
     fn description(&self) -> &'static str {
         "Create a text file on the user's computer, or replace one (overwrite: true). Missing folders on the way \
          are created. The user approves each write on a card showing the path and the content or a diff, except \
-         new files in the app's workspace Files folder (~/Desktop/unibrow-workspace/Files). To change part of \
+         new files in the app's workspace Files folder. To change part of \
          an existing file, use file_edit instead. Paths: absolute or ~/…; hidden folders, the app's own data, keys and \
          system folders are off limits."
     }
@@ -802,7 +811,7 @@ impl Tool for WriteFile {
         json!({
             "type": "object",
             "properties": {
-                "path": {"type": "string", "description": "The file, e.g. ~/Documents/notes.txt."},
+                "path": {"type": "string", "description": workspace_example(&self.0, "notes.txt")},
                 "content": {"type": "string", "description": "The whole text of the file."},
                 "overwrite": {"type": "boolean", "description": "Replace the file if it exists (default false)."}
             },
@@ -938,12 +947,12 @@ impl Tool for MakeDir {
     }
     fn description(&self) -> &'static str {
         "Create a folder (and any missing folders above it) on the user's computer. The user approves it, \
-         except inside the app's workspace Files folder (~/Desktop/unibrow-workspace/Files)."
+         except inside the app's workspace Files folder."
     }
     fn input_schema(&self) -> Value {
         json!({
             "type": "object",
-            "properties": {"path": {"type": "string", "description": "The new folder, e.g. ~/Documents/Taxes 2026."}},
+            "properties": {"path": {"type": "string", "description": workspace_example(&self.0, "Reports")}},
             "required": ["path"],
             "additionalProperties": false
         })

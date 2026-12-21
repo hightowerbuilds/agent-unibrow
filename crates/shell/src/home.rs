@@ -458,8 +458,8 @@ impl Keys {
         Keys {
             anthropic,
             jev: rail_browser::jev::api_key().is_some(),
-            gmail_client: !crate::experiment() && rail_api::client_secret_path().is_some_and(|p| p.exists()),
-            gmail_signed_in: !crate::experiment() && rail_api::google_signed_in(),
+            gmail_client: (!crate::experiment() || router::instance::beam_connected()) && rail_api::client_secret_path().is_some_and(|p| p.exists()),
+            gmail_signed_in: (!crate::experiment() || router::instance::beam_connected()) && rail_api::google_signed_in(),
         }
     }
 }

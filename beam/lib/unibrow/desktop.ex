@@ -9,13 +9,17 @@ defmodule Unibrow.Desktop do
   alias Unibrow.Desktop.Store
 
   def start_link({root, exe}), do: start_link({root, exe, []})
-  def start_link({_, _, _} = opts), do: GenServer.start_link(__MODULE__, opts)
+  def start_link({root, exe, urls}), do: start_link({root, exe, urls, :standard})
+
+  def start_link({_, _, _, mode} = opts) when mode in [:standard, :connected],
+    do: GenServer.start_link(__MODULE__, opts)
+
   def state(pid), do: GenServer.call(pid, :state, 15_000)
   def command(pid, op), do: GenServer.call(pid, {:command, op}, 30_000)
   def stop(pid), do: GenServer.call(pid, :stop, 15_000)
 
   @impl true
-  def init({root, executable, urls}) do
+  def init({root, executable, urls, mode}) do
     # flock holds the profile while the shell owns its CEF data directory.
     {:ok, tabs} = Workspace.start_link(:desktop)
 
@@ -25,7 +29,7 @@ defmodule Unibrow.Desktop do
         :exit_status,
         {:packet, 4},
         {:args, ["--nonblock", "--no-fork", Path.join(root, "desktop.lock"), executable]},
-        {:env, environment(root)}
+        {:env, environment(root, mode)}
       ])
 
     state = %{
@@ -37,6 +41,8 @@ defmodule Unibrow.Desktop do
       native: %{},
       docs: [],
       status: [],
+      mode: mode,
+      agent: nil,
       row: nil,
       closing: false,
       limit: false
@@ -45,8 +51,15 @@ defmodule Unibrow.Desktop do
     {:ok, state, {:continue, {:start, urls}}}
   end
 
-  defp environment(root) do
-    unset = for {"UNIBROW_" <> _ = k, _} <- System.get_env(), do: {String.to_charlist(k), false}
+  defp environment(root, mode) do
+    # Keep user preferences separate from test hooks, app identity and permissions.
+    prefs = ~w(UNIBROW_SPELLCHECK UNIBROW_DISCARD_AFTER_SECS)
+    allowed = if mode == :connected, do: ["UNIBROW_UCP_PROFILE" | prefs], else: prefs
+
+    unset =
+      for {"UNIBROW_" <> _ = k, _} <- System.get_env(),
+          k not in allowed,
+          do: {String.to_charlist(k), false}
 
     unset ++
       [
@@ -54,6 +67,7 @@ defmodule Unibrow.Desktop do
         {~c"UNIBROW_APP_ID", ~c"agent-unibrow-beam"},
         {~c"UNIBROW_EXPERIMENT_PROFILE", ~c"1"},
         {~c"UNIBROW_BEAM_DESKTOP", ~c"1"},
+        {~c"UNIBROW_BEAM_CONNECTED", if(mode == :connected, do: ~c"1", else: ~c"0")},
         {~c"UNIBROW_START_URL", ~c"unibrow://home/"}
       ]
   end
@@ -79,7 +93,7 @@ defmodule Unibrow.Desktop do
           reconcile(%{state | revision: rev, row: saved}, restored, bindings)
       end
 
-    IO.puts("Elixir workspace ready · #{map_size(state.native)} tab(s)")
+    IO.puts("Elixir workspace ready · #{state.mode} · #{map_size(state.native)} tab(s)")
     schedule()
     {:noreply, state}
   end
@@ -90,6 +104,7 @@ defmodule Unibrow.Desktop do
   defp ready(state, tries) do
     case request(state, "read") do
       %{"snapshot" => snapshot, "revision" => revision} ->
+        agent_status!(snapshot["agent"], state.mode)
         {revision, snapshot}
 
       "waiting" ->
@@ -144,10 +159,11 @@ defmodule Unibrow.Desktop do
     case action do
       :state ->
         next = sync(state)
-        {:reply, Map.take(next, [:row, :native, :docs, :status, :revision, :limit]), next}
+        {:reply, Map.take(next, [:row, :native, :docs, :status, :agent, :revision, :limit]), next}
 
       {:command, op} ->
         with false <- state.limit,
+             false <- state.agent["occupied"],
              {:ok, command} <- translate(op, state.native),
              "accepted" <- request(state, command) do
           {:reply, :ok, sync(state)}
@@ -184,8 +200,31 @@ defmodule Unibrow.Desktop do
     end
   end
 
+  # Reject old shells and contradictory approval state before a restore or mutation.
+  @doc false
+  def agent_status!(
+        %{
+          "chat" => chat,
+          "backend" => backend,
+          "occupied" => busy,
+          "approvals" => count,
+          "background" => background,
+          "connected" => connected
+        } = agent,
+        mode
+      )
+      when map_size(agent) == 6 and is_integer(chat) and
+             backend in ~w(claude_code codex open_code anthropic_api) and is_boolean(busy) and
+             is_integer(count) and count >= 0 and (count == 0 or busy) and
+             is_integer(background) and background >= 0 and connected == (mode == :connected),
+      do: agent
+
+  def agent_status!(_, _),
+    do: raise("Incompatible desktop agent status. Rebuild the debug shell.")
+
   defp reconcile(state, snapshot, restored \\ %{}) do
     %{"session" => session, "ids" => ids, "docs" => docs} = snapshot
+    agent = agent_status!(snapshot["agent"], state.mode)
 
     unless is_list(ids) and ids == Enum.uniq(ids) and Enum.all?(ids, &(is_integer(&1) and &1 > 0)) and
              length(ids) == length(docs) and Enum.all?(docs, &(is_integer(&1) and &1 >= 0)),
@@ -219,7 +258,15 @@ defmodule Unibrow.Desktop do
         !Map.has_key?(state.native, id),
         do: {:ok, _} = Workspace.bind(state.tabs, state.epoch, key, id)
 
-    next = %{state | native: native, docs: docs, status: snapshot["status"], row: row}
+    next = %{
+      state
+      | native: native,
+        docs: docs,
+        status: snapshot["status"],
+        agent: agent,
+        row: row
+    }
+
     bind_documents(next)
     if row != state.row, do: Store.save(state.root, row)
     next

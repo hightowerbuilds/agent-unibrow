@@ -72,6 +72,37 @@ fn write(id: u64, result: Value) -> io::Result<()> {
     out.flush()
 }
 
+// Report lifecycle only. Conversation text, approval arguments and provider
+// credentials stay on the original ToolHost side of the boundary.
+#[derive(Serialize, PartialEq)]
+struct AgentState {
+    chat: chats::ChatId,
+    backend: agent_core::BackendKind,
+    occupied: bool,
+    approvals: usize,
+    background: usize,
+    connected: bool,
+}
+
+impl AgentState {
+    fn capture(shell: &Shell) -> Self {
+        let chat = &shell.chat;
+        Self {
+            chat: chat.chat_id,
+            backend: chat.settings.backend,
+            occupied: chat.busy
+                || chat.stopping
+                || !chat.approvals.is_empty()
+                || shell.sharing()
+                || shell.preview.is_some()
+                || shell.jev.pending.is_some(),
+            approvals: chat.approvals.len(),
+            background: shell.background.values().filter(|c| c.busy).count(),
+            connected: router::instance::beam_connected(),
+        }
+    }
+}
+
 #[derive(Serialize, PartialEq)]
 struct Snapshot {
     session: session::Session,
@@ -79,10 +110,13 @@ struct Snapshot {
     docs: Vec<u64>,
     status: Vec<Option<i32>>,
     input: u64,
+    agent: AgentState,
 }
 
 impl BrowserPane {
-    fn desktop_snapshot(&self) -> Option<Snapshot> {
+    fn desktop_snapshot(&self, mut agent: AgentState) -> Option<Snapshot> {
+        // The page can remain in the user's hands after the turn has stopped.
+        agent.occupied |= self.user_control || self.handoff.is_some() || self.agent_busy;
         if self.tabs.is_empty() || self.tabs.len() > 100 {
             return None;
         }
@@ -109,12 +143,13 @@ impl BrowserPane {
             docs,
             status,
             input: self.trial_input,
+            agent,
         })
     }
 
-    pub(crate) fn desktop_exit(&self) {
+    pub(crate) fn desktop_exit(&self, shell: &Shell) {
         // Unsolicited final snapshot covers close between two polls.
-        if let Some(state) = self.desktop_snapshot() {
+        if let Some(state) = self.desktop_snapshot(AgentState::capture(shell)) {
             let _ = write(0, json!({"final":state}));
         }
     }
@@ -181,13 +216,14 @@ impl Controller {
     fn handle(
         &mut self,
         request: Request,
+        agent: AgentState,
         pane: &mut BrowserPane,
         cx: &mut Context<BrowserPane>,
     ) -> Value {
         if pane.tabs.len() > 100 {
             return json!("limit");
         }
-        let Some(snapshot) = pane.desktop_snapshot() else {
+        let Some(snapshot) = pane.desktop_snapshot(agent) else {
             return json!("waiting");
         };
         // Do not race the bootstrap page with the first restore request.
@@ -207,6 +243,11 @@ impl Controller {
         if request.revision != self.revision {
             return json!("stale");
         }
+        // A caller cannot use even a fresh revision to change the target
+        // under a running agent or a pending approval. Native input is immediate.
+        if self.last.as_ref().is_some_and(|s| s.agent.occupied) {
+            return json!("busy");
+        }
         if matches!(request.op, Op::Restore { .. }) && self.restored {
             return json!("declined");
         }
@@ -221,7 +262,11 @@ impl Controller {
 }
 
 pub(crate) fn listen(window: &mut Window, cx: &mut Context<Shell>) {
-    window.set_window_title("Agent Unibrow · Elixir workspace");
+    window.set_window_title(if router::instance::beam_connected() {
+        "Agent Unibrow · Elixir workspace · Connected"
+    } else {
+        "Agent Unibrow · Elixir workspace"
+    });
     let handle = window.window_handle();
     let (tx, rx) = async_channel::bounded(1);
     std::thread::spawn(move || {
@@ -250,9 +295,10 @@ pub(crate) fn listen(window: &mut Window, cx: &mut Context<Shell>) {
         while let Ok((request, send)) = rx.recv().await {
             if this
                 .update(cx, |shell, cx| {
+                    let agent = AgentState::capture(shell);
                     shell.chat.browser.update(cx, |pane, cx| {
                         pane.resize_guard.enabled = true;
-                        let _ = send.send(controller.handle(request, pane, cx));
+                        let _ = send.send(controller.handle(request, agent, pane, cx));
                     });
                 })
                 .is_err()

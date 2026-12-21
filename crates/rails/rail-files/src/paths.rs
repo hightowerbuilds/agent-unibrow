@@ -88,8 +88,12 @@ impl Config {
             protected.push(d.join("keyrings"));
             protected.push(d.join("opencode"));
         }
+        if let Some(profile) = router::instance::data_dir() {
+            protected.push(profile);
+        }
         if let Some(d) = dirs::config_dir() {
             protected.push(d.join(APP));
+            protected.push(d.join("agent-unibrow-beam"));
         }
         if let Some(d) = dirs::cache_dir() {
             protected.push(d.join(APP));
@@ -127,9 +131,12 @@ impl Config {
         }
     }
 
-    /// [`Config::sandbox`] when `$UNIBROW_DATA_DIR` is set, otherwise
-    /// [`Config::for_user`].
+    /// Only the daily browser and an explicitly connected Elixir
+    /// workspace use the user's file roots.
     pub fn from_env(workspace: PathBuf, free_dir: PathBuf) -> Self {
+        if router::instance::beam_connected() {
+            return Self::for_user(free_dir);
+        }
         match router::instance::data_dir() {
             Some(d) => Self::sandbox(&d, workspace, free_dir),
             None => Self::for_user(free_dir),

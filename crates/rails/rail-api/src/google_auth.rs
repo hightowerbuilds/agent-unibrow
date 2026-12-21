@@ -26,7 +26,7 @@ const SCOPES: &str = "https://www.googleapis.com/auth/gmail.readonly https://www
 const CONSENT_TIMEOUT: Duration = Duration::from_secs(300);
 
 pub fn client_secret_path() -> Option<PathBuf> {
-    dirs::config_dir().map(|d| d.join("agent-unibrow").join("google_client.json"))
+    dirs::config_dir().map(|d| d.join(router::instance::integration_folder()).join("google_client.json"))
 }
 
 #[derive(Deserialize, Clone)]
@@ -89,7 +89,7 @@ pub struct GoogleAuth {
 
 impl GoogleAuth {
     pub fn from_client_file() -> Result<Self, String> {
-        if router::instance::experiment() {
+        if router::instance::experiment() && !router::instance::beam_connected() {
             return Err("Google access is disabled in Experiment.".into());
         }
         let path = client_secret_path().ok_or("no config directory")?;
@@ -296,10 +296,11 @@ fn redirect_outcome(req: &str, state: &str) -> (&'static str, String, Option<Res
 }
 
 fn entry() -> Result<keyring::Entry, String> {
-    if router::instance::experiment() {
+    if router::instance::experiment() && !router::instance::beam_connected() {
         return Err("Google credentials are unavailable in Experiment.".into());
     }
-    keyring::Entry::new(KEYRING_SERVICE, KEYRING_USER).map_err(|e| format!("keyring unavailable: {e}"))
+    let service = if router::instance::beam_connected() { "agent-unibrow-beam" } else { KEYRING_SERVICE };
+    keyring::Entry::new(service, KEYRING_USER).map_err(|e| format!("keyring unavailable: {e}"))
 }
 
 /// Whether the user has signed in to Google (a refresh token is saved).

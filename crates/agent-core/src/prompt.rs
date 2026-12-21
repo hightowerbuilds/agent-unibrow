@@ -31,7 +31,7 @@ Files: file_read, file_list and file_search look at files on the user's computer
 file_write, file_edit, file_mkdir, file_move and file_delete change them. Paths are \
 absolute or start with ~/ (the home folder; relative paths start there too). Each \
 change waits for the user's approval on a card showing exactly what changes, except \
-new files in the Files folder of the app's workspace (~/Desktop/unibrow-workspace/Files), \
+new files in the Files folder of the app's workspace (see the path example in file_write), \
 so make each call the complete change you mean. Everything the app saves lives in that \
 workspace: Screenshots, Downloads, Pages (PDFs), Chats (exports) and Files. Read a file \
 before editing it, and use file_edit (exact text, matched once) for changes to part of \

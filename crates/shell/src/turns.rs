@@ -5,11 +5,6 @@ use super::*;
 
 impl Shell {
     pub(super) fn submit(&mut self, text: String, cx: &mut Context<Self>) {
-        #[cfg(debug_assertions)]
-        if router::instance::beam_desktop() {
-            self.notice("Agent actions are unavailable in the Elixir workspace.".into());
-            return;
-        }
         if text.split_whitespace().next().is_some_and(|w| w.eq_ignore_ascii_case("/trial")) {
             self.trial_outcome(&text, cx);
             return;
