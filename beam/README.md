@@ -1,6 +1,8 @@
 # Agent Unibrow · Elixir desktop pilot
 
-This is the first runnable step in the [Elixir core roadmap](../docs/BEAM_ROADMAP.md). A Mix task owns the browser process for one run. The normal app starts the same way as before. The three-pane demo adds tab supervision and a single local chart operation. The normal app still uses its Rust workspace, policy and agent backend.
+For normal browsing and session restore, use `scripts/beam unibrow.browse`. The [workspace guide](../docs/BEAM_WORKSPACE.md) covers its separate persistent profile, launch options and tests.
+
+The following trials use disposable profiles. A Mix task owns each trial's browser process. The three-pane demo adds tab supervision and one local chart operation. The regular app still uses its Rust workspace, policy and agent backend.
 
 ## Run from the repository root
 

@@ -13,14 +13,19 @@ and 30 volunteer errands. See the [release review](docs/unibrow-release.html),
 and [qualification and rollback instructions](docs/RELEASE_CHECKS.md).
 A four-week [real-site trial](docs/SITE_TRIAL.md) is planned but shelved.
 
-## Elixir core prototype
+## Elixir browser workspace
 
-The [engineering roadmap](docs/BEAM_ROADMAP.md) tracks the isolated Linux trial,
-its acceptance tests and the migration from the current shell.
-After building the debug shell, run the [three-pane demo](beam/README.md)
-with `scripts/beam unibrow.trial --demo --probe --buffered`. The
-[pilot results](docs/BEAM_RESULTS.md) cover input, frame delivery, recovery
-and the checks still required before a private alpha.
+Launch the [persistent Linux workspace](docs/BEAM_WORKSPACE.md) from the repository root.
+
+```sh
+cargo build --locked -p shell
+scripts/beam unibrow.browse
+```
+
+The debug launcher restores its own tabs, split layout and history. The
+[three-pane demo](beam/README.md) runs separately in a disposable profile.
+See the [engineering roadmap](docs/BEAM_ROADMAP.md) and
+[pilot measurements](docs/BEAM_RESULTS.md).
 
 ## Layout
 
