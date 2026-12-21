@@ -1,11 +1,20 @@
 defmodule Mix.Tasks.Unibrow.Trial do
   use Mix.Task
-  @shortdoc "Run two local CEF panes in an isolated debug shell"
+  @shortdoc "Run local CEF panes in an isolated debug shell"
 
   def run(args) do
     {opts, []} =
-      OptionParser.parse!(args, strict: [seconds: :integer, probe: :boolean, buffered: :boolean])
+      OptionParser.parse!(args,
+        strict: [
+          seconds: :integer,
+          probe: :boolean,
+          buffered: :boolean,
+          demo: :boolean,
+          recovery: :boolean
+        ]
+      )
 
+    if opts[:recovery] && !opts[:demo], do: Mix.raise("Recovery drills require --demo")
     seconds = Keyword.get(opts, :seconds, 8)
     unless seconds in 1..3600, do: Mix.raise("Use --seconds 1 through 3600")
     executable = Path.expand("../target/debug/agent-unibrow")
@@ -29,6 +38,21 @@ defmodule Mix.Tasks.Unibrow.Trial do
 
       probe = Keyword.get(opts, :probe, false)
 
+      demo = Keyword.get(opts, :demo, false)
+
+      if demo do
+        File.cp!(Application.app_dir(:unibrow, "priv/quote.html"), Path.join(root, "quote.html"))
+
+        for role <- ["video", "chart"] do
+          script = "demo-#{role}.js"
+          File.cp!(Application.app_dir(:unibrow, "priv/#{script}"), Path.join(root, script))
+
+          File.write!(Path.join(root, "#{role}.html"), ~s(<script src="#{script}"></script>), [
+            :append
+          ])
+        end
+      end
+
       if probe do
         File.cp!(Application.app_dir(:unibrow, "priv/probe.js"), Path.join(root, "probe.js"))
 
@@ -38,9 +62,9 @@ defmodule Mix.Tasks.Unibrow.Trial do
       end
 
       result =
-        Unibrow.Trial.run(executable, root, seconds, probe, Keyword.get(opts, :buffered, false))
+        Unibrow.Trial.run(executable, root, seconds, opts)
 
-      Mix.shell().info("Two-pane smoke passed · #{JSON.encode!(result)}")
+      Mix.shell().info("Local trial completed · #{JSON.encode!(result)}")
     after
       File.rm_rf!(root)
     end

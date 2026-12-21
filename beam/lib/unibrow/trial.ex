@@ -4,15 +4,44 @@ defmodule Unibrow.Trial do
   A timeout ends this run without replaying the command.
   """
 
-  def run(executable, root, seconds, probe, buffered) do
-    port =
-      Port.open({:spawn_executable, executable}, [
-        :binary,
-        :exit_status,
-        {:packet, 2},
-        {:env, environment(root, buffered)}
-      ])
+  def run(executable, root, seconds, opts) do
+    probe = Keyword.get(opts, :probe, false)
+    demo = Keyword.get(opts, :demo, false)
+    buffered = Keyword.get(opts, :buffered, false)
 
+    recovery = Keyword.get(opts, :recovery, false)
+    port = open(executable, root, buffered, demo, probe, recovery)
+    result = with_shell(port, root, seconds, probe, demo, recovery)
+
+    case result do
+      {:disconnected, started} ->
+        {:ok, :demo, :review} = Unibrow.Recovery.restore(root)
+        restored = open(executable, root, buffered, true, probe, false)
+
+        try do
+          ready(restored, "split")
+          ready(restored, "sample")
+          Unibrow.Demo.restored(fn op -> request(restored, %{demo: op}) end)
+          %{shell_ms: Unibrow.Recovery.elapsed(started, :shell), pending: "review"}
+        after
+          if Port.info(restored), do: shutdown(restored)
+        end
+
+      _ ->
+        result
+    end
+  end
+
+  defp open(executable, root, buffered, demo, probe, recovery) do
+    Port.open({:spawn_executable, executable}, [
+      :binary,
+      :exit_status,
+      {:packet, 2},
+      {:env, environment(root, buffered, demo, probe, recovery)}
+    ])
+  end
+
+  defp with_shell(port, root, seconds, probe, demo, recovery) do
     try do
       %{"video" => video, "chart" => chart} = ready(port, "split")
       ids = [video, chart]
@@ -28,52 +57,72 @@ defmodule Unibrow.Trial do
 
       IO.puts("Split ready · video tab #{video} · chart tab #{chart}")
 
-      started = System.monotonic_time(:millisecond)
+      if demo do
+        press = if probe, do: fn -> request(port, "input") end
 
-      if probe, do: IO.puts(JSON.encode!(first))
+        Unibrow.Demo.run(
+          fn op -> request(port, %{demo: op}) end,
+          seconds,
+          press,
+          if(recovery, do: root)
+        )
 
-      {last, latencies} =
-        Enum.reduce(1..seconds, {first, []}, fn n, {previous, times} ->
-          if probe, do: "sent" = request(port, "input")
-          Process.sleep(max(0, started + n * 1000 - System.monotonic_time(:millisecond)))
-          current = request(port, "sample")
-          check!(ids, previous, current)
-          if rem(n, 10) == 0, do: IO.puts("#{n} samples checked")
-
-          times =
-            if probe do
-              IO.puts(JSON.encode!(current))
-              [validate_input!(ids, current, n) | times]
-            else
-              times
-            end
-
-          {current, times}
-        end)
-
-      %{
-        samples: seconds,
-        p95_us: if(probe, do: p95(latencies)),
-        panes:
-          Enum.zip_with(first["meters"], last["meters"], fn a, b ->
-            drawn = b["drawn"] - a["drawn"]
-            missed = b["missed"] - a["missed"]
-            %{drawn: drawn, missed: missed}
-          end),
-        elapsed_ms: System.monotonic_time(:millisecond) - started,
-        video_frames: last["total"] - first["total"],
-        dropped_video_frames: last["dropped"] - first["dropped"],
-        chart_frames: last["chart_frames"] - first["chart_frames"]
-      }
+        %{demo: "verified"}
+      else
+        measure(port, first, ids, probe, seconds)
+      end
     rescue
       error ->
         if Port.info(port), do: shutdown(port)
         reraise error, __STACKTRACE__
     else
+      _ when recovery ->
+        {:disconnected, Unibrow.Recovery.disconnect(port)}
+
       result ->
         shutdown(port)
         result
     end
+  end
+
+  defp measure(port, first, ids, probe, seconds) do
+    started = System.monotonic_time(:millisecond)
+
+    if probe, do: IO.puts(JSON.encode!(first))
+
+    {last, latencies} =
+      Enum.reduce(1..seconds, {first, []}, fn n, {previous, times} ->
+        if probe, do: "sent" = request(port, "input")
+        Process.sleep(max(0, started + n * 1000 - System.monotonic_time(:millisecond)))
+        current = request(port, "sample")
+        check!(ids, previous, current)
+        if rem(n, 10) == 0, do: IO.puts("#{n} samples checked")
+
+        times =
+          if probe do
+            IO.puts(JSON.encode!(current))
+            [validate_input!(ids, current, n) | times]
+          else
+            times
+          end
+
+        {current, times}
+      end)
+
+    %{
+      samples: seconds,
+      p95_us: if(probe, do: p95(latencies)),
+      panes:
+        Enum.zip_with(first["meters"], last["meters"], fn a, b ->
+          drawn = b["drawn"] - a["drawn"]
+          missed = b["missed"] - a["missed"]
+          %{drawn: drawn, missed: missed}
+        end),
+      elapsed_ms: System.monotonic_time(:millisecond) - started,
+      video_frames: last["total"] - first["total"],
+      dropped_video_frames: last["dropped"] - first["dropped"],
+      chart_frames: last["chart_frames"] - first["chart_frames"]
+    }
   end
 
   def p95(us), do: Enum.at(Enum.sort(us), div(95 * length(us) + 99, 100) - 1)
@@ -106,7 +155,7 @@ defmodule Unibrow.Trial do
     end
   end
 
-  defp environment(root, buffered) do
+  defp environment(root, buffered, demo, probe, recovery) do
     unset =
       for {"UNIBROW_" <> _ = key, _} <- System.get_env(), do: {String.to_charlist(key), false}
 
@@ -116,6 +165,9 @@ defmodule Unibrow.Trial do
         {~c"UNIBROW_APP_ID", ~c"agent-unibrow-beam"},
         {~c"UNIBROW_START_URL", ~c"about:blank"},
         {~c"UNIBROW_BEAM_TRIAL", ~c"1"},
+        {~c"UNIBROW_TRIAL_RECOVERY", if(recovery, do: ~c"1", else: ~c"0")},
+        {~c"UNIBROW_INPUT_PROBE", if(probe, do: ~c"1", else: ~c"0")},
+        {~c"UNIBROW_LOCAL_DEMO", if(demo, do: ~c"1", else: ~c"0")},
         {~c"UNIBROW_BUFFER_PAINTS", if(buffered, do: ~c"1", else: ~c"0")}
       ]
   end
@@ -150,13 +202,16 @@ defmodule Unibrow.Trial do
 
   defp request(port, op) do
     id = System.unique_integer([:positive, :monotonic])
-    true = Port.command(port, JSON.encode!(%{v: 1, id: id, op: op}))
+    packet = JSON.encode!(%{v: 1, id: id, op: op})
+    if byte_size(packet) > 256, do: raise("oversized command")
+    true = Port.command(port, packet)
+    label = if is_map(op), do: "demo", else: op
 
     receive do
       {^port, {:data, packet}} -> decode!(packet, id)
-      {^port, {:exit_status, code}} -> raise "shell exited during #{op} with status #{code}"
+      {^port, {:exit_status, code}} -> raise "shell exited during #{label} with status #{code}"
     after
-      15_000 -> raise "no reply to #{op}"
+      15_000 -> raise "no reply to #{label}"
     end
   end
 

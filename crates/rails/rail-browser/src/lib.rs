@@ -316,6 +316,8 @@ pub struct ViewState {
     #[cfg(debug_assertions)]
     pub view_paints: u64,
     #[cfg(debug_assertions)]
+    pub document: u64,
+    #[cfg(debug_assertions)]
     pub(crate) buffer_paints: bool,
     #[cfg(debug_assertions)]
     pub(crate) previous_paint: Option<Frame>,

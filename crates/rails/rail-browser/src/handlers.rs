@@ -405,6 +405,8 @@ wrap_load_handler! {
                 host.set_audio_muted(1);
             }
             let mut s = self.handler.state.borrow_mut();
+            #[cfg(debug_assertions)]
+            { s.document += 1; }
             s.load_error = None;
             s.crashed = None;
             s.audible_since = None;

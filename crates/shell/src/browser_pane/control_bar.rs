@@ -198,6 +198,8 @@ impl BrowserPane {
     /// Browsing another tab while the agent works in its own is fine,
     /// including another pane of a split.
     pub(super) fn user_took_over(&mut self, i: Option<usize>, cx: &mut Context<Self>) {
+        #[cfg(debug_assertions)]
+        { self.trial_input += 1; }
         let i = i.unwrap_or(self.active);
         if self.agent_busy && self.agent_driving && self.handoff.is_none() && self.agent_index() == Some(i) {
             cx.emit(AgentControl::TookOver);

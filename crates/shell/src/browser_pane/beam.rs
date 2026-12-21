@@ -1,4 +1,5 @@
-//! Debug-only, isolated two-pane trial. The Port cannot supply URLs or scripts.
+//! Debug-only, isolated browser trials. The Port cannot supply URLs or scripts.
+mod demo;
 use super::*;
 use crate::Shell;
 use serde::Deserialize;
@@ -19,6 +20,7 @@ struct Request {
 enum Op {
     Split,
     Input,
+    Demo(demo::Command),
     Sample,
     Stop,
 }
@@ -89,6 +91,7 @@ pub(crate) fn listen(window: &mut Window, cx: &mut Context<Shell>) {
             }
             let Ok(()) = this.update(cx, |s, cx| {
                 s.chat.browser.update(cx, |pane, cx| match op {
+                    Op::Demo(command) => pane.demo(command, send, cx),
                     Op::Split => {
                         let _ = send.send(pane.start_trial(cx));
                     }
@@ -137,7 +140,10 @@ impl BrowserPane {
             if buffered {
                 tab.view.buffer_trial_paints();
             }
-            tab.meter = Some(Meter { buffered, ..Default::default() });
+            tab.meter = Some(Meter {
+                buffered,
+                ..Default::default()
+            });
         }
         json!({"video": first, "chart": second})
     }
@@ -274,11 +280,17 @@ impl Meter {
 impl BrowserPane {
     fn probe_input(&mut self, step: usize, window: &mut Window, cx: &mut Context<Self>) -> Value {
         use gpui::EntityInputHandler;
+        if crate::test_hooks::var("UNIBROW_INPUT_PROBE").as_deref() != Some("1") {
+            return json!("disabled");
+        }
+        let demo = crate::test_hooks::var("UNIBROW_LOCAL_DEMO").as_deref() == Some("1");
+        let step = if demo { step * 2 } else { step };
         let i = step % 2;
         let cells = self.split_cells();
-        if step >= 3600
-            || cells.len() != 2
-            || self.tabs.len() != 2
+        if step >= 7204
+            || (demo && self.demo_snapshot().is_none())
+            || cells.len() != if demo { 3 } else { 2 }
+            || self.tabs.len() != cells.len()
             || cells[i].0 != i
             || self
                 .tabs

@@ -1,6 +1,6 @@
-# Two-pane Elixir trial
+# Agent Unibrow · Elixir desktop pilot
 
-This is the first runnable step in the [Elixir core roadmap](../docs/BEAM_ROADMAP.md). A Mix task owns the browser process for one run. The normal app starts the same way as before. Tab supervision, workspace persistence and agent actions are future steps.
+This is the first runnable step in the [Elixir core roadmap](../docs/BEAM_ROADMAP.md). A Mix task owns the browser process for one run. The normal app starts the same way as before. The three-pane demo adds tab supervision and a single local chart operation. The normal app still uses its Rust workspace, policy and agent backend.
 
 ## Run from the repository root
 
@@ -15,6 +15,19 @@ scripts/beam unibrow.trial
 Keep the window visible. The default run collects eight samples about a second apart and closes automatically. Use `scripts/beam unibrow.trial --seconds 60` for a longer run. Try resizing the window and typing in each pane's notes field. Text stays in the page. Use the automated probe below to verify the receiving field. Navigating away, closing a pane or stopping the animated workloads can fail the run.
 
 The launcher clears inherited Unibrow settings in the child environment and uses a fresh temporary profile. It generates a five-second silent VP8 loop and copies the HTML fixtures into that directory. It removes the directory after the trial. Run on local fixtures only. The usual browser controls are still available.
+
+## Three-pane demo and recovery
+
+```sh
+scripts/beam unibrow.trial --demo --probe --seconds 8
+scripts/beam unibrow.trial --demo --probe --recovery --buffered --seconds 1
+```
+
+The [Elixir demo](lib/unibrow/demo.ex) binds a supervised worker to each logical role. At 00:01 the local video captions identify a fictional company, Aster Labs. A background navigation loads the local quote for AST. Rust checks the expected labels in a single-frame accessibility tree. Elixir proposes the series and the chart adds it once. The adapter reports the updated legend independently. The demo verifies that playback and drawing advance while the video pane remains selected. It closes the background quote tab during another navigation and rejects a late reply. The scripted probe also verifies that typing invalidates an older operation before a fresh observation can add the series. The only permitted change is to the disposable in-memory chart.
+
+The recovery drill requires the sqlite3 command. It deliberately terminates the local quote worker and the corresponding renderer via Chromium's built-in termination URL. It checks the other panes, stores the split layout in a temporary SQLite database, disconnects the Port and relaunches the shell once. It verifies a clean chart and a synthetic pending-review marker. The [layout importer](lib/unibrow/layout.ex) accepts a subset of the existing session format. The drill never reads the daily profile and restores only the fixture layout.
+
+The controller keeps one Port request in flight. Each tab allows a single pending observation, tied to a session reference, tab ID, role and fresh token. The native adapter checks current documents, expected local URLs, selected pane and input generation. A changed snapshot invalidates the chart request. A missed reply ends the run without resubmitting. This pilot has no general web click, typing or purchase command.
 
 ## What the trial checks
 

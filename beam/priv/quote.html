@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="UTF-8">
+<title>Quote · Unibrow</title>
+<link rel="stylesheet" href="trial.css">
+<body style="--accent:#e7c282">
+<header><span>UNIBROW &nbsp; / &nbsp; 02</span><strong>FIXTURE</strong></header>
+<h1>Quote lookup</h1>
+<section style="background:#161f2f;border-radius:12px;padding:24px">
+  <strong id="symbol">Listening for captions…</strong>
+  <p id="company">The local video provides the company name.</p>
+  <output id="source">No external requests</output>
+</section>
+<script>
+if (location.search === '?symbol=AST') {
+  document.getElementById('symbol').textContent = 'AST';
+  document.getElementById('company').textContent = 'Aster Labs';
+  document.getElementById('source').textContent = 'Local video · 00:01';
+}
+</script>
