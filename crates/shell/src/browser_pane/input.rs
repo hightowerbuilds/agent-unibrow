@@ -25,13 +25,9 @@ impl BrowserPane {
 
     pub(super) fn on_mouse_up(&mut self, ev: &MouseUpEvent, _: &mut Window, _: &mut Context<Self>) {
         // The release goes to the tab the button went down in.
-        let i = match self.pressed.take().and_then(|id| self.index_of(id)) {
-            Some(i) => i,
-            None => match self.hit(ev.position) {
-                Some((i, ..)) => i,
-                None => return,
-            },
-        };
+        // GPUI also calls this for releases outside the page (including
+        // clicks in the sidebar). Only finish presses that started here.
+        let Some(i) = self.pressed.take().and_then(|id| self.index_of(id)) else { return };
         let Some(button) = map_button(ev.button) else { return };
         let (x, y) = self.local_in(i, ev.position);
         self.tabs[i].view.mouse_button(x, y, button, true, ev.click_count, mods(&ev.modifiers));

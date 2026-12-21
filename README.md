@@ -85,6 +85,11 @@ as status only, never the keys), **Appearance**, and **Explained** (Alt+5), the 
 guide: what the agent can do, how to ask well, approvals and Stop, what it won't do, and
 shortcuts. Its example requests drop straight into the chat box.
 
+Turn on **Appearance → Sidebar → Overlay sidebar** to keep the page at
+the same width while opening, closing or dragging the sidebar. The page
+shows through with a light blur. Press **Ctrl+B** to reveal the covered
+area. With the setting off (the default), the page resizes to fit.
+
 A bar above the tabs says who has the page: the agent working ("Agent has control", with
 Take over and Stop), the agent waiting for you ("Your turn", with what to do and Done),
 or you after taking over ("You have control", with Continue). Icon-only buttons show
@@ -100,7 +105,7 @@ card numbers masked.
 
 **Pop out** (⤢ at the top of the sidebar, or Ctrl+Shift+B) turns the sidebar into a tab in
 the tab strip, next to your web tabs, with chat, history and the rest at full size; the
-Sidebar tab's × puts it back beside the page.
+Sidebar tab's × returns it to the selected sidebar layout.
 
 **Change log**: every file the agent changes is kept with the message that asked for it.
 A strip after each reply lists the changes with Undo, and History → Changes shows all of

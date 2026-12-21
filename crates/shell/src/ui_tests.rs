@@ -509,3 +509,33 @@ fn running_chats_keep_separate_pages_replies_and_approvals(cx: &mut TestAppConte
         s.prepare_exit(cx);
     });
 }
+
+#[gpui::test]
+fn sidebar_overlay_keeps_the_page_width_and_remembers_the_choice(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
+    cx.simulate_resize(size(px(1300.), px(950.)));
+    let docked = bounds(cx, "unavailable-page");
+    assert_eq!(docked.left(), px(sidebar_width::DEFAULT + BUMPER_WIDTH));
+    click(cx, "tab-settings");
+    click(cx, "settings-sub-appearance");
+    click(cx, "appearance-overlay");
+    assert!(preferences::sidebar_overlay());
+    let overlay = bounds(cx, "unavailable-page");
+    assert_eq!(overlay.left(), px(BUMPER_WIDTH));
+    assert_eq!(overlay.right(), docked.right());
+
+    click(cx, "appearance-wider");
+    assert_eq!(bounds(cx, "sidebar-bumper").left(), px(sidebar_width::DEFAULT + 40.));
+    assert_eq!(bounds(cx, "unavailable-page"), overlay);
+    assert!(preferences::sidebar_overlay());
+    click(cx, "sidebar-bumper");
+    assert!(!shell.read_with(cx, |s, _| s.sidebar_open));
+    assert_eq!(bounds(cx, "sidebar-bumper").left(), px(0.));
+    assert_eq!(bounds(cx, "unavailable-page"), overlay);
+    click(cx, "sidebar-bumper");
+    click(cx, "appearance-width-reset");
+    click(cx, "appearance-overlay");
+    assert!(!preferences::sidebar_overlay());
+    assert_eq!(bounds(cx, "unavailable-page"), docked);
+}

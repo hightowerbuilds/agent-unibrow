@@ -3,7 +3,7 @@
 //! launches in `ui.json` in the app's settings folder (the instance's data
 //! folder for a test instance).
 
-use std::path::PathBuf;
+use crate::preferences;
 
 pub const DEFAULT: f32 = 420.;
 pub const MIN: f32 = 320.;
@@ -27,24 +27,18 @@ pub fn clamp(w: f32) -> f32 {
     if w.is_finite() { w.clamp(MIN, MAX).round() } else { DEFAULT }
 }
 
-fn path() -> Option<PathBuf> {
-    crate::home::folder("config").map(|d| d.join("ui.json"))
-}
-
 pub fn load() -> f32 {
-    path().map(|p| load_from(&p)).unwrap_or(DEFAULT)
+    preferences::path().map(|p| load_from(&p)).unwrap_or(DEFAULT)
 }
 
 pub fn save(w: f32) {
-    if let Some(p) = path() {
+    if let Some(p) = preferences::path() {
         save_to(&p, w);
     }
 }
 
 fn load_from(p: &std::path::Path) -> f32 {
-    std::fs::read_to_string(p)
-        .ok()
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
+    preferences::read(p).ok()
         .and_then(|v| v["sidebar_width"].as_f64())
         .map(|w| clamp(w as f32))
         .unwrap_or(DEFAULT)
@@ -52,13 +46,7 @@ fn load_from(p: &std::path::Path) -> f32 {
 
 /// Keeps the file's other settings.
 fn save_to(p: &std::path::Path, w: f32) {
-    let mut v = std::fs::read_to_string(p)
-        .ok()
-        .and_then(|t| serde_json::from_str::<serde_json::Value>(&t).ok())
-        .filter(|v| v.is_object())
-        .unwrap_or_else(|| serde_json::json!({}));
-    v["sidebar_width"] = serde_json::json!(clamp(w));
-    let _ = router::save::write_atomic(p, v.to_string());
+    let _ = preferences::set(p, "sidebar_width", serde_json::json!(clamp(w)));
 }
 
 #[cfg(test)]

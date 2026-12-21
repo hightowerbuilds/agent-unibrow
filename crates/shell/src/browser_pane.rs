@@ -15,6 +15,7 @@ mod control_bar;
 mod input;
 mod menu;
 mod sidebar_tab;
+mod overlay;
 mod tabs;
 mod test_steps;
 mod toolbar;
@@ -543,6 +544,8 @@ pub struct BrowserPane {
     /// Pop out: the shell's sidebar as a tab (sidebar_tab.rs), and whether
     /// it's the tab on screen.
     sidebar_tab: Option<gpui::AnyView>,
+    pub(super) sidebar_overlay: Option<(gpui::AnyView, f32)>,
+    backdrops: Vec<overlay::Strip>,
     sidebar_shown: bool,
     chrome: Chrome,
     address: Entity<TextInput>,
@@ -694,6 +697,8 @@ impl BrowserPane {
             peeked: HashMap::new(),
             pressed: None,
             sidebar_tab: None,
+            sidebar_overlay: None,
+            backdrops: Vec::new(),
             sidebar_shown: false,
             chrome: Chrome::default(),
             address,
@@ -1417,6 +1422,11 @@ impl Focusable for BrowserPane {
 
 impl Render for BrowserPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        if self.sidebar_overlay.as_ref().is_none_or(|(_, width)| *width == 0.) {
+            for strip in self.backdrops.drain(..) {
+                let _ = window.drop_image(strip.image);
+            }
+        }
         let mut root = div()
             .debug_selector(|| "browser-pane".into())
             .flex()
@@ -1427,16 +1437,18 @@ impl Render for BrowserPane {
             .bg(rgb(theme::BG));
         root = root.children(self.control_bar(cx));
         if let Some(reason) = &self.unavailable && !self.sidebar_tab_shown() {
-            return root.child(
-                div().flex().flex_1().justify_center().items_center().child(
+            let message = div()
+                .debug_selector(|| "unavailable-page".into())
+                .flex().flex_1().justify_center().items_center()
+                .child(
                     div()
                         .max_w(px(520.))
                         .p_4()
                         .text_sm()
                         .text_color(rgb(theme::ERROR))
                         .child(SharedString::from(format!("The browser couldn't start: {reason}"))),
-                ),
-            );
+                );
+            return root.child(self.with_sidebar(message, window));
         }
         self.sync_window_fullscreen(window);
         if self.fullscreen {
@@ -1459,7 +1471,8 @@ impl Render for BrowserPane {
                     .child(SharedString::from(format!("Couldn't load the page: {err}"))),
             );
         }
-        root.children(self.auth_bar(cx)).child(self.page(window, cx))
+        let page = self.page(window, cx).into_any_element();
+        root.children(self.auth_bar(cx)).child(self.with_sidebar(page, window))
     }
 }
 

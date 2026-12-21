@@ -35,6 +35,7 @@ mod kept;
 mod share;
 mod safety;
 mod settings_tab;
+mod preferences;
 mod site_icons;
 mod task_plan;
 mod control;
@@ -336,6 +337,8 @@ struct Shell {
     popped_out: bool,
     /// The sidebar's width beside the page (sidebar_width.rs).
     sidebar_width: f32,
+    sidebar_overlay: bool,
+    overlay_save_failed: bool,
     /// The width changed by a drag that hasn't been saved yet.
     width_unsaved: bool,
     /// The sidebar, as its own cached view (see [`SidebarView`]).
@@ -498,6 +501,8 @@ impl Shell {
             lists: Default::default(),
             popped_out: false,
             sidebar_width: sidebar_width::load(),
+            sidebar_overlay: preferences::sidebar_overlay(),
+            overlay_save_failed: false,
             width_unsaved: false,
             tab: SidebarTab::Chat,
             history_sub: HistorySub::Visits,
@@ -822,6 +827,7 @@ impl Shell {
         let attention = !open && !self.approvals.is_empty();
         div()
             .id("sidebar-bumper")
+            .debug_selector(|| "sidebar-bumper".into())
             .group("bumper")
             .w(px(BUMPER_WIDTH))
             .h_full()
@@ -891,7 +897,11 @@ impl Shell {
             .flex()
             .flex_col()
             .h_full()
-            .bg(rgb(theme::PANE))
+            .bg(if self.sidebar_overlay && !self.popped_out {
+                gpui::rgba((theme::PANE << 8) | 0xd9)
+            } else {
+                rgb(theme::PANE)
+            })
             .relative()
             // Popped out: a centered column of readable width.
             .when(self.popped_out, |d| d.w_full().max_w(px(POPPED_WIDTH)).border_x_1().border_color(rgb(theme::RULE)))
@@ -952,7 +962,15 @@ impl Render for Shell {
         // A fullscreen video gets the whole window.
         let fullscreen = self.browser.read(cx).is_fullscreen();
         // Popped out, the sidebar is a tab in the browser pane instead.
-        let beside = !fullscreen && !self.popped_out;
+        let dockable = !fullscreen && !self.popped_out;
+        let beside = dockable && !self.sidebar_overlay;
+        let overlay = (dockable && self.sidebar_overlay).then(|| {
+            let width = if self.sidebar_open { self.sidebar_width } else { 0. };
+            let style = StyleRefinement::default().w(px(width + BUMPER_WIDTH)).h_full();
+            (AnyView::from(view.clone()).cached(style), width)
+        });
+        // The active pane can change when switching chats.
+        self.browser.update(cx, |pane, _| pane.sidebar_overlay = overlay);
         let sidebar = (self.sidebar_open && beside).then(|| {
             AnyView::from(view).cached(StyleRefinement::default().w(px(self.sidebar_width)).h_full().flex_none())
         });
@@ -1120,7 +1138,16 @@ struct SidebarView {
 impl Render for SidebarView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.shell
-            .update(cx, |shell, cx| shell.render_sidebar(cx).into_any_element())
+            .update(cx, |shell, cx| {
+                if shell.sidebar_overlay && !shell.popped_out {
+                    div().flex().size_full()
+                        .when(shell.sidebar_open, |d| d.child(shell.render_sidebar(cx)))
+                        .child(shell.render_bumper(cx))
+                        .into_any_element()
+                } else {
+                    shell.render_sidebar(cx).into_any_element()
+                }
+            })
             .unwrap_or_else(|_| div().into_any_element())
     }
 }
