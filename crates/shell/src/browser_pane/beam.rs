@@ -18,6 +18,7 @@ struct Request {
 #[serde(rename_all = "snake_case")]
 enum Op {
     Split,
+    Input,
     Sample,
     Stop,
 }
@@ -73,14 +74,26 @@ pub(crate) fn listen(window: &mut Window, cx: &mut Context<Shell>) {
         // Dropping tx on EOF also closes the trial when its Port owner dies.
     });
     cx.spawn(async move |this, cx| {
+        let mut step = 0;
         while let Ok((op, send)) = rx.recv().await {
+            if matches!(op, Op::Input) {
+                let _ = cx.update_window(handle, |_, window, cx| {
+                    let _ = this.update(cx, |s, cx| {
+                        s.chat.browser.update(cx, |pane, cx| {
+                            let _ = send.send(pane.probe_input(step, window, cx));
+                        });
+                    });
+                });
+                step += 1;
+                continue;
+            }
             let Ok(()) = this.update(cx, |s, cx| {
                 s.chat.browser.update(cx, |pane, cx| match op {
                     Op::Split => {
                         let _ = send.send(pane.start_trial(cx));
                     }
                     Op::Sample => pane.sample_trial(send, cx),
-                    Op::Stop => unreachable!(),
+                    Op::Stop | Op::Input => unreachable!(),
                 });
             }) else {
                 break;
@@ -119,6 +132,13 @@ impl BrowserPane {
         if self.set_split(vec![first, second], cx).is_err() {
             return json!("split_failed");
         }
+        let buffered = crate::test_hooks::var("UNIBROW_BUFFER_PAINTS").as_deref() == Some("1");
+        for tab in &mut self.tabs {
+            if buffered {
+                tab.view.buffer_trial_paints();
+            }
+            tab.meter = Some(Meter { buffered, ..Default::default() });
+        }
         json!({"video": first, "chart": second})
     }
 
@@ -148,8 +168,18 @@ impl BrowserPane {
             };
             images.push(image.id.0);
         }
-        let video_metrics = video.view.evaluate("window.videoMetrics()");
-        let chart_metrics = chart.view.evaluate("window.chartFrames");
+        let video_metrics = video
+            .view
+            .evaluate("[window.videoMetrics(),window.inputCount?.() ?? 0]");
+        let chart_metrics = chart
+            .view
+            .evaluate("[window.chartFrames,window.inputCount?.() ?? 0]");
+        let meters: Vec<_> = self
+            .tabs
+            .iter()
+            .filter_map(|t| t.meter.as_ref().map(Meter::report))
+            .collect();
+        let viewport = video.applied;
         let active = self.tabs[self.active].id;
         let ids = [video.id, chart.id];
         cx.spawn(async move |_, _| {
@@ -158,13 +188,18 @@ impl BrowserPane {
                 return;
             };
             // Forward only counters, even if a document changed during the probe.
-            let metrics = &v["result"]["value"];
+            let metrics = &v["result"]["value"][0];
+            let counts = [
+                v["result"]["value"][1].as_u64(),
+                c["result"]["value"][1].as_u64(),
+            ];
             let result = match (
                 metrics["total"].as_u64(),
                 metrics["dropped"].as_u64(),
-                c["result"]["value"].as_u64(),
+                c["result"]["value"][0].as_u64(),
             ) {
                 (Some(total), Some(dropped), Some(frames)) => json!({
+                    "meters": meters, "counts": counts, "viewport": viewport,
                     "tabs": ids, "active": active, "images": images,
                     "total": total, "dropped": dropped, "chart_frames": frames
                 }),
@@ -173,6 +208,144 @@ impl BrowserPane {
             let _ = send.send(result);
         })
         .detach();
+    }
+}
+
+#[derive(Default)]
+pub(super) struct Meter {
+    buffered: bool,
+    received: Cell<u64>,
+    paints: Rc<std::cell::RefCell<Paints>>,
+}
+
+#[derive(Default)]
+struct Paints {
+    last: u64,
+    drawn: u64,
+    missed: u64,
+    pending: Option<(Instant, u16)>,
+    latency_us: Option<u64>,
+}
+
+impl Paints {
+    fn draw(&mut self, seq: u64, pixel: Option<[u8; 4]>) {
+        if seq <= self.last {
+            return;
+        }
+        if self.last > 0 {
+            self.missed += seq - self.last - 1;
+        }
+        self.last = seq;
+        self.drawn += 1;
+        if let Some((start, count)) = self.pending {
+            let [hi, lo] = count.to_be_bytes();
+            if pixel == Some([173, lo, hi, 255]) {
+                self.latency_us = Some(start.elapsed().as_micros() as u64);
+                self.pending = None;
+            }
+        }
+    }
+}
+
+impl Meter {
+    pub(super) fn next_frame(&self, view: &WebView) -> Option<rail_browser::Frame> {
+        if self.buffered && self.paints.borrow().last < self.received.get() {
+            return None;
+        }
+        let (seq, frame) = view.take_trial_paint()?;
+        self.received.set(seq);
+        Some(frame)
+    }
+
+    // Capture the sequence and BGRA marker belonging to this GPUI image.
+    pub(super) fn snapshot(&self, img: &RenderImage) -> impl FnOnce() + use<> {
+        let pixel = img.as_bytes(0).and_then(|b| b.get(..4)?.try_into().ok());
+        let seq = self.received.get();
+        let paints = self.paints.clone();
+        move || paints.borrow_mut().draw(seq, pixel)
+    }
+
+    fn report(&self) -> Value {
+        let p = self.paints.borrow();
+        json!({"drawn": p.drawn, "missed": p.missed, "latency_us": p.latency_us})
+    }
+}
+
+impl BrowserPane {
+    fn probe_input(&mut self, step: usize, window: &mut Window, cx: &mut Context<Self>) -> Value {
+        use gpui::EntityInputHandler;
+        let i = step % 2;
+        let cells = self.split_cells();
+        if step >= 3600
+            || cells.len() != 2
+            || self.tabs.len() != 2
+            || cells[i].0 != i
+            || self
+                .tabs
+                .iter()
+                .zip(["video.html", "chart.html"])
+                .any(|(t, file)| t.meter.is_none() || t.view.state().url != fixture(file))
+        {
+            return json!("invalid_target");
+        }
+        let cell = cells[i].1;
+        let origin = self.geometry.get().bounds.unwrap().origin;
+        let position = origin + gpui::point(px(cell.x + 48.), px(cell.y + 18.));
+        let button = MouseButton::Left;
+        self.on_mouse_down(
+            &MouseDownEvent {
+                button,
+                position,
+                click_count: 1,
+                ..Default::default()
+            },
+            window,
+            cx,
+        );
+        self.on_mouse_up(
+            &MouseUpEvent {
+                button,
+                position,
+                click_count: 1,
+                ..Default::default()
+            },
+            window,
+            cx,
+        );
+        if self.active != i {
+            return json!("wrong_focus");
+        }
+        {
+            let mut paints = self.tabs[i].meter.as_ref().unwrap().paints.borrow_mut();
+            paints.pending = Some((Instant::now(), (step / 2 + 1) as u16));
+            paints.latency_us = None;
+        }
+        let text = ["a", "b", "山", "海"][step % 4];
+        if text.is_ascii() {
+            let keystroke = gpui::Keystroke {
+                key: text.into(),
+                key_char: Some(text.into()),
+                ..Default::default()
+            };
+            self.on_key_down(
+                &KeyDownEvent {
+                    keystroke: keystroke.clone(),
+                    is_held: false,
+                },
+                window,
+                cx,
+            );
+            self.on_key_up(&KeyUpEvent { keystroke }, window, cx);
+        } else {
+            self.replace_and_mark_text_in_range(None, "x", None, window, cx);
+            self.replace_text_in_range(None, text, window, cx);
+        }
+        if step % 30 == 3 {
+            // Resize the split itself. The OS window remains compositor-managed.
+            self.trial_inset = !self.trial_inset;
+            cx.notify();
+        }
+        json!("sent")
     }
 }
 
@@ -217,5 +390,21 @@ mod tests {
             serde_json::from_slice::<Value>(&bytes[2..]).unwrap(),
             json!({"v":1,"id":7,"result":"waiting"})
         );
+    }
+
+    #[test]
+    fn unrelated_frames_and_redraws_cannot_satisfy_an_input() {
+        let mut paints = Paints {
+            pending: Some((Instant::now(), 257)),
+            ..Default::default()
+        };
+        paints.draw(11, None);
+        paints.draw(11, Some([173, 1, 1, 255]));
+        paints.draw(13, Some([173, 1, 0, 255]));
+        assert!(paints.latency_us.is_none());
+        paints.draw(14, Some([173, 1, 1, 255]));
+        assert!(paints.latency_us.is_some());
+        assert!(paints.pending.is_none());
+        assert_eq!((paints.drawn, paints.missed), (3, 1));
     }
 }

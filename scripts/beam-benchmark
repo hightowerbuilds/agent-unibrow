@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Run one isolated two-pane benchmark and retain the counter samples."""
+import argparse
+import json
+import os
+from pathlib import Path
+import shutil
+import statistics
+import subprocess
+import time
+
+
+def process_tree(pid):
+    pending, seen = [pid], set()
+    while pending:
+        child = pending.pop()
+        if child in seen:
+            continue
+        seen.add(child)
+        path = Path('/proc') / str(child)
+        try:
+            for task in path.glob('task/*/children'):
+                pending.extend(map(int, task.read_text().split()))
+            fields = (path / 'stat').read_text().rsplit(')', 1)[1].split()
+            yield child, int(fields[11]) + int(fields[12]), int(fields[21])
+        except (FileNotFoundError, ProcessLookupError):
+            continue
+
+
+def gpu():
+    if not shutil.which('nvidia-smi'):
+        return None
+    result = subprocess.run(['nvidia-smi', '-i', '0', '--query-gpu=utilization.gpu',
+                             '--format=csv,noheader,nounits'], capture_output=True, text=True)
+    value = result.stdout.strip()
+    return int(value) if value.isdigit() else None
+
+
+def run(args, rows):
+    cmd = (['scripts/beam', 'unibrow.trial', '--probe', '--seconds', str(args.seconds)]
+           if args.host != 'chrome' else ['node', 'scripts/beam-chrome.mjs', str(args.seconds)])
+    if args.host == 'buffered':
+        cmd.append('--buffered')
+    samples, ticks = [], {}
+    with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True) as proc:
+        try:
+            for line in proc.stdout:
+                if not line.startswith('{'):
+                    print(line.strip(), flush=True)
+                    continue
+                sample = json.loads(line)
+                if sample['viewport'][2] != args.scale * 100:
+                    raise RuntimeError('unexpected display scale')
+                now = time.monotonic()
+                if not samples:
+                    start = now
+                rss = 0
+                for pid, used, pages in process_tree(proc.pid):
+                    ticks[pid] = used
+                    rss += pages
+                sample.update(seconds=round(now-start, 4), cpu_s=sum(ticks.values()) / os.sysconf('SC_CLK_TCK'),
+                              rss_mib=round(rss * os.sysconf('SC_PAGE_SIZE') / 2**20, 2))
+                if len(samples) % 5 == 0:
+                    sample['gpu0_pct'] = gpu()
+                samples.append(sample)
+                print(json.dumps(sample, separators=(',', ':')), file=rows, flush=True)
+        except BaseException:
+            proc.terminate()
+            raise
+    if proc.returncode or len(samples) != args.seconds + 1:
+        raise RuntimeError('incomplete trial')
+    first, last = samples[0], samples[-1]
+    loads = [s['gpu0_pct'] for s in samples if s.get('gpu0_pct') is not None]
+    print(json.dumps(dict(host=args.host, scale=args.scale, elapsed=last['seconds'],
+                          cpu_pct=round(100 * (last['cpu_s']-first['cpu_s'])/last['seconds'], 2),
+                          peak_rss_mib=max(s['rss_mib'] for s in samples),
+                          gpu0_pct=round(statistics.mean(loads), 2) if loads else None)))
+
+
+if __name__ == '__main__':
+    parser = argparse.ArgumentParser()
+    parser.add_argument('host', choices=['beam', 'buffered', 'chrome'])
+    parser.add_argument('scale', choices=[1, 2], type=int)
+    parser.add_argument('output', type=Path)
+    parser.add_argument('--seconds', type=int, default=600)
+    args = parser.parse_args()
+    if not 1 <= args.seconds <= 3600:
+        parser.error('expected 1 to 3600 seconds')
+    with args.output.open('x') as rows:
+        run(args, rows)

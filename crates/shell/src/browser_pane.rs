@@ -291,6 +291,8 @@ const FILL_CODE_JS: &str = r#"(function (code) {
 
 /// One open tab: its own Chromium page and toolbar state.
 struct Tab {
+    #[cfg(debug_assertions)]
+    meter: Option<beam::Meter>,
     id: u32,
     view: WebView,
     /// A popup window (`window.open`) and the tab whose page opened it.
@@ -555,6 +557,8 @@ pub struct BrowserPane {
     geometry: Rc<Cell<Geometry>>,
     /// Tabs shown side by side (split.rs), when the active tab is one.
     split: Vec<u32>,
+    #[cfg(debug_assertions)]
+    trial_inset: bool,
     layouts: [split::Layout; 3],
     tab_menu: Option<(Option<u32>, gpui::Point<Pixels>)>,
     /// Tabs the agent looked at by id lately (`browser_view_tabs`), kept
@@ -722,6 +726,8 @@ impl BrowserPane {
             retired: Vec::new(),
             geometry: Rc::new(Cell::new(Geometry::default())),
             split: Vec::new(),
+            #[cfg(debug_assertions)]
+            trial_inset: false,
             layouts: split::DEFAULT_LAYOUTS,
             tab_menu: None,
             peeked: HashMap::new(),
@@ -790,6 +796,10 @@ impl BrowserPane {
 
     /// How soon the next pump step should come.
     fn pump_interval(&self) -> Duration {
+        #[cfg(debug_assertions)]
+        if self.tabs.iter().any(|t| t.meter.is_some()) {
+            return Duration::from_millis(4);
+        }
         match self.last_request {
             Some(at) if at.elapsed() < WORKING_FOR => WORKING_PUMP_INTERVAL,
             _ => PUMP_INTERVAL,
@@ -1301,6 +1311,12 @@ impl BrowserPane {
         }
         let geometry = self.geometry.clone();
         let split = !self.split_shown().is_empty();
+        // Keep requesting presentation for the continuous two-pane workload.
+        // Headless Weston can stop frame callbacks after an idle surface commit.
+        #[cfg(debug_assertions)]
+        if split && self.tabs.iter().any(|t| t.meter.is_some()) {
+            window.request_animation_frame();
+        }
         // The app's own pages: the app's background until a real frame of
         // the loaded page arrives, never Chromium's first white one.
         let painted = self.tabs.get(self.active).is_some_and(|t| t.painted);
@@ -1479,6 +1495,10 @@ impl Render for BrowserPane {
             .h_full()
             .min_w(px(0.))
             .bg(rgb(theme::BG));
+        #[cfg(debug_assertions)]
+        if self.trial_inset {
+            root = root.pr(px(160.)).pb(px(80.));
+        }
         root = root.children(self.control_bar(cx));
         if let Some(reason) = &self.unavailable && !self.sidebar_tab_shown() {
             let message = div()

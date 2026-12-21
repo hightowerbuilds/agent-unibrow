@@ -164,6 +164,16 @@ wrap_render_handler! {
             let frame = PixelFrame { width: width as u32, height: height as u32, bgra: pixels.to_vec() };
             let mut s = self.handler.state.borrow_mut();
             if type_ == PaintElementType::from(cef::sys::cef_paint_element_type_t::PET_VIEW) {
+                #[cfg(debug_assertions)]
+                {
+                    s.view_paints += 1;
+                    if s.buffer_paints {
+                        // A resize invalidates pixels from the old viewport.
+                        s.previous_paint = s.frame.take().filter(|old| {
+                            old.width == frame.width && old.height == frame.height
+                        });
+                    }
+                }
                 s.frame = Some(frame);
                 s.frame_seq += 1;
             } else if let Some(p) = s.popup.as_mut() {

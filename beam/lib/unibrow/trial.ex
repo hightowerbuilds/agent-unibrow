@@ -4,34 +4,62 @@ defmodule Unibrow.Trial do
   A timeout ends this run without replaying the command.
   """
 
-  def run(executable, root, seconds) do
+  def run(executable, root, seconds, probe, buffered) do
     port =
       Port.open({:spawn_executable, executable}, [
         :binary,
         :exit_status,
         {:packet, 2},
-        {:env, environment(root)}
+        {:env, environment(root, buffered)}
       ])
 
     try do
       %{"video" => video, "chart" => chart} = ready(port, "split")
       ids = [video, chart]
       first = ready(port, "sample")
+
+      first =
+        if probe do
+          Process.sleep(2000)
+          ready(port, "sample")
+        else
+          first
+        end
+
       IO.puts("Split ready · video tab #{video} · chart tab #{chart}")
 
       started = System.monotonic_time(:millisecond)
 
-      last =
-        Enum.reduce(1..seconds, first, fn n, previous ->
-          Process.sleep(1000)
+      if probe, do: IO.puts(JSON.encode!(first))
+
+      {last, latencies} =
+        Enum.reduce(1..seconds, {first, []}, fn n, {previous, times} ->
+          if probe, do: "sent" = request(port, "input")
+          Process.sleep(max(0, started + n * 1000 - System.monotonic_time(:millisecond)))
           current = request(port, "sample")
           check!(ids, previous, current)
           if rem(n, 10) == 0, do: IO.puts("#{n} samples checked")
-          current
+
+          times =
+            if probe do
+              IO.puts(JSON.encode!(current))
+              [validate_input!(ids, current, n) | times]
+            else
+              times
+            end
+
+          {current, times}
         end)
 
       %{
         samples: seconds,
+        p95_us: if(probe, do: p95(latencies)),
+        panes:
+          Enum.zip_with(first["meters"], last["meters"], fn a, b ->
+            drawn = b["drawn"] - a["drawn"]
+            missed = b["missed"] - a["missed"]
+            %{drawn: drawn, missed: missed}
+          end),
         elapsed_ms: System.monotonic_time(:millisecond) - started,
         video_frames: last["total"] - first["total"],
         dropped_video_frames: last["dropped"] - first["dropped"],
@@ -46,6 +74,21 @@ defmodule Unibrow.Trial do
         shutdown(port)
         result
     end
+  end
+
+  def p95(us), do: Enum.at(Enum.sort(us), div(95 * length(us) + 99, 100) - 1)
+
+  @doc false
+  def validate_input!(ids, current, n) do
+    pane = rem(n - 1, 2)
+
+    if current["counts"] != [div(n + 1, 2), div(n, 2)] or current["active"] != Enum.at(ids, pane) do
+      raise "incorrect text or focus after input #{n}"
+    end
+
+    latency = Enum.at(current["meters"], pane)["latency_us"]
+    unless is_integer(latency) and latency > 0, do: raise("no matching GPUI paint for input #{n}")
+    latency
   end
 
   defp shutdown(port) do
@@ -63,7 +106,7 @@ defmodule Unibrow.Trial do
     end
   end
 
-  defp environment(root) do
+  defp environment(root, buffered) do
     unset =
       for {"UNIBROW_" <> _ = key, _} <- System.get_env(), do: {String.to_charlist(key), false}
 
@@ -72,7 +115,8 @@ defmodule Unibrow.Trial do
         {~c"UNIBROW_DATA_DIR", String.to_charlist(root)},
         {~c"UNIBROW_APP_ID", ~c"agent-unibrow-beam"},
         {~c"UNIBROW_START_URL", ~c"about:blank"},
-        {~c"UNIBROW_BEAM_TRIAL", ~c"1"}
+        {~c"UNIBROW_BEAM_TRIAL", ~c"1"},
+        {~c"UNIBROW_BUFFER_PAINTS", if(buffered, do: ~c"1", else: ~c"0")}
       ]
   end
 

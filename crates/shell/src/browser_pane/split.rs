@@ -73,18 +73,19 @@ pub(super) fn paint_frame(
     image: Option<Arc<RenderImage>>,
     popup: Option<(f32, f32, Arc<RenderImage>)>,
     window: &mut Window,
-) {
-    let Some(img) = image else { return };
+) -> bool {
+    let Some(img) = image else { return false };
     let s = window.scale_factor().max(0.01);
     let fs = img.size(0);
     let logical = size(px(fs.width.0 as f32 / s), px(fs.height.0 as f32 / s));
-    let _ = window.paint_image(Bounds::new(bounds.origin, logical), Corners::default(), img, 0, false);
+    let painted = window.paint_image(Bounds::new(bounds.origin, logical), Corners::default(), img, 0, false).is_ok();
     if let Some((px_, py_, pimg)) = popup {
         let ps = pimg.size(0);
         let psize = size(px(ps.width.0 as f32 / s), px(ps.height.0 as f32 / s));
         let at = point(bounds.origin.x + px(px_), bounds.origin.y + px(py_));
         let _ = window.paint_image(Bounds::new(at, psize), Corners::default(), pimg, 0, false);
     }
+    painted
 }
 
 impl BrowserPane {
@@ -379,6 +380,8 @@ impl BrowserPane {
                 let focused = i == self.active;
                 let cover = rail_browser::app_pages::is_app_page(&t.chrome.url) && !t.painted;
                 let image = if cover { None } else { t.image.clone() };
+                #[cfg(debug_assertions)]
+                let probe = t.meter.as_ref().zip(image.as_ref()).map(|(meter, img)| meter.snapshot(img));
                 let popup = if focused { self.popup.clone() } else { None };
                 let title = if t.chrome.title.is_empty() { t.chrome.url.clone() } else { t.chrome.title.clone() };
                 let header = div()
@@ -426,7 +429,12 @@ impl BrowserPane {
                     .child(header)
                     .child(
                         div().flex_1().bg(rgb(if cover { theme::BG } else { 0xffffff })).child(
-                            canvas(|_, _, _| {}, move |bounds, _, window, _| paint_frame(bounds, image, popup, window))
+                            canvas(|_, _, _| {}, move |bounds, _, window, _| {
+                                if paint_frame(bounds, image, popup, window) {
+                                    #[cfg(debug_assertions)]
+                                    if let Some(mark) = probe { mark(); }
+                                }
+                            })
                                 .size_full(),
                         ),
                     )

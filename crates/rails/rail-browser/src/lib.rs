@@ -312,6 +312,13 @@ pub struct ViewState {
     pub frame: Option<Frame>,
     /// Increments on every paint, so the UI can tell a new frame arrived.
     pub frame_seq: u64,
+    /// Main view paints only. frame_seq includes popups and status updates.
+    #[cfg(debug_assertions)]
+    pub view_paints: u64,
+    #[cfg(debug_assertions)]
+    pub(crate) buffer_paints: bool,
+    #[cfg(debug_assertions)]
+    pub(crate) previous_paint: Option<Frame>,
     pub url: String,
     pub title: String,
     pub loading: bool,
@@ -699,6 +706,22 @@ impl WebView {
         }
     }
 
+    /// A/B trial only. Retain at most one extra frame, without another pixel copy.
+    #[cfg(debug_assertions)]
+    pub fn buffer_trial_paints(&self) {
+        self.state.borrow_mut().buffer_paints = true;
+    }
+
+    #[cfg(debug_assertions)]
+    pub fn take_trial_paint(&self) -> Option<(u64, Frame)> {
+        let mut state = self.state.borrow_mut();
+        if let Some(frame) = state.previous_paint.take() {
+            return Some((state.view_paints - 1, frame));
+        }
+        let frame = state.frame.take()?;
+        Some((state.view_paints, frame))
+    }
+
     /// Takes the newest frame, if one arrived since the last call.
     pub fn take_frame(&self) -> Option<Frame> {
         self.state.borrow_mut().frame.take()
@@ -1060,6 +1083,8 @@ impl WebView {
         s.discarded = true;
         s.fullscreen = false;
         s.frame = None;
+        #[cfg(debug_assertions)]
+        { s.previous_paint = None; }
         s.popup = None;
         s.loading = false;
         s.cursor = Cursor::Arrow;

@@ -40,4 +40,31 @@ defmodule Unibrow.TrialTest do
 
     assert_raise RuntimeError, fn -> Trial.check!([4, 9], @first, "split_lost") end
   end
+
+  test "correlates both pane counts, focus, and the newly painted marker" do
+    sample = %{
+      "active" => 9,
+      "counts" => [1, 1],
+      "meters" => [%{"latency_us" => 1}, %{"latency_us" => 18_901}]
+    }
+
+    assert Trial.validate_input!([4, 9], sample, 2) == 18_901
+
+    for patch <- [
+          %{"active" => 4},
+          %{"counts" => [2, 0]},
+          %{"counts" => [nil, 1]},
+          %{"meters" => [%{"latency_us" => 1}, %{"latency_us" => nil}]}
+        ] do
+      assert_raise RuntimeError, fn ->
+        Trial.validate_input!([4, 9], Map.merge(sample, patch), 2)
+      end
+    end
+  end
+
+  test "p95 uses the nearest rank and includes slow samples" do
+    assert Trial.p95([10]) == 10
+    assert Trial.p95(Enum.to_list(20..1//-1)) == 19
+    assert Trial.p95(Enum.to_list(1..600)) == 570
+  end
 end

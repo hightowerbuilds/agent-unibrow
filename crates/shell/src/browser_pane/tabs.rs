@@ -9,16 +9,16 @@ impl BrowserPane {
     /// also goes to a pending screenshot. Returns whether anything changed.
     pub(super) fn take_tab_frame(&mut self, i: usize, cx: &mut Context<Self>) -> bool {
         let mut changed = false;
-        let (seq, loading) = {
+        let (seq, loading, pending) = {
             let st = self.tabs[i].view.state();
-            (st.frame_seq, st.loading)
+            (st.frame_seq, st.loading, st.frame.is_some())
         };
         let t = &mut self.tabs[i];
         if loading && t.painted {
             t.painted = false;
             changed = true;
         }
-        if seq == t.last_seq {
+        if seq == t.last_seq && !pending {
             return changed;
         }
         t.last_seq = seq;
@@ -26,7 +26,14 @@ impl BrowserPane {
             t.painted = true;
             changed = true;
         }
-        let Some(frame) = t.view.take_frame() else { return changed };
+        #[cfg(debug_assertions)]
+        let frame = match &t.meter {
+            Some(meter) => meter.next_frame(&t.view),
+            None => t.view.take_frame(),
+        };
+        #[cfg(not(debug_assertions))]
+        let frame = t.view.take_frame();
+        let Some(frame) = frame else { return changed };
         if i == self.active {
             if let Some(name) = self.test_shot.take() {
                 save_ppm(&rail_browser::data_dir().join(format!("{name}.ppm")), &frame);
@@ -311,6 +318,8 @@ impl BrowserPane {
         let chrome = Chrome { url: url.to_string(), ..Default::default() };
         let muted = view.is_audio_muted();
         self.tabs.push(Tab {
+            #[cfg(debug_assertions)]
+            meter: None,
             id,
             view,
             opener: None,
