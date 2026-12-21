@@ -5,7 +5,7 @@
 use agent_core::BackendKind;
 use gpui::{AnyElement, Context, Div, IntoElement, SharedString, Stateful, Window, div, prelude::*, px, rgb};
 
-use crate::{Shell, SidebarTab, explained, home, sidebar_width, theme};
+use crate::{Shell, SidebarTab, explained, home, preferences::SidebarSide, sidebar_width, theme};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) enum SettingsSub {
@@ -478,11 +478,19 @@ impl Shell {
             .child(Self::settings_heading("SIDEBAR"))
             .child(
                 setting()
+                    .child(div().flex_1().text_sm().child("Position"))
+                    .child(choice("sidebar-left".into(), "Left", self.sidebar_side == SidebarSide::Left)
+                        .on_click(cx.listener(|this, _, _, cx| this.set_sidebar_side(SidebarSide::Left, cx))))
+                    .child(choice("sidebar-right".into(), "Right", self.sidebar_side == SidebarSide::Right)
+                        .on_click(cx.listener(|this, _, _, cx| this.set_sidebar_side(SidebarSide::Right, cx)))),
+            )
+            .child(
+                setting()
                     .child(line("Overlay sidebar", "Keep the page full width and lightly blur it behind the sidebar."))
                     .child(choice("appearance-overlay".into(), if self.sidebar_overlay { "● On" } else { "Off" }, self.sidebar_overlay)
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar_overlay(cx)))),
             )
-            .when(self.overlay_save_failed, |d| {
+            .when(self.sidebar_save_failed, |d| {
                 d.child(div().text_xs().text_color(rgb(theme::WARN)).child("Could not save the sidebar setting."))
             })
             .child(

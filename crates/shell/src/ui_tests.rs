@@ -539,3 +539,48 @@ fn sidebar_overlay_keeps_the_page_width_and_remembers_the_choice(cx: &mut TestAp
     assert!(!preferences::sidebar_overlay());
     assert_eq!(bounds(cx, "unavailable-page"), docked);
 }
+
+#[gpui::test]
+fn right_sidebar_resizes_from_its_inner_edge_in_both_layouts(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
+    cx.simulate_resize(size(px(1300.), px(950.)));
+    click(cx, "tab-settings");
+    click(cx, "settings-sub-appearance");
+    click(cx, "sidebar-right");
+    assert_eq!(preferences::sidebar_side(), SidebarSide::Right);
+    for overlay in [false, true] {
+        if overlay {
+            click(cx, "appearance-overlay");
+        }
+        let page = bounds(cx, "unavailable-page");
+        assert_eq!(page.left(), px(0.));
+        assert_eq!(page.right(), px(1300. - BUMPER_WIDTH - if overlay { 0. } else { 420. }));
+        let handle = bounds(cx, "sidebar-bumper");
+        assert_eq!(handle.right(), px(880.));
+        assert!(bounds(cx, "tab-chat").left() >= handle.right());
+
+        let start = handle.center();
+        let end = start - gpui::point(px(60.), px(0.));
+        let left = gpui::MouseButton::Left;
+        cx.simulate_mouse_down(start, left, Modifiers::none());
+        cx.simulate_mouse_move(start - gpui::point(px(8.), px(0.)), left, Modifiers::none());
+        cx.simulate_mouse_move(end, left, Modifiers::none());
+        cx.simulate_mouse_up(end, left, Modifiers::none());
+        assert_eq!(bounds(cx, "sidebar-bumper").right(), px(820.));
+        assert_eq!(sidebar_width::load(), 480.);
+        let resized = bounds(cx, "unavailable-page");
+        assert_eq!(resized.right(), page.right() - px(if overlay { 0. } else { 60. }));
+        click(cx, "sidebar-bumper");
+        assert!(!shell.read_with(cx, |s, _| s.sidebar_open));
+        assert_eq!(bounds(cx, "sidebar-bumper").right(), px(1300.));
+        assert_eq!(bounds(cx, "unavailable-page").right(), px(1300. - BUMPER_WIDTH));
+        click(cx, "sidebar-bumper");
+        click(cx, "appearance-width-reset");
+    }
+    click(cx, "sidebar-left");
+    assert_eq!(preferences::sidebar_side(), SidebarSide::Left);
+    assert!(preferences::sidebar_overlay());
+    assert_eq!(bounds(cx, "sidebar-bumper").left(), px(420.));
+    click(cx, "appearance-overlay");
+}

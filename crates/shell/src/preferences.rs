@@ -27,6 +27,21 @@ pub(super) fn set(path: &Path, key: &str, value: Value) -> std::io::Result<()> {
     router::save::write_atomic(path, data.to_string())
 }
 
+#[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "lowercase")]
+pub(super) enum SidebarSide {
+    #[default]
+    Left,
+    Right,
+}
+
+pub(super) fn sidebar_side() -> SidebarSide {
+    path()
+        .and_then(|p| read(&p).ok())
+        .and_then(|data| serde_json::from_value(data["sidebar_side"].clone()).ok())
+        .unwrap_or_default()
+}
+
 pub(super) fn sidebar_overlay() -> bool {
     path()
         .and_then(|p| read(&p).ok())
@@ -35,10 +50,21 @@ pub(super) fn sidebar_overlay() -> bool {
 }
 
 impl Shell {
+    fn save_sidebar_setting(&mut self, key: &str, value: Value) -> bool {
+        self.sidebar_save_failed = !path().is_some_and(|p| set(&p, key, value).is_ok());
+        !self.sidebar_save_failed
+    }
+
+    pub(super) fn set_sidebar_side(&mut self, side: SidebarSide, cx: &mut Context<Self>) {
+        if self.save_sidebar_setting("sidebar_side", serde_json::json!(side)) {
+            self.sidebar_side = side;
+        }
+        cx.notify();
+    }
+
     pub(super) fn toggle_sidebar_overlay(&mut self, cx: &mut Context<Self>) {
         let enabled = !self.sidebar_overlay;
-        self.overlay_save_failed = !path().is_some_and(|p| set(&p, "sidebar_overlay", enabled.into()).is_ok());
-        if !self.overlay_save_failed {
+        if self.save_sidebar_setting("sidebar_overlay", enabled.into()) {
             self.sidebar_overlay = enabled;
         }
         cx.notify();

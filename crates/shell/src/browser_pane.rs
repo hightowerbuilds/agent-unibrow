@@ -493,6 +493,13 @@ fn render_image(frame: rail_browser::Frame) -> Option<Arc<RenderImage>> {
     Some(Arc::new(RenderImage::new(vec![image::Frame::new(buf)])))
 }
 
+#[derive(Clone)]
+pub(super) struct SidebarOverlay {
+    pub view: gpui::AnyView,
+    pub width: f32,
+    pub side: crate::SidebarSide,
+}
+
 pub struct BrowserPane {
     playlist: playlist::Playlist,
     parked: bool,
@@ -544,7 +551,7 @@ pub struct BrowserPane {
     /// Pop out: the shell's sidebar as a tab (sidebar_tab.rs), and whether
     /// it's the tab on screen.
     sidebar_tab: Option<gpui::AnyView>,
-    pub(super) sidebar_overlay: Option<(gpui::AnyView, f32)>,
+    pub(super) sidebar_overlay: Option<SidebarOverlay>,
     backdrops: Vec<overlay::Strip>,
     sidebar_shown: bool,
     chrome: Chrome,
@@ -1422,7 +1429,7 @@ impl Focusable for BrowserPane {
 
 impl Render for BrowserPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        if self.sidebar_overlay.as_ref().is_none_or(|(_, width)| *width == 0.) {
+        if self.sidebar_overlay.as_ref().is_none_or(|overlay| overlay.width == 0.) {
             for strip in self.backdrops.drain(..) {
                 let _ = window.drop_image(strip.image);
             }

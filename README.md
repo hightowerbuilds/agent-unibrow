@@ -85,7 +85,11 @@ as status only, never the keys), **Appearance**, and **Explained** (Alt+5), the 
 guide: what the agent can do, how to ask well, approvals and Stop, what it won't do, and
 shortcuts. Its example requests drop straight into the chat box.
 
-Turn on **Appearance → Sidebar → Overlay sidebar** to keep the page at
+Under **Settings → Appearance → Sidebar**, choose **Left** (the default)
+or **Right**. Drag the edge facing the page to adjust the width. The app
+remembers the position and width between launches.
+
+Turn on **Overlay sidebar** to keep the page at
 the same width while opening, closing or dragging the sidebar. The page
 shows through with a light blur. Press **Ctrl+B** to reveal the covered
 area. With the setting off (the default), the page resizes to fit.

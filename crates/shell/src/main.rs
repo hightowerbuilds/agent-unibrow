@@ -1,8 +1,7 @@
 //! agent-unibrow shell.
 //!
-//! Three regions: conversation (left), content (center, where the web
-//! engine composites in M2), and the trace pane (right). The agent runs on
-//! its own thread; its events arrive here over a channel.
+//! The conversation sidebar docks beside the browser or floats over it.
+//! The agent runs on its own thread and sends events over a channel.
 //!
 //! This file has the `Shell` itself: its state, `new`, the sidebar frame
 //! and `render`. The rest of `impl Shell` is in modules by subject:
@@ -57,6 +56,7 @@ use gpui::{
     prelude::*, px, rgb, size,
 };
 use policy::Policy;
+use preferences::SidebarSide;
 use router::Registry;
 use agent_core::models::ModelChoice;
 use std::collections::HashSet;
@@ -338,7 +338,8 @@ struct Shell {
     /// The sidebar's width beside the page (sidebar_width.rs).
     sidebar_width: f32,
     sidebar_overlay: bool,
-    overlay_save_failed: bool,
+    sidebar_side: SidebarSide,
+    sidebar_save_failed: bool,
     /// The width changed by a drag that hasn't been saved yet.
     width_unsaved: bool,
     /// The sidebar, as its own cached view (see [`SidebarView`]).
@@ -502,7 +503,8 @@ impl Shell {
             popped_out: false,
             sidebar_width: sidebar_width::load(),
             sidebar_overlay: preferences::sidebar_overlay(),
-            overlay_save_failed: false,
+            sidebar_side: preferences::sidebar_side(),
+            sidebar_save_failed: false,
             width_unsaved: false,
             tab: SidebarTab::Chat,
             history_sub: HistorySub::Visits,
@@ -821,6 +823,12 @@ impl Shell {
             .child("⤢ Pop out")
     }
 
+    fn finish_sidebar_resize(&mut self, _: &gpui::MouseUpEvent, _: &mut Window, _: &mut Context<Self>) {
+        if std::mem::take(&mut self.width_unsaved) {
+            sidebar_width::save(self.sidebar_width);
+        }
+    }
+
     /// The strip on the sidebar's edge that opens and closes it.
     fn render_bumper(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let open = self.sidebar_open;
@@ -836,14 +844,21 @@ impl Shell {
             .items_center()
             .justify_center()
             .bg(rgb(theme::PANE))
-            .border_r_1()
+            .when(self.sidebar_side == SidebarSide::Left, |d| d.border_r_1())
+            .when(self.sidebar_side == SidebarSide::Right, |d| d.border_l_1())
             .border_color(rgb(theme::RULE))
             .when(open, |d| d.cursor(gpui::CursorStyle::ResizeLeftRight))
             .when(!open, |d| d.cursor_pointer())
             .hover(|s| s.bg(rgb(theme::RAISED)))
             // A click opens or closes the sidebar; a drag resizes it.
             .on_click(cx.listener(|this, _, window, cx| this.toggle_sidebar(window, cx)))
-            .when(open, |d| d.on_drag(sidebar_width::Resize, |_, _, _, cx| cx.new(|_| sidebar_width::Ghost)))
+            .when(open, |d| {
+                // An overlay occludes the shell's drop target. Finish the drag
+                // on release, including when the pointer went past a width limit.
+                d.on_drag(sidebar_width::Resize, |_, _, _, cx| cx.new(|_| sidebar_width::Ghost))
+                    .on_mouse_up(gpui::MouseButton::Left, cx.listener(Self::finish_sidebar_resize))
+                    .on_mouse_up_out(gpui::MouseButton::Left, cx.listener(Self::finish_sidebar_resize))
+            })
             .child(
                 div()
                     .w(px(4.))
@@ -967,7 +982,11 @@ impl Render for Shell {
         let overlay = (dockable && self.sidebar_overlay).then(|| {
             let width = if self.sidebar_open { self.sidebar_width } else { 0. };
             let style = StyleRefinement::default().w(px(width + BUMPER_WIDTH)).h_full();
-            (AnyView::from(view.clone()).cached(style), width)
+            browser_pane::SidebarOverlay {
+                view: AnyView::from(view.clone()).cached(style),
+                width,
+                side: self.sidebar_side,
+            }
         });
         // The active pane can change when switching chats.
         self.browser.update(cx, |pane, _| pane.sidebar_overlay = overlay);
@@ -1035,19 +1054,17 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &ShowWorkspace, window, cx| this.show_tab(SidebarTab::Workspace, window, cx)))
             .on_action(cx.listener(|this, _: &TogglePopOut, _, cx| this.set_popped_out(!this.popped_out, cx)))
             // Dragging the bumper: the sidebar's edge follows the pointer.
-            .on_drag_move(cx.listener(|this, e: &gpui::DragMoveEvent<sidebar_width::Resize>, _, cx| {
-                let w = sidebar_width::clamp(f32::from(e.event.position.x) - BUMPER_WIDTH / 2.);
+            .on_drag_move(cx.listener(|this, e: &gpui::DragMoveEvent<sidebar_width::Resize>, window, cx| {
+                let distance = match this.sidebar_side {
+                    SidebarSide::Left => e.event.position.x,
+                    SidebarSide::Right => window.viewport_size().width - e.event.position.x,
+                };
+                let w = sidebar_width::clamp(f32::from(distance) - BUMPER_WIDTH / 2.);
                 if w != this.sidebar_width {
                     this.sidebar_width = w;
                     this.width_unsaved = true;
                     cx.notify();
                 }
-            }))
-            .on_drop(cx.listener(|this, _: &sidebar_width::Resize, _, cx| {
-                if std::mem::take(&mut this.width_unsaved) {
-                    sidebar_width::save(this.sidebar_width);
-                }
-                cx.notify();
             }))
             .flex()
             .flex_col()
@@ -1056,10 +1073,13 @@ impl Render for Shell {
             .text_color(rgb(theme::FG))
             .children(self.recovery_bar(cx))
             .children(self.review_panel(cx))
-            .child(div().flex().flex_row().flex_1().min_h(px(0.)).w_full()
-            .children(sidebar)
-            .when(beside, |d| d.child(self.render_bumper(cx)))
-            .child(self.browser.clone()))
+            .child(
+                div().flex().flex_1().min_h(px(0.)).w_full()
+                    .when(beside && self.sidebar_side == SidebarSide::Right, |d| d.flex_row_reverse())
+                    .children(sidebar)
+                    .when(beside, |d| d.child(self.render_bumper(cx)))
+                    .child(self.browser.clone()),
+            )
     }
 }
 
@@ -1141,6 +1161,7 @@ impl Render for SidebarView {
             .update(cx, |shell, cx| {
                 if shell.sidebar_overlay && !shell.popped_out {
                     div().flex().size_full()
+                        .when(shell.sidebar_side == SidebarSide::Right, |d| d.flex_row_reverse())
                         .when(shell.sidebar_open, |d| d.child(shell.render_sidebar(cx)))
                         .child(shell.render_bumper(cx))
                         .into_any_element()
