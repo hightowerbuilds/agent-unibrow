@@ -9,11 +9,16 @@ impl BrowserPane {
     /// also goes to a pending screenshot. Returns whether anything changed.
     pub(super) fn take_tab_frame(&mut self, i: usize, cx: &mut Context<Self>) -> bool {
         let mut changed = false;
-        let (seq, loading, pending) = {
-            let st = self.tabs[i].view.state();
-            (st.frame_seq, st.loading, st.frame.is_some())
-        };
         let t = &mut self.tabs[i];
+        let (seq, loading, pending) = {
+            let st = t.view.state();
+            // Only the buffered trial can retain a paint across pump ticks.
+            #[cfg(debug_assertions)]
+            let pending = t.meter.is_some() && st.frame.is_some();
+            #[cfg(not(debug_assertions))]
+            let pending = false;
+            (st.frame_seq, st.loading, pending)
+        };
         if loading && t.painted {
             t.painted = false;
             changed = true;

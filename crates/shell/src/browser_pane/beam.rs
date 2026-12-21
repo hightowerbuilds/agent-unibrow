@@ -20,6 +20,7 @@ struct Request {
 enum Op {
     Split,
     Input,
+    Resize,
     Demo(demo::Command),
     Sample,
     Stop,
@@ -78,6 +79,18 @@ pub(crate) fn listen(window: &mut Window, cx: &mut Context<Shell>) {
     cx.spawn(async move |this, cx| {
         let mut step = 0;
         while let Ok((op, send)) = rx.recv().await {
+            if matches!(op, Op::Resize) {
+                let _ = cx.update_window(handle, |_, window, _| {
+                    if crate::test_hooks::var("UNIBROW_RESIZE_WINDOW").as_deref() == Some("1") {
+                        // Ask the compositor to configure logical geometry at its output scale.
+                        window.zoom_window();
+                        let _ = send.send(json!("requested"));
+                    } else {
+                        let _ = send.send(json!("disabled"));
+                    }
+                });
+                continue;
+            }
             if matches!(op, Op::Input) {
                 let _ = cx.update_window(handle, |_, window, cx| {
                     let _ = this.update(cx, |s, cx| {
@@ -96,7 +109,7 @@ pub(crate) fn listen(window: &mut Window, cx: &mut Context<Shell>) {
                         let _ = send.send(pane.start_trial(cx));
                     }
                     Op::Sample => pane.sample_trial(send, cx),
-                    Op::Stop | Op::Input => unreachable!(),
+                    Op::Stop | Op::Input | Op::Resize => unreachable!(),
                 });
             }) else {
                 break;

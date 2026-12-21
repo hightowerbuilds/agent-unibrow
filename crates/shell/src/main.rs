@@ -465,14 +465,14 @@ impl Shell {
         shell._subscriptions.extend(workspace_subs);
         shell.begin_recovery(window, cx);
         #[cfg(debug_assertions)]
-        dev::listen(window, cx);
-        #[cfg(debug_assertions)]
         if test_hooks::var("UNIBROW_BEAM_TRIAL").as_deref() == Some("1") {
             shell.sidebar.open = false;
             window.focus(&shell.chat.browser.focus_handle(cx));
             browser_pane::beam::listen(window, cx);
             return shell;
         }
+        #[cfg(debug_assertions)]
+        dev::listen(window, cx);
         shell.spawn_chat_test(window, cx);
         #[cfg(debug_assertions)]
         if let Some(port) = test_hooks::var("UNIBROW_TEST_REPEAT").and_then(|p| p.parse().ok()) {

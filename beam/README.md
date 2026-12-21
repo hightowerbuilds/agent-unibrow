@@ -19,7 +19,7 @@ The launcher clears inherited Unibrow settings in the child environment and uses
 ## Three-pane demo and recovery
 
 ```sh
-scripts/beam unibrow.trial --demo --probe --seconds 8
+scripts/beam unibrow.trial --demo --probe --buffered --seconds 8
 scripts/beam unibrow.trial --demo --probe --recovery --buffered --seconds 1
 ```
 
@@ -31,7 +31,7 @@ The controller keeps one Port request in flight. Each tab allows a single pendin
 
 ## What the trial checks
 
-[Elixir](lib/unibrow/trial.ex) starts the existing debug executable directly through an Erlang Port. The [Rust handler](../crates/shell/src/browser_pane/beam.rs) runs only in an isolated test profile with the trial flag. It bypasses agent startup. The protocol uses two-byte big-endian lengths, JSON version 1, increasing request IDs and one outstanding request. The two-pane operations are `split`, `sample`, `input` and `stop`. The input command has no payload and follows a fixed sequence on the fixture tabs. A waiting reply during startup permits another check. Timeout or invalid framing ends the run. Input EOF closes the trial window.
+[Elixir](lib/unibrow/trial.ex) starts the existing debug executable directly through an Erlang Port. The [Rust handler](../crates/shell/src/browser_pane/beam.rs) runs only in an isolated test profile with the trial flag. It bypasses agent startup. The protocol uses two-byte big-endian lengths, JSON version 1, increasing request IDs and one outstanding request. The two-pane operations are `split`, `sample`, `input`, `resize` and `stop`. The input command has no payload and follows a fixed sequence on the fixture tabs. A waiting reply during startup permits another check. Timeout or invalid framing ends the run. Input EOF closes the trial window.
 
 The two tabs must remain distinct and visible in the split. Each interval needs new GPUI image IDs for both tabs, progress in the chart's canvas draw counter and at least one non-dropped video frame. Only IDs and counters cross the pipe. The run requires an acknowledged stop and a zero exit status.
 
@@ -40,6 +40,10 @@ The two tabs must remain distinct and visible in the split. Each interval needs 
 Run `scripts/beam unibrow.trial --probe --seconds 60` to exercise both input handlers. Leave the trial window alone for this run. The test alternates the two panes, clicks the field through the split hit test, dispatches a key or a preedit and commit through the GPUI handlers, then verifies both complete strings and the active tab. No system keyboard events are injected. The split shrinks on input four and toggles size every thirty inputs. The probe uses a 4 ms CEF pump and requests continuous GPUI animation frames in the isolated window. Ordinary profiles retain their normal scheduling.
 
 The upper-left pixel encodes the number of valid characters in the field. The timer starts immediately before the key or composition handler and ends when GPUI accepts the corresponding image for drawing. This excludes monitor presentation, physical keyboard latency and platform IME behavior. A per-view sequence advances only for CEF main-view paints. Gaps between successive unique images drawn by GPUI count as skipped paints. Video playback drops are independent. Add `--buffered` to compare a bounded queue holding up to one extra CEF frame while an image awaits GPUI paint.
+
+To test whole-window resizing separately, run `scripts/beam unibrow.trial --probe --buffered --resize-window --seconds 9` on a desktop that allows maximize and restore. The probe requests a change at inputs two and seven. An unchanged pane viewport at either check fails the trial. Kiosk compositors may keep a fixed window size.
+
+Set `UNIBROW_TRIAL_TRACE=1` to write command IDs, operation names, elapsed microseconds and numeric tab and document IDs to stderr. Other browser diagnostics share this stream. Keep only the trace records when saving a replay. The [workspace tests](test/workspace_test.exs) replay [a local demo trace](test/fixtures/demo.jsonl) through a fresh supervisor.
 
 ### Reproduce the comparison
 
@@ -69,4 +73,4 @@ Linux Wayland, Rust 1.100.0, GPUI 0.2.2, CEF 154.0.34, Elixir 1.19.5 and OTP 28.
 
 During the five-sample run, four CEF descendants showed nested PID namespaces, NoNewPrivs set to 1 and Seccomp set to 2 in /proc. Process names alone did not identify which renderer served each tab. Check renderer identities separately before signing off on isolation.
 
-**Stage 1 remains open.** Video counters describe playback. Canvas draws and fresh GPUI images indicate progress upstream of display presentation. The next step is to correlate input with the correct pane's paint, measure frame loss through the compositor and run the ten-minute comparison at both scales.
+The [full results](../docs/BEAM_RESULTS.md) cover six ten-minute runs and ten recovery drills. Use `--buffered` for further testing. Real display presentation and platform IME tests remain open.

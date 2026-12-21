@@ -80,7 +80,8 @@ defmodule Unibrow.Workspace do
 
     @impl true
     def handle_info({:expire, token}, %{pending: token} = state) do
-      {:noreply, %{clear(state) | doc: nil}}
+      # Expiring the request must not roll back the last committed document.
+      {:noreply, clear(state)}
     end
 
     def handle_info({:expire, _}, state), do: {:noreply, state}

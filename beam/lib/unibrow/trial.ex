@@ -5,18 +5,13 @@ defmodule Unibrow.Trial do
   """
 
   def run(executable, root, seconds, opts) do
-    probe = Keyword.get(opts, :probe, false)
-    demo = Keyword.get(opts, :demo, false)
-    buffered = Keyword.get(opts, :buffered, false)
-
-    recovery = Keyword.get(opts, :recovery, false)
-    port = open(executable, root, buffered, demo, probe, recovery)
-    result = with_shell(port, root, seconds, probe, demo, recovery)
+    port = open(executable, root, opts)
+    result = with_shell(port, root, seconds, opts)
 
     case result do
       {:disconnected, started} ->
         {:ok, :demo, :review} = Unibrow.Recovery.restore(root)
-        restored = open(executable, root, buffered, true, probe, false)
+        restored = open(executable, root, Keyword.delete(opts, :recovery))
 
         try do
           ready(restored, "split")
@@ -32,16 +27,19 @@ defmodule Unibrow.Trial do
     end
   end
 
-  defp open(executable, root, buffered, demo, probe, recovery) do
+  defp open(executable, root, opts) do
     Port.open({:spawn_executable, executable}, [
       :binary,
       :exit_status,
       {:packet, 2},
-      {:env, environment(root, buffered, demo, probe, recovery)}
+      {:env, environment(root, opts)}
     ])
   end
 
-  defp with_shell(port, root, seconds, probe, demo, recovery) do
+  defp with_shell(port, root, seconds, opts) do
+    probe = opts[:probe]
+    recovery = Keyword.get(opts, :recovery, false)
+
     try do
       %{"video" => video, "chart" => chart} = ready(port, "split")
       ids = [video, chart]
@@ -57,7 +55,7 @@ defmodule Unibrow.Trial do
 
       IO.puts("Split ready · video tab #{video} · chart tab #{chart}")
 
-      if demo do
+      if opts[:demo] do
         press = if probe, do: fn -> request(port, "input") end
 
         Unibrow.Demo.run(
@@ -69,7 +67,7 @@ defmodule Unibrow.Trial do
 
         %{demo: "verified"}
       else
-        measure(port, first, ids, probe, seconds)
+        measure(port, first, ids, opts, seconds)
       end
     rescue
       error ->
@@ -85,7 +83,8 @@ defmodule Unibrow.Trial do
     end
   end
 
-  defp measure(port, first, ids, probe, seconds) do
+  defp measure(port, first, ids, opts, seconds) do
+    probe = opts[:probe]
     started = System.monotonic_time(:millisecond)
 
     if probe, do: IO.puts(JSON.encode!(first))
@@ -93,9 +92,14 @@ defmodule Unibrow.Trial do
     {last, latencies} =
       Enum.reduce(1..seconds, {first, []}, fn n, {previous, times} ->
         if probe, do: "sent" = request(port, "input")
+        if opts[:resize_window] && n in [2, 7], do: "requested" = request(port, "resize")
         Process.sleep(max(0, started + n * 1000 - System.monotonic_time(:millisecond)))
         current = request(port, "sample")
         check!(ids, previous, current)
+
+        if opts[:resize_window] && n in [2, 7] && current["viewport"] == previous["viewport"],
+          do: raise("the compositor did not change the window size")
+
         if rem(n, 10) == 0, do: IO.puts("#{n} samples checked")
 
         times =
@@ -155,7 +159,7 @@ defmodule Unibrow.Trial do
     end
   end
 
-  defp environment(root, buffered, demo, probe, recovery) do
+  defp environment(root, opts) do
     unset =
       for {"UNIBROW_" <> _ = key, _} <- System.get_env(), do: {String.to_charlist(key), false}
 
@@ -165,10 +169,11 @@ defmodule Unibrow.Trial do
         {~c"UNIBROW_APP_ID", ~c"agent-unibrow-beam"},
         {~c"UNIBROW_START_URL", ~c"about:blank"},
         {~c"UNIBROW_BEAM_TRIAL", ~c"1"},
-        {~c"UNIBROW_TRIAL_RECOVERY", if(recovery, do: ~c"1", else: ~c"0")},
-        {~c"UNIBROW_INPUT_PROBE", if(probe, do: ~c"1", else: ~c"0")},
-        {~c"UNIBROW_LOCAL_DEMO", if(demo, do: ~c"1", else: ~c"0")},
-        {~c"UNIBROW_BUFFER_PAINTS", if(buffered, do: ~c"1", else: ~c"0")}
+        {~c"UNIBROW_RESIZE_WINDOW", if(opts[:resize_window], do: ~c"1", else: ~c"0")},
+        {~c"UNIBROW_TRIAL_RECOVERY", if(opts[:recovery], do: ~c"1", else: ~c"0")},
+        {~c"UNIBROW_INPUT_PROBE", if(opts[:probe], do: ~c"1", else: ~c"0")},
+        {~c"UNIBROW_LOCAL_DEMO", if(opts[:demo], do: ~c"1", else: ~c"0")},
+        {~c"UNIBROW_BUFFER_PAINTS", if(opts[:buffered], do: ~c"1", else: ~c"0")}
       ]
   end
 
@@ -204,16 +209,46 @@ defmodule Unibrow.Trial do
     id = System.unique_integer([:positive, :monotonic])
     packet = JSON.encode!(%{v: 1, id: id, op: op})
     if byte_size(packet) > 256, do: raise("oversized command")
+    start = System.monotonic_time(:microsecond)
+    if Port.info(port) == nil, do: raise("the browser process has exited")
     true = Port.command(port, packet)
-    label = if is_map(op), do: "demo", else: op
+
+    label =
+      case op do
+        %{demo: name} when is_binary(name) -> name
+        %{demo: command} -> hd(Map.keys(command))
+        name -> name
+      end
 
     receive do
-      {^port, {:data, packet}} -> decode!(packet, id)
-      {^port, {:exit_status, code}} -> raise "shell exited during #{label} with status #{code}"
+      {^port, {:data, packet}} ->
+        result = decode!(packet, id)
+
+        if System.get_env("UNIBROW_TRIAL_TRACE") == "1" do
+          elapsed = System.monotonic_time(:microsecond) - start
+          event = %{id: id, op: label, elapsed_us: elapsed}
+          IO.puts(:stderr, JSON.encode!(Map.merge(event, trace_ids(result))))
+        end
+
+        result
+
+      {^port, {:exit_status, code}} ->
+        raise "shell exited during #{label} with status #{code}"
     after
       15_000 -> raise "no reply to #{label}"
     end
   end
+
+  # Copy only the numeric tab bindings needed for offline replay.
+  defp trace_ids(%{"snapshot" => %{"ids" => ids, "docs" => docs}})
+       when is_list(ids) and is_list(docs) do
+    if length(ids) == 3 and length(docs) == 3 and Enum.all?(ids ++ docs, &is_integer/1),
+      do: %{tabs: ids, docs: docs},
+      else: %{}
+  end
+
+  defp trace_ids(%{"closed" => id}) when is_integer(id), do: %{closed: id}
+  defp trace_ids(_), do: %{}
 
   @doc false
   def decode!(packet, id) do

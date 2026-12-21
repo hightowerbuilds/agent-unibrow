@@ -1,0 +1,12 @@
+[
+  {"trial": 1, "worker_ms": 7, "renderer_ms": 141, "shell_ms": 856},
+  {"trial": 2, "worker_ms": 7, "renderer_ms": 137, "shell_ms": 810},
+  {"trial": 3, "worker_ms": 9, "renderer_ms": 140, "shell_ms": 822},
+  {"trial": 4, "worker_ms": 6, "renderer_ms": 143, "shell_ms": 879},
+  {"trial": 5, "worker_ms": 12, "renderer_ms": 133, "shell_ms": 924},
+  {"trial": 6, "worker_ms": 7, "renderer_ms": 139, "shell_ms": 875},
+  {"trial": 7, "worker_ms": 12, "renderer_ms": 147, "shell_ms": 1062},
+  {"trial": 8, "worker_ms": 20, "renderer_ms": 378, "shell_ms": 1220},
+  {"trial": 9, "worker_ms": 6, "renderer_ms": 135, "shell_ms": 831},
+  {"trial": 10, "worker_ms": 7, "renderer_ms": 141, "shell_ms": 806}
+]

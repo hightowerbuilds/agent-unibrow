@@ -8,6 +8,7 @@ defmodule Mix.Tasks.Unibrow.Trial do
         strict: [
           seconds: :integer,
           probe: :boolean,
+          resize_window: :boolean,
           buffered: :boolean,
           demo: :boolean,
           recovery: :boolean
@@ -17,6 +18,10 @@ defmodule Mix.Tasks.Unibrow.Trial do
     if opts[:recovery] && !opts[:demo], do: Mix.raise("Recovery drills require --demo")
     seconds = Keyword.get(opts, :seconds, 8)
     unless seconds in 1..3600, do: Mix.raise("Use --seconds 1 through 3600")
+
+    if opts[:resize_window] && (!opts[:probe] || opts[:demo] || seconds < 8),
+      do: Mix.raise("--resize-window requires a two-pane --probe lasting at least 8 seconds")
+
     executable = Path.expand("../target/debug/agent-unibrow")
     unless File.regular?(executable), do: Mix.raise("Build the debug shell first")
 

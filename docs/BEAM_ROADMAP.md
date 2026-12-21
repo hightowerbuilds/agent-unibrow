@@ -6,6 +6,10 @@ Engineering roadmap · 20 December 2026 · starting revision `469cca7`
 
 The end-to-end test from the Desktop plan (`unibrow-engine-plan.html`) is the product goal. While a person types and a captioned video plays, an agent identifies a company and adds the right series to a third pane once. The person's focus stays put. Each stage below has a separate acceptance test.
 
+## Pilot status
+
+The [runnable prototype](../beam/README.md) covers the two-pane benchmark, three supervised fixture tabs, one caption-driven chart change and controlled recovery. See the [measurements and remaining risks](BEAM_RESULTS.md) for the evidence behind each decision. Keep the regular browser in place. Physical input, presentation timing, renderer isolation and general permissions still need validation before a private alpha.
+
 ## Where the design meets the code
 
 | Decision | Evidence and implication |

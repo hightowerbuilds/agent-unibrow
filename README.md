@@ -17,8 +17,10 @@ A four-week [real-site trial](docs/SITE_TRIAL.md) is planned but shelved.
 
 The [engineering roadmap](docs/BEAM_ROADMAP.md) tracks the isolated Linux trial,
 its acceptance tests and the migration from the current shell.
-Run the [two-pane Elixir trial](beam/README.md) with `scripts/beam unibrow.trial`
-after building the debug shell.
+After building the debug shell, run the [three-pane demo](beam/README.md)
+with `scripts/beam unibrow.trial --demo --probe --buffered`. The
+[pilot results](docs/BEAM_RESULTS.md) cover input, frame delivery, recovery
+and the checks still required before a private alpha.
 
 ## Layout
 
