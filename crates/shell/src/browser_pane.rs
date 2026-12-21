@@ -17,6 +17,8 @@ mod menu;
 mod sidebar_tab;
 mod overlay;
 mod tabs;
+#[cfg(debug_assertions)]
+pub(crate) mod beam;
 mod test_steps;
 mod toolbar;
 mod printing;

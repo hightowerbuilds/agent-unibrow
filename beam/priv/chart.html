@@ -1,0 +1,36 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Signal · Unibrow</title>
+<link rel="stylesheet" href="trial.css">
+<body style="--accent: #61dfbb">
+<header><span>UNIBROW &nbsp; / &nbsp; 02</span><strong>SIMULATED DATA</strong></header>
+<h1>Rolling signal</h1>
+<canvas width="960" height="540" aria-label="Animated synthetic waveform"></canvas>
+<footer><span>Last 12 seconds</span><output></output></footer>
+<label>Chart notes<input autocomplete="off" placeholder="Switch panes and continue typing"></label>
+<script>
+const ctx = document.querySelector('canvas').getContext('2d');
+const counter = document.querySelector('output');
+window.chartFrames = 0;
+function draw(time) {
+  ctx.clearRect(0, 0, 960, 540);
+  ctx.fillStyle = '#2a364b';
+  for (let x = 0; x < 960; x += 80) ctx.fillRect(x, 0, 1, 540);
+  for (let y = 0; y < 540; y += 90) ctx.fillRect(0, y, 960, 1);
+  ctx.beginPath();
+  for (let x = 0; x <= 960; x += 2) {
+    const t = time / 1000 + (x - 960) / 80;
+    ctx.lineTo(x, 270 - 112 * Math.sin(t) - 47 * Math.cos(3*t) - 20 * Math.sin(9*t));
+  }
+  ctx.strokeStyle = '#61dfbb';
+  ctx.lineWidth = 4;
+  ctx.stroke();
+  ctx.lineTo(960, 540);
+  ctx.lineTo(0, 540);
+  ctx.fillStyle = '#61dfbb1a';
+  ctx.fill();
+  if (++window.chartFrames % 15 === 0) counter.textContent = window.chartFrames + ' draws';
+  requestAnimationFrame(draw);
+}
+requestAnimationFrame(draw);
+</script>

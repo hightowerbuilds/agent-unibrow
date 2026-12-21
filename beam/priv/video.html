@@ -1,0 +1,21 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Playback · Unibrow</title>
+<link rel="stylesheet" href="trial.css">
+<body style="--accent: #a7c2ff">
+<header><span>UNIBROW &nbsp; / &nbsp; 01</span><strong>LOCAL VIDEO</strong></header>
+<h1>Playback</h1>
+<video muted autoplay loop playsinline src="movie.webm"></video>
+<footer><span>VP8 · 640 × 360 · 24 fps</span><output></output></footer>
+<label>Video notes<input autocomplete="off" placeholder="Type here while the chart scrolls"></label>
+<script>
+const player = document.querySelector('video');
+window.videoMetrics = () => {
+  const quality = player.getVideoPlaybackQuality();
+  return {total: quality.totalVideoFrames, dropped: quality.droppedVideoFrames};
+};
+setInterval(() => {
+  const {total, dropped} = videoMetrics();
+  document.querySelector('output').textContent = total + ' frames · ' + dropped + ' dropped';
+}, 500);
+</script>

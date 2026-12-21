@@ -1,0 +1,8 @@
+#!/usr/bin/env bash
+# Use the reference runtimes without modifying the user's global mise settings.
+set -eu
+cd "$(dirname "$0")/../beam"
+if command -v mise >/dev/null; then
+    export PATH="$(mise where erlang@28.4.2)/bin:$(mise where elixir@1.19.5-otp-28)/bin:$PATH"
+fi
+exec mix "$@"
