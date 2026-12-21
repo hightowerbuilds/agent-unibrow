@@ -27,6 +27,8 @@ impl EntityInputHandler for BrowserPane {
         self.cancel_composition();
     }
     fn replace_text_in_range(&mut self, _: Option<Range<usize>>, text: &str, _: &mut Window, cx: &mut Context<Self>) {
+        #[cfg(debug_assertions)]
+        self.resize_guard.input();
         self.user_took_over(None, cx);
         self.preedit = 0;
         if let Some(view) = self.view() {
@@ -41,6 +43,8 @@ impl EntityInputHandler for BrowserPane {
         _: &mut Window,
         cx: &mut Context<Self>,
     ) {
+        #[cfg(debug_assertions)]
+        self.resize_guard.input();
         self.user_took_over(None, cx);
         self.preedit = text.encode_utf16().count();
         if let Some(view) = self.view() {

@@ -80,10 +80,11 @@ pub(crate) fn listen(window: &mut Window, cx: &mut Context<Shell>) {
         let mut step = 0;
         while let Ok((op, send)) = rx.recv().await {
             if matches!(op, Op::Resize) {
-                let _ = cx.update_window(handle, |_, window, _| {
+                let _ = cx.update_window(handle, |_, window, cx| {
                     if crate::test_hooks::var("UNIBROW_RESIZE_WINDOW").as_deref() == Some("1") {
                         // Ask the compositor to configure logical geometry at its output scale.
-                        window.zoom_window();
+                        let _ = this
+                            .update(cx, |s, cx| s.chat.browser.read(cx).toggle_size(window, cx));
                         let _ = send.send(json!("requested"));
                     } else {
                         let _ = send.send(json!("disabled"));
@@ -149,6 +150,7 @@ impl BrowserPane {
             return json!("split_failed");
         }
         let buffered = crate::test_hooks::var("UNIBROW_BUFFER_PAINTS").as_deref() == Some("1");
+        self.resize_guard.enabled = buffered;
         for tab in &mut self.tabs {
             if buffered {
                 tab.view.buffer_trial_paints();
@@ -227,6 +229,60 @@ impl BrowserPane {
             let _ = send.send(result);
         })
         .detach();
+    }
+}
+
+// At high DPI, CEF reallocating both views can stall an in-flight key paint.
+// Keep pumping and drawing at the old viewport for a bounded interval.
+// The next pump applies the latest geometry, even under continuous typing.
+#[derive(Default)]
+pub(super) struct ResizeGuard {
+    pub(super) enabled: bool,
+    since: Option<Instant>,
+}
+
+impl ResizeGuard {
+    pub(super) fn input(&mut self) {
+        if self.enabled {
+            self.since.get_or_insert_with(Instant::now);
+        }
+    }
+
+    fn remaining(&self, now: Instant, scale: f32) -> Duration {
+        match self.since {
+            Some(t) if scale >= 2.0 => {
+                Duration::from_millis(42).saturating_sub(now.duration_since(t))
+            }
+            _ => Duration::ZERO,
+        }
+    }
+
+    pub(super) fn defer(&mut self, now: Instant, scale: f32) -> bool {
+        if !self.remaining(now, scale).is_zero() {
+            return true;
+        }
+        self.since = None;
+        false
+    }
+}
+
+impl BrowserPane {
+    // The compositor can also block GPUI while replacing its swapchain.
+    // Schedule app-initiated maximize/restore outside the same input interval.
+    pub(crate) fn toggle_size(&self, window: &mut Window, cx: &App) {
+        let delay = self
+            .resize_guard
+            .remaining(Instant::now(), window.scale_factor());
+        if delay.is_zero() {
+            window.zoom_window();
+            return;
+        }
+        window
+            .spawn(cx, async move |cx| {
+                cx.background_executor().timer(delay).await;
+                let _ = cx.update(|window, _| window.zoom_window());
+            })
+            .detach();
     }
 }
 
@@ -377,6 +433,21 @@ impl BrowserPane {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn continuous_input_cannot_starve_resize() {
+        let start = Instant::now();
+        let mut guard = ResizeGuard {
+            enabled: true,
+            since: Some(start),
+        };
+        assert!(guard.defer(start + Duration::from_millis(10), 2.0));
+        guard.input();
+        assert!(!guard.defer(start + Duration::from_millis(42), 2.0));
+        guard.input();
+        assert!(!guard.defer(Instant::now(), 1.0));
+        assert_eq!(guard.since, None);
+    }
 
     fn packet(body: &str) -> Vec<u8> {
         let mut data = (body.len() as u16).to_be_bytes().to_vec();

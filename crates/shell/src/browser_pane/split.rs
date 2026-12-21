@@ -145,6 +145,10 @@ impl BrowserPane {
     /// Lays each tab out at its size: its pane's in split view, the whole
     /// page area otherwise.
     pub(super) fn resize_tabs(&mut self, w: i32, h: i32, scale: f32) {
+        #[cfg(debug_assertions)]
+        if self.resize_guard.defer(Instant::now(), scale) {
+            return;
+        }
         let pct = (scale * 100.0) as u32;
         let cells = self.split_cells();
         for (i, t) in self.tabs.iter_mut().enumerate() {

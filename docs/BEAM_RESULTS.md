@@ -72,3 +72,9 @@ The debug shell built with the locked dependencies. The final Rust workspace sui
 | Workspace | Generalize the fixed fixture roles and verify migration with copies of real session data. Keep restart and queue limits. |
 | Permissions | The pilot reads known labels and changes a disposable chart only. Verify scoped references and approval parity with the current broker before introducing agent actions on external pages. |
 | Recovery and release | Test uncertain real actions without replaying them, independent crash scenarios and a permitted live page. Retain the [release checks](RELEASE_CHECKS.md). |
+
+## Follow-up · 21 December 2026
+
+The [2× desktop repeats](beam-results/resize-2x.json) used the same nine-input procedure. The original build reproduced a 79.549 ms maximize input. Deferring only CEF viewport changes during typing gave 57.433, 38.916 and 47.071 ms. With both CEF and app-requested maximize scheduled outside the same bounded input interval, maximize inputs took 29.141, 49.957 and 28.093 ms. All 27 inputs in those three combined runs went to the correct pane. One separate split resize took 52.967 ms. The pooled p95 was 49.957 ms.
+
+The tradeoff is up to 42 ms of intentional deferral before requesting a window change at 2×. Repeated typing cannot extend the same delay. The measurements cover key-to-paint latency. The time for the window to finish resizing and desktop-initiated maximize still require separate measurements. The ordinary launcher keeps its original scheduling.

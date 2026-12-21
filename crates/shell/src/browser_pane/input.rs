@@ -78,6 +78,8 @@ impl BrowserPane {
                 return;
             }
         }
+        #[cfg(debug_assertions)]
+        self.resize_guard.input();
         self.user_took_over(None, cx);
         if self.menu.is_some() {
             self.close_menu(cx);

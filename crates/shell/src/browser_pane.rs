@@ -561,6 +561,8 @@ pub struct BrowserPane {
     trial_inset: bool,
     #[cfg(debug_assertions)]
     trial_input: u64,
+    #[cfg(debug_assertions)]
+    resize_guard: beam::ResizeGuard,
     layouts: [split::Layout; 3],
     tab_menu: Option<(Option<u32>, gpui::Point<Pixels>)>,
     /// Tabs the agent looked at by id lately (`browser_view_tabs`), kept
@@ -732,6 +734,8 @@ impl BrowserPane {
             trial_inset: false,
             #[cfg(debug_assertions)]
             trial_input: 0,
+            #[cfg(debug_assertions)]
+            resize_guard: Default::default(),
             layouts: split::DEFAULT_LAYOUTS,
             tab_menu: None,
             peeked: HashMap::new(),
