@@ -79,6 +79,26 @@ fn traced(shell: &Entity<Shell>, cx: &mut VisualTestContext, text: &str) -> usiz
 }
 
 #[gpui::test]
+fn trial_notes_stay_in_the_trace_and_never_become_keys_or_prompts(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
+    shell.update(cx, |s, cx| {
+        s.trace.push(Kind::User, "Find a book", None);
+        s.needs_key = true;
+        for _ in 0..2 {
+            s.submit("/trial helped S07-2 password: hunter2".into(), cx);
+        }
+        assert!(s.needs_key);
+        assert!(s.items.iter().all(|i| !i.text.contains("hunter2")));
+        let event = s.trace.entries().iter().find(|e| e.summary == "Trial outcome").unwrap();
+        let detail = event.detail.as_deref().unwrap();
+        assert!(detail.contains("S07-2") && !detail.contains("hunter2"));
+    });
+    assert_eq!(traced(&shell, cx, "Trial outcome"), 1);
+    assert_eq!(traced(&shell, cx, "Agent turn submitted"), 0);
+}
+
+#[gpui::test]
 fn learn_with_jev_button_starts_learning_and_says_how_it_went(cx: &mut TestAppContext) {
     let _serial = serial();
     let store = Arc::new(Browsing::in_memory());
@@ -209,14 +229,42 @@ fn chat_placeholder_names_the_agent_chosen_now(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn settings_tab_holds_models_credentials_appearance_and_explained(cx: &mut TestAppContext) {
+fn homepage_save_enter_validation_and_reset(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
+    click(cx, "tab-settings");
+    click(cx, "settings-sub-preferences");
+    let field = shell.read_with(cx, |s, _| s.homepage.input.clone());
+    field.update(cx, |f, cx| f.set_text("example.com/news", cx));
+    click(cx, "homepage-save");
+    assert_eq!(preferences::homepage(), "https://example.com/news");
+    click(cx, "appearance-wider");
+    assert_eq!(preferences::homepage(), "https://example.com/news");
+    click(cx, "appearance-width-reset");
+    field.update(cx, |f, cx| f.set_text("file:///private", cx));
+    click(cx, "homepage-save");
+    assert_eq!(preferences::homepage(), "https://example.com/news");
+    assert!(shell.read_with(cx, |s, _| s.homepage.feedback.is_some_and(|(_, color)| color == theme::WARN)));
+    field.update(cx, |f, cx| f.set_text("about:blank", cx));
+    click(cx, "homepage-input");
+    cx.simulate_keystrokes("enter");
+    cx.run_until_parked();
+    assert_eq!(preferences::homepage(), "about:blank");
+    assert_eq!(field.read_with(cx, |f, _| f.text().to_string()), "about:blank");
+    click(cx, "homepage-reset");
+    assert_eq!(preferences::homepage(), rail_browser::app_pages::HOME_URL);
+    assert!(field.read_with(cx, |f, _| f.text().is_empty()));
+}
+
+#[gpui::test]
+fn settings_tab_holds_models_credentials_preferences_and_explained(cx: &mut TestAppContext) {
     let _serial = serial();
     let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
     click(cx, "tab-settings");
     assert_eq!(shell.read_with(cx, |s, _| (s.tab, s.settings_sub)), (SidebarTab::Settings, SettingsSub::Models));
     for (selector, sub) in [
         ("settings-sub-credentials", SettingsSub::Credentials),
-        ("settings-sub-appearance", SettingsSub::Appearance),
+        ("settings-sub-preferences", SettingsSub::Preferences),
         ("settings-sub-explained", SettingsSub::Explained),
         ("settings-sub-models", SettingsSub::Models),
     ] {
@@ -238,8 +286,15 @@ fn settings_tab_holds_models_credentials_appearance_and_explained(cx: &mut TestA
     assert!(text.contains("Jev | No key"), "{text}");
     assert!(text.contains("account jev"), "a missing key says how to save one:\n{text}");
 
-    // Appearance: the sidebar width steps and resets.
-    click(cx, "settings-sub-appearance");
+    // Preferences includes all the previous display controls.
+    click(cx, "settings-sub-preferences");
+    click(cx, "appearance-theme-light");
+    assert_eq!(home::Layout::load().theme, "light");
+    click(cx, "appearance-theme-dark");
+    let large = shell.read_with(cx, |s, _| s.access.large);
+    click(cx, "appearance-large");
+    assert_ne!(shell.read_with(cx, |s, _| s.access.large), large);
+    click(cx, "appearance-large");
     let before = shell.read_with(cx, |s, _| s.sidebar_width);
     click(cx, "appearance-wider");
     assert_eq!(shell.read_with(cx, |s, _| s.sidebar_width), sidebar_width::clamp(before + 40.));
@@ -518,7 +573,7 @@ fn sidebar_overlay_keeps_the_page_width_and_remembers_the_choice(cx: &mut TestAp
     let docked = bounds(cx, "unavailable-page");
     assert_eq!(docked.left(), px(sidebar_width::DEFAULT + BUMPER_WIDTH));
     click(cx, "tab-settings");
-    click(cx, "settings-sub-appearance");
+    click(cx, "settings-sub-preferences");
     click(cx, "appearance-overlay");
     assert!(preferences::sidebar_overlay());
     let overlay = bounds(cx, "unavailable-page");
@@ -546,7 +601,7 @@ fn right_sidebar_resizes_from_its_inner_edge_in_both_layouts(cx: &mut TestAppCon
     let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
     cx.simulate_resize(size(px(1300.), px(950.)));
     click(cx, "tab-settings");
-    click(cx, "settings-sub-appearance");
+    click(cx, "settings-sub-preferences");
     click(cx, "sidebar-right");
     assert_eq!(preferences::sidebar_side(), SidebarSide::Right);
     for overlay in [false, true] {

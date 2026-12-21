@@ -132,10 +132,16 @@ impl Trace {
         let op = self.clock.next_trace_op();
         let entry = Entry { replica: Some(op.replica), lamport: Some(op.lamport), at: Local::now(), kind, summary: router::privacy::redact(&summary.into()), detail, images: paths };
         if let Some(f) = self.file.as_mut() && let Ok(line) = serde_json::to_string(&entry) {
-            let _ = writeln!(f, "{line}");
+            if writeln!(f, "{line}").is_err() {
+                self.file = None;
+            }
         }
         self.entries.push(entry);
         self.entries.last().expect("just pushed")
+    }
+
+    pub fn recording(&self) -> bool {
+        self.file.is_some()
     }
 
     pub fn entries(&self) -> &[Entry] {

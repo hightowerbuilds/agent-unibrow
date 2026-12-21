@@ -113,9 +113,7 @@ impl BrowserPane {
             }
             "newtab" => {
                 // What Ctrl+T does, without the window focus.
-                if self.open_tab(HOME, true, cx).is_ok() {
-                    self.address.update(cx, |a, cx| a.set_text("", cx));
-                }
+                self.open_user_tab(cx);
                 eprintln!("pane test: new tab, address bar {:?}", self.address.read(cx).text());
             }
             "open" => {
@@ -222,6 +220,50 @@ impl BrowserPane {
                     self.toggle_split_member(id, cx);
                 }
             }
+            "tabright" => {
+                let i = arg.parse::<usize>().unwrap_or_default();
+                if let Some(tab) = self.tabs.get(i) {
+                    self.tab_menu = Some((Some(tab.id), point(px(120.), px(18.))));
+                    cx.notify();
+                }
+            }
+            "membership" => self.change_membership(cx),
+            "layout" => {
+                if let Some(&(layout, _)) = split::Layout::choices(self.split_shown().len())
+                    .iter().find(|(l, _)| format!("{l:?}") == arg)
+                {
+                    self.choose_layout(layout, cx);
+                    let cells = self.split_cells();
+                    for (i, c) in &cells {
+                        let origin = self.geometry.get().bounds.unwrap().origin;
+                        let p = point(origin.x + px(c.x + c.w / 2.), origin.y + px(c.y + c.h / 2.));
+                        assert_eq!(self.hit(p).unwrap().0, *i);
+                    }
+                    eprintln!("pane test: layout {layout:?} cells={} active={}", cells.len(), self.active);
+                }
+            }
+            "closeactive" => self.close_tab(self.active, cx),
+            "pinagent" => {
+                self.agent_tab = self.tabs.first().map(|t| AgentTab { id: t.id, chosen: true });
+            }
+            "paneclick" => {
+                // The middle of the requested pane, in window coordinates.
+                let (index, cell) = self.split_cells()[arg.parse::<usize>().unwrap()];
+                let origin = self.geometry.get().bounds.unwrap().origin;
+                let p = point(origin.x + px(cell.x + cell.w / 2.), origin.y + px(cell.y + cell.h / 2.));
+                let (i, x, y) = self.hit(p).unwrap();
+                assert_eq!(index, i);
+                self.user_took_over(Some(i), cx);
+                self.activate(i, cx);
+                let v = self.view().unwrap();
+                let m = Modifiers::default();
+                v.set_focus(true);
+                v.mouse_move(x, y, m);
+                v.mouse_button(x, y, rail_browser::MouseButton::Left, false, 1, m);
+                v.mouse_button(x, y, rail_browser::MouseButton::Left, true, 1, m);
+                v.wheel(x, y, 0., -100., m);
+                eprintln!("pane input: active={i} agent={:?}", self.agent_index());
+            }
             "splitbutton" => self.toggle_split(cx),
             "areaclick" | "alongsideclick" => {
                 let agent_in_other_pane = self.agent_index().is_some_and(|i| {
@@ -271,6 +313,7 @@ impl BrowserPane {
                         t.chrome.reader_of,
                     );
                 }
+                eprintln!("pane test: joined={} arrangement={:?} open={} active={}", self.split_shown().len(), self.layout(), self.tabs.len(), self.active);
                 let painted = self.tabs.get(self.active).is_some_and(|t| t.painted);
                 eprintln!("pane test: painted_since_load={painted} split={:?}", self.split_shown());
                 let menu = self.menu.as_ref().map(|m| (m.x, m.y, m.info.clone()));

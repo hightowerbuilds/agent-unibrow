@@ -102,20 +102,6 @@ impl Shell {
                 }
                 Ok(format!("showed {tab}"))
             }
-            Cmd::DemoQuote { .. } if self.busy || self.needs_key || self.sharing() || self.preview.is_some() =>
-                Err("Finish the current request or cancel setup before starting a sample.".into()),
-            Cmd::DemoQuote { nuts, saddles } => {
-                let cents = nuts * 1398 + saddles * 950;
-                let total = format!("${}.{:02}", cents / 100, cents % 100);
-                let id = self.chats.create();
-                let receipt = format!("Sample quote · {total}\n{nuts} × TUSQ XL Jazz Bass nut at $13.98\n{saddles} × Bone saddle at $9.50\nNo tax or shipping. Calculated locally. No order placed.");
-                self.chats.append(id, "system", &receipt);
-                self.chats.rename(id, &format!("Sample quote · {total}"));
-                self.tab = SidebarTab::Chat;
-                self.sidebar_open = true;
-                self.switch_chat(id, cx);
-                Ok(format!("Local quote receipt · {total}"))
-            }
             Cmd::OpenChat { id } => match self.chats.get(id) {
                 None => Err(format!("there's no chat {id}")),
                 Some(_) if self.busy && id != self.chat_id => {

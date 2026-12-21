@@ -10,6 +10,22 @@ These controls apply to Unibrow. Visiting a site still contacts that site. A sig
 
 A review card covers app-added chat recaps, translation and learned-site requests before they are sent. It names the agent or routing service, indicates page and attachment scope, and describes the additional context. Cancel or Escape returns the draft without submitting the request. Ordinary agent sessions can retain earlier exchanges. In normal mode the agent can receive focus sites, task and undo reminders and tool results. A recap review does not inspect everything a provider already stores.
 
+### Playlists, trial notes and commerce simulations
+
+Playlist pages contact each selected site. Spotify’s **Open in browser** action
+passes the reviewed URL to the system browser, which has its own history and
+account settings.
+
+The optional `/trial` command records an outcome, site, errand ID and note in
+the chat trace. It bypasses the model. Avoid private details in the note.
+The [local report](SITE_TRIAL.md) groups counts by site code and errand ID.
+
+In Experiment, approving `shop_amazon_sandbox` sends the Amazon product ID,
+quantity, USD ceiling and a fixed fictional shipping address to the Zinc sandbox.
+The tool accepts only test keys. The separate ACP and UCP delegated checkout
+tests use a local merchant and synthetic tokens. Real checkout still happens
+on the store's own page.
+
 ### Repeat visits
 
 When you request a CSV quote, the current profile keeps the supplier URL, item name, first unit price and observation time in `quote_prices` in `browsing.sqlite3`. Clear browsing history to remove these comparisons. Downloaded files, saved quotes, chats and drafts have their own storage and deletion controls.

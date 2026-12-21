@@ -41,6 +41,7 @@ def verify(root, clean):
         session = json.loads(db.execute("SELECT value FROM meta WHERE key='desktop'").fetchone()[0])
         assert session['clean'] == clean and len(session['urls']) == 2, session
         assert session['active'] == 1 and session['split'] == [1, 0], session
+        assert session["layouts"][0] == "Rows", session
         assert db.execute('SELECT body FROM drafts').fetchall() == [('Unsent quote $56.46',)]
         assert not db.execute("SELECT 1 FROM items WHERE kind='user'").fetchone()
     events = [json.loads(line) for trace in (root/'traces').glob('*.jsonl')
@@ -53,7 +54,7 @@ def verify(root, clean):
 def exercise(root, origin):
     steps = ('recovery;draft:Unsent quote $56.46;' + 'idle;' * 27
              + 'sample-approval;check-draft:Unsent quote $56.46;quit')
-    log = run(root, origin + 'one', steps, f'newtab;open:{origin}two;splitbutton;log', 22, True)
+    log = run(root, origin + 'one', steps, f'newtab;open:{origin}two;splitbutton;layout:Rows;log', 22, True)
     assert 'draft matches=true pending=1' in log, log[-600:]
     verify(root, True)
     print('PASS clean quit with unsent draft and split')
@@ -64,6 +65,7 @@ def exercise(root, origin):
         log = run(root, 'unibrow://home/', steps, 'wait;wait;log', 8)
         assert 'draft matches=true pending=0' in log, log[-600:]
         assert ('draft matches=true pending=1' in log) == clean, log[-600:]
+        assert 'joined=2 arrangement=Rows' in log, log[-650:]
         assert 'split=[' in log and 'split=[]' not in log and origin+'two' in log, log[-650:]
         verify(root, False)
         print('PASS reopen after', 'quit' if clean else 'kill', 'and preserve draft without sending')

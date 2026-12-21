@@ -37,11 +37,20 @@ The nightly runner can use an installed codec build. Link the matching runtime d
 
 **Verification scope.** Built from the stock download, checked missing assets, launched the movable package with temporary profiles and exercised WebM on the reference desktop. The build and package checks used the same Linux host. A fresh OS installation and proprietary media playback on the stock package remain unverified.
 
-## First result
+## First visit
 
-1. On Home, expand **Get started**. With the default quantities, select **Save sample quote**. Two $13.98 nuts and three $9.50 saddles total **$56.46** before tax and shipping. The calculation runs locally, without a provider request or an order.
-2. Reopen **Sample quote · $56.46** in Recent chats to see the line items. Use **Finish later** to close setup. The summary remains available on Home.
-3. To connect an agent, sign in through its CLI and select it on Home. The installed indication checks the executable on PATH. Account status still depends on that CLI. For Anthropic API access use the sidebar model menu and the masked field. Esc cancels key entry. Expand **Optional services** for Google and Jev. See [agent setup](../README.md#agents).
+By default, Home opens with **Ask the agent** above **Recent** and **Focus sites**.
+Press **Ctrl+L** to visit a site, then **Ctrl+T** to see it under Recent. Select **Pin** to keep it
+under Pinned. Use **Customize this page** to rearrange the sections.
+
+In **Settings → Preferences**, enter a website or `about:blank` under
+**Default homepage**. Select **Save** or press **Enter**. The change applies
+to startup and new tabs in this profile. **Reset** restores Unibrow Home.
+You can also visit `unibrow://home/` directly.
+
+To connect an agent, sign in through its CLI and select it under **Agent and keys**
+or in the sidebar model menu. Use the sidebar for Anthropic API key entry.
+See [agent setup](../README.md#agents).
 
 ## Keep control
 
@@ -50,6 +59,7 @@ The bar above the tabs shows the agent’s tab, site, current step and any backg
 | Shortcut | Result |
 | --- | --- |
 | Ctrl+L · Ctrl+T · Ctrl+Tab | Address bar, new tab, next tab |
+| Right-click a tab · Layout | Join or separate a tab and choose how the panes fit together |
 | Ctrl+click a tab · Ctrl+Shift+B | Toggle a split pane, pop the sidebar into its own tab or dock it |
 | F6 | Cycle between address, page and chat. With an approval pending, enter review with Deny selected. Press again to return. |
 | Tab or Shift+Tab · Enter or Space | In review, move between Deny and Approve once, then choose. The previous focus returns. |
@@ -116,10 +126,10 @@ python3 -u crates/evals/desktop_perf.py --binary target/unibrow-linux/agent-unib
 python3 -u crates/evals/desktop_watch.py
 ```
 
-Use a new filename with `--output`. Omit `--baseline` to establish a local reference. The restart script checks clean quit, forced exit, pending approvals, unsent text, split order, a second profile and erasure. To repeat the live-agent checks, use a configured test agent. These calls can consume provider quota.
+Use a new filename with `--output`. Omit `--baseline` to establish a local reference. The restart script checks clean quit, forced exit, pending approvals, unsent text, split order, saved layout, a second profile and erasure. Run `python3 crates/evals/pane_input.py` for input and focus checks in each layout and `python3 crates/evals/web_playlist.py` for playback across three local origins. To repeat the live-agent checks, use a configured test agent. These calls can consume provider quota.
 
 ```sh
-python3 -u crates/evals/run_evals.py desktop-quote home-launch home-keys home-model \
+python3 -u crates/evals/run_evals.py home-launch home-pins home-layout home-keys home-model \
   split-view-user split-pane-browse-alongside-agent background-tab sidebar-pop-out \
   stop-mid-task stop-approval-restart interrupt-race renderer-crash chat-survives-crash
 ```

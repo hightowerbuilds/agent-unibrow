@@ -47,7 +47,7 @@ use std::rc::Rc;
 use std::sync::Arc;
 use std::time::Duration;
 
-/// The app's home page (homepage roadmap H1), on launch and in new tabs.
+/// The built-in page, used by default and for safe session recovery.
 const HOME: &str = rail_browser::app_pages::HOME_URL;
 /// Reader views are `data:` pages starting with this.
 const READER_PREFIX: &str = "data:text/html;charset=utf-8;base64,";
@@ -79,7 +79,10 @@ const MEDIA_JS: &str = r#"(async action => {
   }
   scan(document, 0);
   const playing = media.filter(m => !m.paused && !m.ended);
-  const primary = media.find(m => m.controls) || media[0];
+  // Some players keep an empty audio element beside the loaded track.
+  const sourced = media.filter(m => m.currentSrc || m.src || m.srcObject || m.querySelector('source[src]'));
+  const primary = sourced.find(m => m.controls) || sourced.find(m => !m.paused)
+    || sourced.find(m => m.ended) || sourced[0] || media.find(m => m.controls) || media[0];
   if (action === 'play' && primary?.paused) await primary.play().catch(() => {});
   if (action === 'pause') primary?.pause();
   if (action === 'toggle') {
@@ -94,7 +97,7 @@ const MEDIA_JS: &str = r#"(async action => {
       else if (first) await first.play();
     }
   }
-  return { location: location.href, ended: !!primary?.ended,
+  return { location: location.href, ended: !!primary?.ended, error: !!primary?.error,
     primaryPlaying: !!primary && !primary.paused && !primary.ended,
     available: media.length > 0, playing: playing.length > 0,
     audible: playing.some(m => !m.muted && m.volume > 0 && m.readyState > 2) };
@@ -542,6 +545,8 @@ pub struct BrowserPane {
     geometry: Rc<Cell<Geometry>>,
     /// Tabs shown side by side (split.rs), when the active tab is one.
     split: Vec<u32>,
+    layouts: [split::Layout; 3],
+    tab_menu: Option<(Option<u32>, gpui::Point<Pixels>)>,
     /// Tabs the agent looked at by id lately (`browser_view_tabs`), kept
     /// live off screen meanwhile.
     peeked: HashMap<u32, Instant>,
@@ -701,6 +706,8 @@ impl BrowserPane {
             retired: Vec::new(),
             geometry: Rc::new(Cell::new(Geometry::default())),
             split: Vec::new(),
+            layouts: split::DEFAULT_LAYOUTS,
+            tab_menu: None,
             peeked: HashMap::new(),
             pressed: None,
             sidebar_tab: None,
@@ -778,7 +785,7 @@ impl BrowserPane {
 
         self.size = Some((w, h, scale));
         if self.tabs.is_empty() {
-            let start = std::env::var("UNIBROW_START_URL").unwrap_or_else(|_| HOME.into());
+            let start = std::env::var("UNIBROW_START_URL").unwrap_or_else(|_| crate::preferences::homepage());
             if let Err(e) = self.open_tab(&start, true, cx) {
                 self.unavailable = Some(e);
                 cx.notify();
@@ -1461,7 +1468,7 @@ impl Render for BrowserPane {
         if self.fullscreen {
             return root.child(self.page(window, cx));
         }
-        root = root.child(self.tab_strip(cx));
+        root = root.child(self.tab_strip(cx)).children(self.tab_menu_view(cx));
         // Popped out and selected: the sidebar in place of the page.
         if let Some(body) = self.sidebar_tab_body() {
             return root.child(body);

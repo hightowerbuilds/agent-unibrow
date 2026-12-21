@@ -34,8 +34,7 @@ crates/
     rail-files/      Files on the user's computer: read, search, write, edit, move, Trash
 ```
 
-Not built: Microsoft Graph and Plaid (planned for `rail-api`) and an
-aggregator rail for Amazon (Zinc, Crossmint).
+Microsoft Graph and Plaid are planned for `rail-api`.
 
 Dependencies point one way: shell → agent-core → router ← rails. The `Tool`
 and `Rail` traits live in `router`; the shell constructs each rail and
@@ -46,7 +45,7 @@ registers it, so no rail knows about another.
 - **M0** Shell skeleton: three-pane GPUI window on macOS and Linux.
 - **M1** Agent core + Gmail rail: draft replies, every tool call in the trace.
 - **M2** Embedded engine + page model.
-- **M3** Policy layer + commerce and aggregator rails; first one-step purchase. Policy is done; the commerce rail shops Shopify stores over UCP (catalog, carts, checkout sessions), with payment on the store's own checkout in the browser. The aggregator rail is not started.
+- **M3** Policy layer + commerce and aggregator rails; first one-step purchase. Policy is done; the commerce rail shops Shopify stores over UCP (catalog, carts, checkout sessions), with payment on the store's own checkout in the browser. Experiment can rehearse an Amazon order through the [Zinc sandbox](https://api.zinc.com/sandbox/quickstart). Live aggregator purchases and delegated payment remain open.
 - **M4** Long tail via browser, auth handoff, evals, Plaid. Plaid is not started.
 
 The full list of browser-agent capabilities, phased, is in
@@ -60,12 +59,17 @@ Each running chat keeps its own tabs, conversation and approvals. Select the
 chat marked as waiting to review a request. These panes share your signed-in
 accounts and files. Only the foreground tabs reopen after a restart.
 
-Ask for a web playlist by genre or artist. The agent searches for non-Spotify
-music pages and queues up to 30 tracks. Review titles and sites under
-**Queue**, then press **Play**. A new tab advances when the main HTML audio
-or video player ends. Use **Next** to skip a page or **Stop** to pause and
-clear the queue. Navigating away cancels automatic advancement. Some embedded
-players and sign-in pages need manual playback.
+Ask for a web playlist, for example “Queue a live video on YouTube, then a
+Bandcamp track, then a Spotify song.” Review up to 30 titles and sites in
+**Queue**. **Play** opens a tab. The queue highlights the current item and
+advances when the page reports that its main HTML player ended. Use **Next**
+to skip an item or **Stop** to pause the embedded player and clear the queue.
+
+Some sites need sign-in or a manual start. Leaving the reviewed page stops
+automatic advancement. Press **Play** to retry in a new tab. This Linux build
+lacks Widevine for [Spotify protected playback](https://support.spotify.com/us/article/web-player-help/).
+**Open in browser** opens that item in your default browser. Control external
+playback there and advance the queue manually.
 
 Open **History → Ad profile dashboard** or press **Alt+8**. Try the fictional sample and
 choose **Ignore cart views** to see how a single detail changes which example ads match.
@@ -79,13 +83,17 @@ Approving one of these requests gives no access to the ad profile.
 See [Repeat visits](docs/REPEAT_WORKFLOWS.md) for dated supplier quotes, playbook repair,
 watch recovery, order shortcuts and the measured cost of each route.
 
-The sidebar's **Settings** tab (Alt+7) has four pages: **Models** (which agent and model
-do the work), **Credentials** (what is set up for each agent, Jev and Google, shown
-as status only, never the keys), **Appearance**, and **Explained** (Alt+5), the in-app
-guide: what the agent can do, how to ask well, approvals and Stop, what it won't do, and
-shortcuts. Its example requests drop straight into the chat box.
+Open **Settings** with **Alt+7**. **Models** selects the agent and model.
+**Credentials** shows setup status without exposing keys. **Explained**
+(**Alt+5**) includes the in-app guide and shortcuts.
 
-Under **Settings → Appearance → Sidebar**, choose **Left** (the default)
+In **Preferences**, set the default homepage to a website or `about:blank`
+and press **Enter** or **Save**. The page opens at startup, in new tabs and
+when you close the last tab. **Reset** restores Unibrow Home. The same page
+also controls large approval text, the built-in Home theme and spacing,
+and the sidebar width.
+
+Under **Settings → Preferences → Sidebar**, choose **Left** (the default)
 or **Right**. Drag the edge facing the page to adjust the width. The app
 remembers the position and width between launches.
 
@@ -140,16 +148,44 @@ checkout, with the purchase approval card and spending limit. Stores fetch the a
 profile (`crates/rails/rail-commerce/profile/ucp.json`) before answering, so it has to be
 hosted at a public HTTPS URL. It lives at https://www.hightowerbuilds.com/.well-known/ucp; `UNIBROW_UCP_PROFILE` overrides.
 
+**Checkout simulations** use separate tools. Experiment offers
+`shop_amazon_sandbox` with a ten-character ASIN, quantity and USD ceiling
+in cents. Review the [data sent to Zinc](docs/PRIVACY.md#playlists-trial-notes-and-commerce-simulations)
+before approving. A simulation receipt cannot confirm a real payment.
+
+The isolated test store exercises a subset of [ACP](https://github.com/agentic-commerce-protocol/agentic-commerce-protocol/tree/main/spec/2026-04-17)
+and [UCP](https://ucp.dev/2026-08-25/specification/shopping/checkout/mcp/).
+It issues short-lived, single-use test tokens after approval and verifies the
+receipt against the quote. The local merchant and payment provider are fixtures.
+Run these cases in a graphical test session with a configured agent.
+
+```sh
+python3 crates/evals/run_evals.py delegated-acp-approve delegated-ucp-approve delegated-ucp-deny ucp-pay-asks
+```
+
 **Sessions**: when a site signs the user out, sends the agent to a sign-in page, or says
 the session expired, the page carries a "Session:" note saying so, how to sign in (a
 saved login through the app, or a handoff to you) and which page to go back to. The agent
 is told to say so plainly rather than retry.
 
-**Split view** shows 2 to 4 tabs at once: Ctrl+click a tab, or use the toolbar's split
-button. The agent can set one up and look at several open tabs at once
+Right-click another tab and choose **Join tabs** to show up to four pages
+together. **Separate tab** leaves the page open. Ctrl+click and the toolbar
+split button also work. Choose **Layout** for columns, stacked rows, a large
+pane beside two stacked panes, or a 2×2 grid. Click a pane to focus it.
+The agent can set up a split and look at several open tabs at once
 (`browser_view_tabs`) without switching away from the one it's working in.
 
 ## Run
+
+For Linux development, run `./dev` from the checkout. It opens **Agent-Unibrow · Development**
+with a separate data folder at `~/.local/share/agent-unibrow-dev` and the Experiment
+profile's tool restrictions and keyring settings. It uses `.cef/nightly-codecs`
+when available, unless you specify `CEF_PATH`.
+
+Saving files in `crates/shell/home/` refreshes open Home and Settings pages
+in place. Rust and Cargo edits rebuild the app. A successful build restarts
+the window and interrupts active work. A failed build leaves the previous
+window running. Close the window to stop watching.
 
 On Linux x86-64, see the [desktop guide](docs/DESKTOP.md) for prerequisites,
 the optional codec build, shortcuts, recovery and measured performance.
@@ -160,8 +196,8 @@ cargo run -p shell --locked
 
 The first build downloads stock CEF 154.0.34 under `.cef/`. To make a
 movable application directory, run `python3 scripts/linux-package.py target/unibrow-linux`.
-On Home, open **Get started** and choose **Save sample quote** to try the
-app without a provider account. Look for the $56.46 receipt in Recent chats.
+Home opens with **Ask the agent** above **Recent** and **Focus sites**.
+Press **Ctrl+L** to enter a web address or search term.
 
 Use `cargo run -p shell -- --experiment` for a separate, persistent browser
 profile. The window is titled **Agent-Unibrow · Experiment**. Its cookies,

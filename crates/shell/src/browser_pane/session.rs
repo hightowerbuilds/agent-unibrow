@@ -7,6 +7,7 @@ pub(crate) struct Session {
     pub urls: Vec<String>,
     active: usize,
     split: Vec<usize>,
+    layouts: Option<[split::Layout; 3]>,
     pub clean: bool,
 }
 
@@ -62,6 +63,7 @@ impl BrowserPane {
             urls: indices.iter().map(|&i| restorable(&self.tabs[i].chrome.url)).collect(),
             active: indices.binary_search(&self.active).unwrap_or(0),
             split: split.iter().filter_map(|i| indices.binary_search(i).ok()).collect(),
+            layouts: Some(self.layouts),
             clean: false,
         }
     }
@@ -70,7 +72,7 @@ impl BrowserPane {
         if state.urls.is_empty() || state.urls.len() > TAB_LIMIT || state.active >= state.urls.len() {
             return Err("Invalid saved tab list.".into());
         }
-        let replace = self.tabs.len() == 1 && self.chrome.url == HOME;
+        let replace = self.tabs.len() == 1 && (self.chrome.url == HOME || self.chrome.url == crate::preferences::homepage());
         let mut ids = Vec::new();
         for url in &state.urls {
             match self.open_tab(&restorable(url), false, cx) {
@@ -96,6 +98,7 @@ impl BrowserPane {
             }
         }
         if (2..=4).contains(&panes.len()) {
+            self.layouts = state.layouts.unwrap_or(split::DEFAULT_LAYOUTS);
             self.set_split(panes, cx)?;
         }
         if let Some(i) = self.index_of(ids[state.active]) {

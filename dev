@@ -1,0 +1,90 @@
+#!/usr/bin/env python3
+"""Run the desktop development profile. Closing its window stops the watcher."""
+import fcntl
+import os
+from pathlib import Path
+import signal
+import subprocess
+import sys
+import time
+
+ROOT = Path(__file__).resolve().parent
+HOME = ROOT / "crates/shell/home"
+TARGET = ROOT / "target"
+
+
+def snapshot():
+    """Track only build inputs. Never watch Cargo output or eval results."""
+    native, pages = {}, {}
+    files = [ROOT / name for name in ("Cargo.toml", "Cargo.lock", ".cargo/config.toml")]
+    for parent in (ROOT / "crates", ROOT / "crates/rails"):
+        for manifest in parent.glob("*/Cargo.toml"):
+            files.extend([manifest, manifest.parent / "build.rs"])
+            files.extend((manifest.parent / "src").rglob("*"))
+    files.extend(HOME.glob("*"))
+    for path in files:
+        if path.name.startswith(".") or path.suffix not in {
+            ".rs", ".toml", ".lock", ".html", ".js", ".css", ".svg", ".py", ".json"
+        }:
+            continue
+        try:
+            stat = path.stat()
+        except FileNotFoundError:
+            continue
+        group = pages if path.parent == HOME else native
+        group[path] = (stat.st_ino, stat.st_mtime_ns, stat.st_size)
+    return native, pages
+
+
+def stop(child):
+    if child and child.poll() is None:
+        child.stdin.close()  # GPUI prepares a normal exit when the pipe closes.
+        child.wait(timeout=15)
+
+
+def watch(env):
+    previous, app = (None, None), None
+    try:
+        while app is None or app.poll() is None:
+            current = snapshot()
+            if current[0] != previous[0]:
+                result = subprocess.run(["cargo", "build", "--locked", "-p", "shell",
+                                         "--target-dir", TARGET], env=env)
+                if app is not None and app.poll() is not None:
+                    break
+                if result.returncode:
+                    print("dev: build failed, waiting for edits", flush=True)
+                else:
+                    stop(app)
+                    app = subprocess.Popen([TARGET / "debug/agent-unibrow"], stdin=subprocess.PIPE,
+                                           start_new_session=True, env=env)
+                    print(f"dev: watching source files (app PID {app.pid})", flush=True)
+            elif app and current[1] != previous[1]:
+                app.stdin.write(b"reload\n")
+                app.stdin.flush()
+            previous = current
+            time.sleep(0.5)
+        return app.wait()
+    finally:
+        stop(app)
+
+
+if __name__ == "__main__":
+    os.chdir(ROOT)
+    env = {k: v for k, v in os.environ.items() if not k.startswith("UNIBROW_")}
+    data = Path(env.get("XDG_DATA_HOME") or Path.home() / ".local/share") / "agent-unibrow-dev"
+    data.mkdir(parents=True, exist_ok=True, mode=0o700)
+    lock = (data / "watcher.lock").open("a")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        sys.exit("Agent-Unibrow development is already running.")
+    env.update(UNIBROW_DEV="1", UNIBROW_EXPERIMENT_PROFILE="1", UNIBROW_DATA_DIR=str(data),
+               UNIBROW_APP_ID="agent-unibrow-dev")
+    if (ROOT / ".cef/nightly-codecs/libcef.so").is_file():
+        env.setdefault("CEF_PATH", str((ROOT / ".cef/nightly-codecs").resolve()))
+    signal.signal(signal.SIGTERM, signal.default_int_handler)
+    try:
+        sys.exit(watch(env))
+    except (BrokenPipeError, KeyboardInterrupt):
+        pass

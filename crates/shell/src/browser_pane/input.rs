@@ -71,6 +71,13 @@ impl BrowserPane {
     }
 
     pub(super) fn on_key_down(&mut self, ev: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        if self.tab_menu.take().is_some() {
+            cx.notify();
+            if ev.keystroke.key == "escape" {
+                cx.stop_propagation();
+                return;
+            }
+        }
         self.user_took_over(None, cx);
         if self.menu.is_some() {
             self.close_menu(cx);

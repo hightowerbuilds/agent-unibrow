@@ -60,7 +60,8 @@ const BASICS: &[Section] = &[
     Section {
         title: "The home page",
         blocks: &[Block::Bullets(&[
-            "New tabs open on Home: your pinned and recent sites, focus sites and their Jev status, watches, \
+            "In Settings → Preferences, enter a website or about:blank and press Save to use it at startup and in new tabs. Reset restores Unibrow Home.",
+            "Unibrow Home shows your pinned and recent sites, focus sites and their Jev status, watches, \
              playbooks, recent chats, and which agent and keys are set up.",
             "Ask the agent from its box, pick the agent and model, learn a site with Jev, or check a watch, \
              right there. Settings and files, at the bottom, shows where everything is kept.",
@@ -320,12 +321,12 @@ const RESEARCH: &[Section] = &[
         ])],
     },
     Section {
-        title: "Split view: tabs side by side",
+        title: "Joined tabs and pane layouts",
         blocks: &[
             Block::Bullets(&[
-                "Show 2 to 4 tabs at once: Ctrl+click a tab to add it next to the one you're on (Ctrl+click again \
-                 takes it out), or press the split button in the toolbar. Two sit side by side, three in columns, \
-                 four in a grid.",
+                "Right-click another tab and choose Join tabs. Join up to four pages. Separate tab keeps the page open.",
+                "Ctrl+click also toggles a pane. The toolbar split button starts or ends a group.",
+                "Choose Layout for columns, stacked rows, a large pane beside two stacked pages, or a 2 × 2 grid.",
                 "The pane you click in has the focus: the keyboard and the toolbar act on it. ✕ on a pane's header \
                  takes it out of the split. Clicking a tab outside the split shows it alone; clicking back on a split \
                  tab brings the grid back.",
@@ -370,15 +371,13 @@ const KEYS: &[Section] = &[
     },
 ];
 
-/// The guide as data for the home page (homepage H4.1), so its text stays
-/// here: each sub-tab with its sections and opening line, every example
-/// request, and the shortcuts.
+/// Guide cards and keyboard shortcuts for Home.
 pub fn guide_json() -> serde_json::Value {
     let lead = |p: &Page| {
         p.sections.iter().flat_map(|s| s.blocks.iter()).find_map(|b| match b {
             Block::Para(t) => Some(*t),
             Block::Bullets(items) => items.first().copied(),
-            Block::Examples(items) => items.first().copied(),
+            Block::Examples(_) => None,
             Block::Keys(_) => Some("Every keyboard shortcut in the app."),
         })
     };
@@ -398,14 +397,14 @@ pub fn guide_json() -> serde_json::Value {
             })
         })
         .collect();
-    let blocks = || GUIDE.iter().flat_map(|p| p.sections.iter()).flat_map(|s| s.blocks.iter());
-    let examples: Vec<&str> = blocks().filter_map(|b| if let Block::Examples(e) = b { Some(*e) } else { None }).flatten().copied().collect();
-    let keys: Vec<serde_json::Value> = blocks()
+    let keys: Vec<serde_json::Value> = GUIDE.iter()
+        .flat_map(|p| p.sections.iter())
+        .flat_map(|s| s.blocks.iter())
         .filter_map(|b| if let Block::Keys(k) = b { Some(*k) } else { None })
         .flatten()
         .map(|(k, what)| serde_json::json!({"keys": k, "what": what}))
         .collect();
-    serde_json::json!({"pages": pages, "examples": examples, "keys": keys})
+    serde_json::json!({"pages": pages, "keys": keys})
 }
 
 /// Renders sub-tab `page` of the guide. `on_page` switches sub-tab;
@@ -541,7 +540,7 @@ mod tests {
         let g = super::guide_json();
         assert_eq!(g["pages"].as_array().unwrap().len(), super::PAGES);
         assert!(g["pages"].as_array().unwrap().iter().all(|p| p["lead"].is_string()));
-        assert!(g["examples"].as_array().unwrap().len() >= 4);
+        assert!(g.get("examples").is_none());
         assert!(g["keys"].as_array().unwrap().iter().any(|k| k["keys"] == "Alt+5"));
     }
 }

@@ -5,6 +5,10 @@ use super::*;
 
 impl Shell {
     pub(super) fn submit(&mut self, text: String, cx: &mut Context<Self>) {
+        if text.split_whitespace().next().is_some_and(|w| w.eq_ignore_ascii_case("/trial")) {
+            self.trial_outcome(&text, cx);
+            return;
+        }
         if self.busy && self.strict_reads() {
             self.input.update(cx, |i, cx| i.set_text(&text, cx));
             self.notice("Strict reads use one request per session. Stop or wait before starting another.".into());

@@ -454,7 +454,7 @@ impl Shell {
                 };
                 format!("tab: {arg}")
             }
-            // settings:<models|credentials|appearance|explained>: opens that page of Settings.
+            // settings:<models|credentials|preferences|explained>: opens that page of Settings.
             "settings" => match crate::settings_tab::SettingsSub::from_key(arg) {
                 Some(sub) => {
                     self.sidebar_open = true;

@@ -11,44 +11,7 @@
   <link rel="stylesheet" href="/user.css">
 </head>
 <body>
-  <main>
-    <header>
-      <img class="mark" src="/favicon.svg" alt="">
-      <h1>agent-unibrow</h1>
-      <p class="tagline">A browser you can ask to do things.</p>
-    </header>
-
-    <form id="search" action="https://duckduckgo.com/" method="get" role="search">
-      <label for="q" class="visually-hidden">Search the web</label>
-      <input id="q" name="q" type="search" placeholder="Search the web" autocomplete="off">
-      <button type="submit">Search</button>
-    </form>
-
-    <details id="welcome">
-      <summary>Get started <span>Try a local quote or connect an agent</span></summary>
-      <form id="quote">
-        <h2>Sample quote · no sign-in</h2>
-        <label>Jazz Bass nuts · $13.98 <input type="number" id="nuts" min="1" max="99" value="2" required></label>
-        <label>Bone saddles · $9.50 <input type="number" id="saddles" min="1" max="99" value="3" required></label>
-        <button type="submit" class="small">Save sample quote</button>
-        <output id="receipt" aria-live="polite">A local receipt goes to Recent chats. Nothing is ordered.</output>
-      </form>
-      <h2>Connect an agent</h2>
-      <p class="hint">Sign in through the listed app, then select it here. Installation alone does not confirm sign-in.</p>
-      <div id="connections"></div>
-      <details><summary>Optional services</summary>
-        <p>For Gmail and Calendar, follow the Google sign-in steps in the README. Experiment keeps these tools off. Jev learns focus sites and answers questions on them. Supply JEV_API_KEY when you need it.</p>
-      </details>
-      <button type="button" id="later" class="small">Finish later</button>
-    </details>
-    <section id="pins" hidden></section>
-    <section id="recent" class="half" hidden></section>
-    <section id="focus" class="half" hidden></section>
-    <section id="bookmarks" class="half" hidden></section>
-    <section id="watches" class="half" hidden></section>
-    <section id="playbooks" class="half" hidden></section>
-    <section id="chats" class="half" hidden></section>
-
+  <main class="home">
     <section id="ask">
       <h2>Ask the agent</h2>
       <form id="askform" autocomplete="off">
@@ -56,14 +19,15 @@
         <input id="asktext" type="text" placeholder="Ask the agent to do something" maxlength="4000">
         <button type="submit">Ask</button>
       </form>
-      <p class="hint">Or try one of these:</p>
-      <div class="starters">
-        <button type="button" data-text="Find a bone jazz bass nut under $15 and show me the best rated one.">Find a bone jazz bass nut under $15</button>
-        <button type="button" data-text="Watch this page and tell me when the price drops.">Watch a page for a price drop</button>
-        <button type="button" data-text="Summarize the article I have open in three bullets.">Summarize the article I have open</button>
-        <button type="button" data-text="What did I look at on sweetwater last week?">What did I look at last week?</button>
-      </div>
     </section>
+
+    <section id="recent" class="half" hidden></section>
+    <section id="focus" class="half" hidden></section>
+    <section id="pins" hidden></section>
+    <section id="bookmarks" class="half" hidden></section>
+    <section id="watches" class="half" hidden></section>
+    <section id="playbooks" class="half" hidden></section>
+    <section id="chats" class="half" hidden></section>
 
     <section id="tinker">
       <h2>Make it yours</h2>

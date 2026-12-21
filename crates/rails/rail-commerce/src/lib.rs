@@ -16,6 +16,8 @@
 //! (`UNIBROW_UCP_PROFILE`, or the built-in default).
 
 pub mod ucp;
+pub mod zinc;
+pub mod delegated;
 mod tools;
 
 use router::{Rail, Tool};

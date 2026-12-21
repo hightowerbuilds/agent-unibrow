@@ -1,5 +1,5 @@
-//! The home page at `unibrow://home/` (homepage roadmap H1–H2): what opens
-//! on launch and in new tabs. Its files are built into the app; the
+//! The built-in homepage at `unibrow://home/` is the default until the user
+//! picks another in Preferences. Its files are built into the app. The
 //! `unibrow://` plumbing and its rules are in `rail_browser::app_pages`.
 //!
 //! The page reads `/api/state` (H2): recent sites, bookmarks, focus sites
@@ -72,7 +72,6 @@ pub enum Cmd {
     OpenFolder { which: String },
     /// Show a saved chat in the sidebar.
     OpenChat { id: i64 },
-    DemoQuote { nuts: u64, saddles: u64 },
     /// Put text in the chat box without sending it.
     FillChat { text: String },
     /// Send a chat message, as if typed.
@@ -133,10 +132,6 @@ pub fn parse_cmd(v: &Value) -> Result<Cmd, String> {
             Cmd::Show { tab, site, page }
         }
         "fill_chat" => Cmd::FillChat { text: text("text")? },
-        "demo_quote" => {
-            let qty = |key: &str| v[key].as_u64().filter(|n| (1..=99).contains(n)).ok_or("Use quantities from 1 to 99");
-            Cmd::DemoQuote { nuts: qty("nuts")?, saddles: qty("saddles")? }
-        }
         "open_chat" => Cmd::OpenChat { id: id("id")? },
         "ask" => Cmd::Ask { text: text("text")? },
         "set_agent" => {
@@ -170,7 +165,7 @@ pub fn parse_cmd(v: &Value) -> Result<Cmd, String> {
 
 /// The page's sections, in their default order.
 pub const SECTIONS: &[&str] = &[
-    "pins", "recent", "focus", "bookmarks", "watches", "playbooks", "chats", "ask", "tinker", "guide", "activity", "keys",
+    "ask", "recent", "focus", "pins", "bookmarks", "watches", "playbooks", "chats", "tinker", "guide", "activity", "keys",
     "status",
 ];
 
@@ -656,6 +651,18 @@ fn command(req: &AppRequest) -> Page {
     }
 }
 
+// Use only the fixed asset names below, never a path supplied by a request.
+fn asset(_file: &'static str, embedded: &'static str) -> std::borrow::Cow<'static, str> {
+    #[cfg(debug_assertions)]
+    if crate::dev::enabled() {
+        let dir = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("home");
+        if let Ok(text) = std::fs::read_to_string(dir.join(_file)) {
+            return text.into();
+        }
+    }
+    embedded.into()
+}
+
 pub struct Home;
 
 impl AppPages for Home {
@@ -667,20 +674,20 @@ impl AppPages for Home {
             // The user's own page, if they made one; the built-in one otherwise.
             "/" | "/index.html" => match user_file("index.html") {
                 Some((html, _)) => Page::ok("text/html", String::from_utf8_lossy(&html).replace("{{TOKEN}}", token())),
-                None => Page::ok("text/html", INDEX.replace("{{TOKEN}}", token())),
+                None => Page::ok("text/html", asset("index.html", INDEX).replace("{{TOKEN}}", token())),
             },
-            "/default" => Page::ok("text/html", INDEX.replace("{{TOKEN}}", token())),
+            "/default" => Page::ok("text/html", asset("index.html", INDEX).replace("{{TOKEN}}", token())),
             "/theme.css" => Page::ok("text/css", theme_css(&Layout::load())),
             "/user.css" => Page::ok("text/css", user_file("user.css").map(|(b, _)| b).unwrap_or_default()),
             p if p.starts_with("/user/") => match user_file(&p["/user/".len()..]) {
                 Some((bytes, mime)) => Page::ok(mime, bytes),
                 None => Page::not_found(),
             },
-            "/home.css" => Page::ok("text/css", CSS),
-            "/home.js" => Page::ok("text/javascript", JS),
-            "/favicon.svg" => Page::ok("image/svg+xml", ICON),
-            "/settings" => Page::ok("text/html", SETTINGS.replace("{{TOKEN}}", token())),
-            "/settings.js" => Page::ok("text/javascript", SETTINGS_JS),
+            "/home.css" => Page::ok("text/css", asset("home.css", CSS).as_bytes()),
+            "/home.js" => Page::ok("text/javascript", asset("home.js", JS).as_bytes()),
+            "/favicon.svg" => Page::ok("image/svg+xml", asset("favicon.svg", ICON).as_bytes()),
+            "/settings" => Page::ok("text/html", asset("settings.html", SETTINGS).replace("{{TOKEN}}", token())),
+            "/settings.js" => Page::ok("text/javascript", asset("settings.js", SETTINGS_JS).as_bytes()),
             // Data is for the page itself only.
             p if p.starts_with("/api/") || p.starts_with("/icon/") => {
                 if !req.from_app_page {
@@ -816,7 +823,7 @@ impl router::Tool for Customize {
         "Change the app's home page (unibrow://home/) when the user asks: hide or show sections, put sections \
          first, compact or roomy spacing, the accent color, a dark, light or automatic theme, a background \
          picture from the home folder, or the user's own CSS (replaces their user.css; \
-         an empty string removes it). Sections: pins, recent, focus, bookmarks, watches, playbooks, chats, ask, \
+         an empty string removes it). Sections: ask, recent, focus, pins, bookmarks, watches, playbooks, chats, \
          tinker, guide, activity, keys, status. The user approves each change."
     }
     fn input_schema(&self) -> Value {
@@ -954,11 +961,23 @@ mod tests {
     }
 
     #[test]
+    fn home_starts_with_the_chat_input() {
+        assert_eq!(&SECTIONS[..2], &["ask", "recent"]);
+        let input = INDEX.find(r#"id="asktext""#).unwrap();
+        let recent = INDEX.find(r#"id="recent""#).unwrap();
+        assert!(input < recent);
+        assert!(!SECTIONS.contains(&"examples"));
+        for removed in [r#"id="examples""#, "starters", "<header", r#"id="search""#, r#"id="welcome""#, r#"id="quote""#] {
+            assert!(!INDEX.contains(removed));
+        }
+        assert!(parse_cmd(&json!({"cmd":"demo_quote", "nuts":2, "saddles":3})).is_err());
+    }
+
+    #[test]
     fn page_loads_nothing_from_the_web() {
         assert!(!SETTINGS.contains("<script>") && !SETTINGS.contains("http"));
         assert!(!SETTINGS_JS.contains("innerHTML"));
-        // The only outside address is the search form's target.
-        let html = INDEX.replace("action=\"https://duckduckgo.com/\"", "");
+        let html = INDEX;
         assert!(!html.contains("http://") && !html.contains("https://"), "{html}");
         assert!(!html.contains("<script>"), "inline scripts are blocked by the CSP");
         let handler = html.split_whitespace().any(|w| w.starts_with("on") && w.contains("=\""));

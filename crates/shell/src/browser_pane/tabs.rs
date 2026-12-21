@@ -396,6 +396,7 @@ impl BrowserPane {
         }
         self.close_menu(cx);
         self.nav_menu = None;
+        self.tab_menu = None;
         self.active = index;
         // Tabs that left the screen drop their frames; the new tab shows
         // its next one.
@@ -418,7 +419,9 @@ impl BrowserPane {
         if index >= self.tabs.len() {
             return;
         }
+        self.tab_menu = None;
         let closing_active = index == self.active;
+        let sibling = self.split_shown().iter().copied().find(|id| *id != self.tabs[index].id);
         let (id, opener) = (self.tabs[index].id, self.tabs[index].opener);
         if self.menu.as_ref().is_some_and(|m| m.tab_id == id) {
             self.close_menu(cx);
@@ -442,7 +445,7 @@ impl BrowserPane {
             }
         }
         if self.tabs.is_empty() {
-            let _ = self.open_tab(HOME, true, cx);
+            let _ = self.open_tab(&crate::preferences::homepage(), true, cx);
             return;
         }
         if index < self.active || (closing_active && self.active >= self.tabs.len()) {
@@ -451,7 +454,7 @@ impl BrowserPane {
         if closing_active {
             // Closing a popup returns to the page that opened it; closing a
             // pane of a split, to another pane.
-            let pane = self.split.first().and_then(|s| self.index_of(*s));
+            let pane = sibling.and_then(|s| self.index_of(s));
             let next = opener.and_then(|o| self.index_of(o)).or(pane).unwrap_or(self.active);
             self.activate(next, cx);
         }
@@ -537,11 +540,20 @@ impl BrowserPane {
     }
 
     pub fn new_tab(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        self.show_page(cx);
-        if self.open_tab(HOME, true, cx).is_ok() {
+        if self.open_user_tab(cx) {
             window.focus(&self.address.focus_handle(cx));
-            self.address.update(cx, |a, cx| a.set_text("", cx));
         }
+    }
+
+    pub(super) fn open_user_tab(&mut self, cx: &mut Context<Self>) -> bool {
+        self.show_page(cx);
+        if self.open_tab(&crate::preferences::homepage(), true, cx).is_err() {
+            return false;
+        }
+        // Keep an external site's address visible, ready to type over.
+        let url = self.chrome.shown_url();
+        self.address.update(cx, |a, cx| a.set_text_selected(&url, cx));
+        true
     }
 
     /// Opens `url` in a new tab and shows it (the home page's links that
@@ -556,6 +568,24 @@ impl BrowserPane {
     pub fn refresh_home(&self) {
         for t in self.tabs.iter().filter(|t| rail_browser::app_pages::is_app_page(&t.chrome.url)) {
             drop(t.view.evaluate("window.home && window.home.refresh()"));
+        }
+    }
+
+    /// Update the built-in page without dropping an unfinished Ask draft.
+    pub(crate) fn refresh_home_theme(&self) {
+        for t in self.tabs.iter().filter(|t| rail_browser::app_pages::is_app_page(&t.chrome.url)) {
+            drop(t.view.evaluate(r#"document.querySelector('link[href^="/theme.css"]')?.setAttribute('href', '/theme.css?' + Date.now())"#));
+        }
+    }
+
+    #[cfg(debug_assertions)]
+    pub(crate) fn reload_dev_pages(&self) {
+        for tab in &self.tabs {
+            let local = rail_browser::app_pages::is_app_page(&tab.view.state().url);
+            if local {
+                tab.view.reload();
+                eprintln!("dev: reloaded app page in tab {}", tab.id);
+            }
         }
     }
 
@@ -647,6 +677,12 @@ impl BrowserPane {
                     .border_t_2()
                     .border_color(rgb(if agents { theme::ACCENT } else if active || paned { theme::PANE } else { theme::BG }))
                     .when(!active, |d| d.cursor_pointer().hover(|s| s.bg(rgb(theme::RAISED))))
+                    .on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
+                        cx.stop_propagation();
+                        window.focus(&this.page_focus);
+                        this.tab_menu = Some((Some(id), ev.position));
+                        cx.notify();
+                    }))
                     // Ctrl+click adds the tab to split view, or takes it out.
                     .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
                         this.show_page(cx);

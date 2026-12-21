@@ -136,7 +136,6 @@ function draw(s) {
   }));
 
   drawStatus(s.status);
-  setup(s);
   drawGuide(s.guide);
   drawActivity(s.trace, s.evals);
   applyLayout(s.layout, s.sections);
@@ -178,11 +177,13 @@ function orderOf(layout, sections) {
 function applyLayout(layout, sections) {
   if (!layout || !sections) return;
   const main = document.querySelector('main');
-  const footer = $('#customizer');
+  // Keep the focused input attached during normal state refreshes.
+  let next = main.firstElementChild;
   for (const id of orderOf(layout, sections)) {
     const sec = document.getElementById(id);
     if (!sec) continue;
-    main.insertBefore(sec, footer);
+    if (sec !== next) main.insertBefore(sec, next);
+    next = sec.nextElementSibling;
     const hide = layout.hidden.includes(id) || sec.dataset.empty === '1';
     if (hide) sec.hidden = true;
     else if (!['pins'].includes(id)) sec.hidden = false;
@@ -247,8 +248,7 @@ function openCustomizer() {
   box.scrollIntoView({ block: 'nearest' });
 }
 
-/// The Explained guide as cards (H4.1), its examples as the Ask box's
-/// suggestions, and its shortcut list (H4.4). The text lives in the app.
+// Guide cards and shortcuts come from Explained.
 function drawGuide(g) {
   if (!g) return;
   const box = $('#guide');
@@ -256,14 +256,6 @@ function drawGuide(g) {
   box.replaceChildren(el('h2', {}, 'How to use it'), el('ul', { class: 'guide' }, ...g.pages.map((p) =>
     el('li', {}, el('button', { type: 'button', onclick: () => cmd({ cmd: 'show', tab: 'explained', page: p.page }) },
       el('b', {}, p.tab), el('span', {}, p.lead || p.sections.join(' · ')))))));
-  if (g.examples && g.examples.length) {
-    const starters = $('.starters');
-    starters.replaceChildren(...g.examples.slice(0, 6).map((text) => {
-      const b = el('button', { type: 'button' }, text);
-      b.addEventListener('click', () => { const box = $('#asktext'); box.value = text; box.focus(); });
-      return b;
-    }));
-  }
   if (g.keys && g.keys.length) {
     $('.shortcuts').replaceChildren(...g.keys.flatMap((k) => [el('dt', {}, k.keys), el('dd', {}, k.what)]));
   }
@@ -335,16 +327,13 @@ async function refresh() {
   }
 }
 
-// Static parts: the ask box, its examples, and the cards.
+// Static parts: the ask box and the cards.
 $('#askform').addEventListener('submit', async (ev) => {
   ev.preventDefault();
   const box = $('#asktext');
   const text = box.value.trim();
   if (text && (await cmd({ cmd: 'ask', text }))) box.value = '';
 });
-for (const b of document.querySelectorAll('.starters button')) {
-  b.addEventListener('click', () => { const box = $('#asktext'); box.value = b.dataset.text; box.focus(); });
-}
 for (const b of document.querySelectorAll('[data-show]')) {
   b.addEventListener('click', () => cmd({ cmd: 'show', tab: b.dataset.show }));
 }
@@ -354,44 +343,3 @@ $('#customize').addEventListener('click', openCustomizer);
 // The app calls this when something on the page changed.
 window.home = Object.freeze({ refresh });
 refresh();
-
-function setup(s) {
-  const box = $('#welcome');
-  if (!box) return;
-  if (!box.dataset.ready) {
-    box.dataset.ready = '1';
-    if (!s.chats.length && !s.recent.length && !localStorage.getItem('setup-later')) box.open = true;
-    $('#later').onclick = () => {
-      box.open = false;
-      box.querySelector('summary').focus();
-      localStorage.setItem('setup-later', '1');
-    };
-    $('#quote').onsubmit = async ev => {
-      ev.preventDefault();
-      const ok = await cmd({cmd:'demo_quote', nuts:$('#nuts').valueAsNumber, saddles:$('#saddles').valueAsNumber});
-      if (!ok) $('#receipt').textContent = 'Could not start the sample. Try again.';
-    };
-  }
-  const sample = s.chats.find(c => c.current && c.title.startsWith('Sample quote · $'));
-  $('#receipt').textContent = sample ? sample.title + ' · Saved in Recent chats' :
-    'A local receipt goes to Recent chats. Nothing is ordered.';
-  $('#quote button').disabled = s.status.busy;
-  // Preserve keyboard focus during unrelated home updates.
-  const connections = $('#connections');
-  const state = JSON.stringify([s.status.backend, s.status.busy, s.status.keys.anthropic,
-    s.status.choices.map(c => [c.backend, c.installed])]);
-  if (connections.dataset.state === state) return;
-  connections.dataset.state = state;
-  const login = {claude_code:'claude', codex:'codex', open_code:'opencode auth login'};
-  const rows = s.status.choices.map(c => {
-    const use = button('Select', {cmd:'set_agent', backend:c.backend});
-    use.disabled = !c.installed || s.status.busy || s.status.backend === c.backend;
-    if (s.status.backend === c.backend) use.textContent = 'Selected';
-    const hint = c.installed ? 'Sign in with ' + login[c.backend] : 'Install ' + c.label + ' to continue';
-    use.setAttribute('aria-label','Select '+c.label);
-    return el('div', {}, el('b',{},c.label), el('span',{},hint),use);
-  });
-  rows.push(el('div',{},el('b',{},'Anthropic API'),el('span',{},s.status.keys.anthropic ?
-    'Key configured' : 'Enter a key in the sidebar model menu'), button('Chat',{cmd:'show',tab:'chat'})));
-  $('#connections').replaceChildren(...rows);
-}

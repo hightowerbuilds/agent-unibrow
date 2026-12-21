@@ -1,6 +1,6 @@
 //! The Settings sidebar tab. Its sub-tabs: Models (which agent and model do
 //! the work), Credentials (what's set up, never the secrets themselves),
-//! Appearance, and the Explained guide.
+//! Preferences, and the Explained guide.
 
 use agent_core::BackendKind;
 use gpui::{AnyElement, Context, Div, IntoElement, SharedString, Stateful, Window, div, prelude::*, px, rgb};
@@ -12,18 +12,18 @@ pub(crate) enum SettingsSub {
     #[default]
     Models,
     Credentials,
-    Appearance,
+    Preferences,
     Explained,
 }
 
 impl SettingsSub {
-    pub(crate) const ALL: [Self; 4] = [Self::Models, Self::Credentials, Self::Appearance, Self::Explained];
+    pub(crate) const ALL: [Self; 4] = [Self::Models, Self::Credentials, Self::Preferences, Self::Explained];
 
     pub(crate) fn label(self) -> &'static str {
         match self {
             Self::Models => "Models",
             Self::Credentials => "Credentials",
-            Self::Appearance => "Appearance",
+            Self::Preferences => "Preferences",
             Self::Explained => "Explained",
         }
     }
@@ -33,7 +33,7 @@ impl SettingsSub {
         match self {
             Self::Models => "models",
             Self::Credentials => "credentials",
-            Self::Appearance => "appearance",
+            Self::Preferences => "preferences",
             Self::Explained => "explained",
         }
     }
@@ -93,7 +93,7 @@ impl Shell {
         match sub {
             SettingsSub::Models => self.load_opencode_models(cx),
             SettingsSub::Credentials => self.check_credentials(cx),
-            SettingsSub::Appearance => self.home_layout = Some(home::Layout::load()),
+            SettingsSub::Preferences => self.home_layout = Some(home::Layout::load()),
             SettingsSub::Explained => {}
         }
         cx.notify();
@@ -143,7 +143,7 @@ impl Shell {
         let body = match sub {
             SettingsSub::Models => self.render_settings_models(cx),
             SettingsSub::Credentials => self.render_settings_credentials(cx),
-            SettingsSub::Appearance => self.render_settings_appearance(cx),
+            SettingsSub::Preferences => self.render_settings_preferences(cx),
             SettingsSub::Explained => {
                 let me = cx.entity().downgrade();
                 let me2 = me.clone();
@@ -416,9 +416,13 @@ impl Shell {
         change(&mut layout);
         if let Err(e) = layout.save() {
             self.notice(format!("Couldn't save the home page setting ({e})."));
+            cx.notify();
+            return;
         }
         self.home_layout = Some(layout);
-        self.browser.read(cx).refresh_home();
+        for pane in std::iter::once(&self.browser).chain(self.background.values().map(|c| &c.browser)) {
+            pane.read(cx).refresh_home_theme();
+        }
         cx.notify();
     }
 
@@ -428,7 +432,7 @@ impl Shell {
         cx.notify();
     }
 
-    fn render_settings_appearance(&self, cx: &mut Context<Self>) -> AnyElement {
+    fn render_settings_preferences(&self, cx: &mut Context<Self>) -> AnyElement {
         let layout = self.home_layout.clone().unwrap_or_default();
         let theme_now = if home::THEMES.contains(&layout.theme.as_str()) { layout.theme.clone() } else { "dark".to_string() };
         let large = self.access.large;
@@ -444,7 +448,27 @@ impl Shell {
                 .child(Self::settings_note(note))
         };
         let setting = || div().flex().items_center().flex_wrap().gap_2();
-        Self::settings_page("settings-appearance")
+        Self::settings_page("settings-preferences")
+            .child(
+                div().flex().flex_col().flex_none().gap_2()
+                    .child(Self::settings_heading("DEFAULT HOMEPAGE"))
+                    .child(Self::settings_note("Opens at startup and in new tabs. Enter a website or about:blank."))
+                    .child(
+                        div().flex().items_center().gap_2()
+                            .child(div().flex_1().min_w(px(0.)).debug_selector(|| "homepage-input".into())
+                                .child(self.homepage.input.clone()))
+                            .child(Self::small_button("homepage-save".into(), "Save", true)
+                                .on_click(cx.listener(|this, _, _, cx| {
+                                    let text = this.homepage.input.read(cx).text().to_owned();
+                                    this.save_homepage(&text, cx);
+                                })))
+                            .child(Self::small_button("homepage-reset".into(), "Reset", false)
+                                .on_click(cx.listener(|this, _, _, cx| this.save_homepage("", cx)))),
+                    )
+                    .when_some(self.homepage.feedback, |d, (message, color)| {
+                        d.child(div().text_xs().text_color(rgb(color)).child(message))
+                    }),
+            )
             .child(Self::settings_heading("APPROVALS"))
             .child(
                 setting().child(line("Large approval text", "Doubles the text of approval requests in keyboard review (F6). Also F8.")).child(
@@ -452,7 +476,7 @@ impl Shell {
                         .on_click(cx.listener(|this, _, window: &mut Window, cx| this.toggle_large(window, cx))),
                 ),
             )
-            .child(Self::settings_heading("HOME PAGE"))
+            .child(Self::settings_heading("UNIBROW HOME"))
             .child(setting().child(line("Theme", "Dark uses Unibrow's own colors. Auto follows the desktop.")).children(
                 home::THEMES.iter().map(|name| {
                     let label = match *name {

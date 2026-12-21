@@ -61,6 +61,7 @@ impl Shell {
             match ev {
                 AgentControl::Stop => this.stop_agent("Stopped.", cx),
                 AgentControl::TookOver => {
+                    this.trace.push(Kind::Info, "User took over", None);
                     this.interrupt_pending = false;
                     this.stop_agent("You took over the page. Press Continue when you want the agent to pick up from there.", cx);
                     this.set_can_continue(true, cx);

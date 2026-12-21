@@ -1,19 +1,16 @@
 # Real-site trial
 
-**Status: planned and shelved, 17 December 2026. Not started; nothing below is built.**
+**Shelved as of 20 December 2026.** T2 has been tested with synthetic data. The real-site trial has not started.
 
 Four weeks on 20 sites the user actually uses, with real accounts. The goal is to find where
 Unibrow works and fails outside the fixtures, and to turn every failure into a fix or a
 fixture eval case. The [eval suite](../crates/evals/cases.json) runs against local test pages,
 and it can't show how the app does against bot checks, sign-ins and markup that changes.
 
-## What exists and what's missing
+## Prerequisites
 
-Every chat already has a trace (tool calls, approvals, errors, which model answered) and a
-decision log (`*.decisions.jsonl`, one per chat) with Jev's gate scores. What's missing:
-
-- a record of whether each errand actually worked, and
-- a script that turns the traces into a report per site and errand.
+The site list, errands, start date and purchase settings are still pending.
+Each chat has a trace and a decision log (`*.decisions.jsonl`) with Jev's gate scores.
 
 Light everyday use doesn't produce enough runs to measure, so the trial runs on a fixed
 daily routine.
@@ -38,7 +35,7 @@ For each site, write three errands you would really do ("check whether order 118
 Keep the list outside the repository, in the workspace folder: it reveals accounts and
 habits. Only aggregate numbers are published.
 
-## T2 · Two tools (about half a day)
+## T2 · Local tools
 
 - **`/trial` chat command.** `/trial <outcome> <errand id> <note>` writes a
   "Trial outcome" line to the trace with the errand ID and the current page's site. Nothing
@@ -55,7 +52,24 @@ habits. Only aggregate numbers are published.
   - the route taken (Jev, agent, UCP or API)
   - approvals Jev added that the word rules missed
 
-  It writes counts only: no page text, prompts or URLs.
+  The report omits notes, prompts, page text and URLs. The local trace contains the site and note.
+
+Use a fresh chat for the first errand. When the agent is idle, enter a command
+such as `/trial helped S07-2 selected a date manually`. Each annotation covers
+requests since the previous annotation in that chat. The note is optional.
+Keep the trace and reviewed examples private.
+
+```sh
+python3 crates/evals/site_trial.py /path/to/traces --start 2026-12-01 --end 2026-12-20
+python3 crates/evals/site_trial.py /path/to/traces --labels /path/to/review.jsonl
+```
+
+Dates are inclusive and use the annotation's local date. The labels file is a
+separate sample that you select. Copy gate scores and add a human judgment for
+each reviewed category, for example `{"sends":0.6,"review":{"sends":true}}`.
+Missing judgments are ignored. The report counts missed and extra prompts at
+the existing thresholds and shows a sample cutoff only when both classes occur.
+It never changes policy. Check candidate thresholds on separate real-site data.
 
 ## T3 · Run it
 

@@ -192,9 +192,18 @@ impl Shell {
         // Shopping over UCP (M3). Test instances get their stores from a
         // local fixture server, never the real web.
         match test_hooks::var("UNIBROW_TEST_UCP") {
-            Some(base) => registry.add_rail(&rail_commerce::CommerceRail::for_tests(base)),
+            Some(base) => {
+                if test_hooks::var("UNIBROW_TEST_DELEGATE").as_deref() == Some("1") {
+                    let client = Arc::new(rail_commerce::Client::for_tests(base.clone()));
+                    registry.add_tool(Arc::new(rail_commerce::delegated::TestCheckout(client)));
+                }
+                registry.add_rail(&rail_commerce::CommerceRail::for_tests(base));
+            }
             None if !test_instance => registry.add_rail(&rail_commerce::CommerceRail::new()),
             None => {}
+        }
+        if experiment() {
+            registry.add_tool(Arc::new(rail_commerce::zinc::ZincSandbox));
         }
         // Files on the user's computer (a sandbox folder in test instances).
         registry.add_rail(&rail_files::FilesRail::new((*self.files_cfg).clone()));

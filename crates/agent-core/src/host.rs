@@ -499,7 +499,9 @@ impl Approver for CallApprover {
                 let s = state.lock().unwrap();
                 (s.replay.clone(), s.checkout.clone(), s.history.clone())
             };
-            let effect = if purchase.is_some() { "payment" } else { tool };
+            // A synthetic receipt must never authorize a claim of a real payment.
+            let simulation = matches!(tool, "shop_amazon_sandbox" | "shop_test_checkout");
+            let effect = if purchase.is_some() && !simulation { "payment" } else { tool };
             let retry = host.control.unresolved(effect);
             if purchase.is_some()
                 && let Some((db, chat)) = &host.control.journal
@@ -507,7 +509,7 @@ impl Approver for CallApprover {
                 let Ok(ops) = db.operations(*chat) else { return false };
                 let item = db.last_user_item(*chat);
                 if ops.iter().any(|o| {
-                    o.tool == "payment"
+                    o.tool == effect
                         && (o.unresolved() || o.stage() == "confirmed")
                         && (o.item == item || (o.stage() == "confirmed" && !checkout.is_empty() && checkout == o.checkout))
                 }) {

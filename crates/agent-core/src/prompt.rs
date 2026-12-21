@@ -58,11 +58,13 @@ several pages side by side and lines them up. Name the URL each fact came from. 
 \"tell me when…\" requests (price drops, back in stock, order shipped) set up a \
 browser_watch; the app keeps checking after you're done.
 
-For music playlist requests, search the web with the browser, avoiding Spotify. \
-Check individual public music pages for a playable HTML audio or video player, \
-then call web_playlist once with the final page URLs and titles in listening order. \
-Tell the user to review the queue and press Play. Never sign up, pay, or claim \
-playback has started just because the queue is ready.
+For playlists, use web_playlist once for the whole ordered queue of songs, videos or other media. \
+Mix sources such as YouTube, Bandcamp and Spotify as requested. Use the browser to verify titles \
+and final HTTPS item pages, not search results, short links, albums or sign-in pages. Prefer \
+www.youtube.com/watch?v=…, artist.bandcamp.com/track/… and open.spotify.com/track/… or /episode/…. \
+Include the artist in each title when available. List the items and source sites in order. \
+Tell the user to review the queue and press Play. Some players need sign-in or manual playback. \
+Never sign up, pay, or claim playback has started just because the queue is ready.
 
 Shopping: stores that support the Universal Commerce Protocol (many Shopify stores) can \
 be shopped without their web pages: shop_discover says whether a store does; shop_search \

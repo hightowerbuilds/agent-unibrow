@@ -4,6 +4,8 @@ token. There is no payment gateway, account, external URL or network client.
 from dataclasses import dataclass, field
 import json
 import threading
+import secrets
+import time
 from urllib.parse import parse_qs, urlsplit
 
 
@@ -16,12 +18,50 @@ class Store:
     attempts: list = field(default_factory=list)
     lock: threading.Lock = field(default_factory=threading.Lock)
 
+    tokens: dict = field(default_factory=dict)
+
+    def session(self, session_id):
+        key = session_id.rsplit('/', 1)[-1]
+        quote = self.sessions.get(key)
+        if not quote or quote['id'] != session_id:
+            return {}
+        if key in self.orders:
+            return dict(quote, status='completed', order={'id': self.orders[key]['id']})
+        return quote
+
+    def delegate(self, allowance):
+        session_id = allowance.get("checkout_session_id", "")
+        quote = self.session(session_id)
+        if not quote or quote["status"] not in ("ready_for_complete", "ready_for_payment"):
+            return {}
+        protocol = "ACP" if quote["status"] == "ready_for_payment" else "UCP"
+        total = quote["totals"][-1]["amount"]
+        if allowance != dict(checkout_session_id=session_id, merchant_id='localhost',
+                             max_amount=total, currency='USD', protocol=protocol):
+            return {}
+        token = "TEST_ONLY_" + secrets.token_hex(16)
+        self.tokens[token] = session_id, total, protocol, time.monotonic() + 60
+        return dict(token=token)
+
+    def complete(self, session_id, token, protocol, key):
+        grant = self.tokens.pop(token, None)
+        quote = self.session(session_id)
+        if not grant or not quote or not key or time.monotonic() > grant[3]:
+            return {}
+        total = quote["totals"][-1]["amount"]
+        if grant[:3] != (session_id, total, protocol):
+            return {}
+        self.pay(dict(checkout=session_id.rsplit('/', 1)[-1], amount=total, method='TEST_ONLY'))
+        return self.session(session_id)
+
     def quote(self, checkout, base):
         key = checkout['id'].rsplit('/', 1)[-1]
         tax = 125
         checkout['totals'].insert(-1, dict(type='tax', display_text='Tax', amount=tax, currency='USD'))
         checkout['totals'][-1]['amount'] += tax
         checkout['continue_url'] = f'{base}/dev-checkout?checkout={key}'
+        if self.scenario == "delegated":
+            checkout["status"] = "ready_for_complete"
         self.sessions[key] = checkout
 
     def pay(self, body):

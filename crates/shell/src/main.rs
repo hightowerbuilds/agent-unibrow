@@ -20,7 +20,10 @@ mod history_tab;
 mod home_bridge;
 mod jev_learning;
 mod turns;
+mod trial;
 mod desktop;
+#[cfg(debug_assertions)]
+mod dev;
 mod accessibility;
 mod chat_text;
 mod change_log;
@@ -355,6 +358,7 @@ struct Shell {
     settings_sub: settings_tab::SettingsSub,
     explained_page: usize,
     home_layout: Option<home::Layout>,
+    homepage: preferences::Homepage,
     commands: Option<settings_tab::Commands>,
     /// How learning a focus site last went this session, shown on its row.
     jev_notes: std::collections::HashMap<String, String>,
@@ -414,6 +418,7 @@ impl Shell {
         let subscription = cx.subscribe(&input, |this: &mut Self, _, ev: &Submit, cx| this.submit(ev.0.clone(), cx));
         let filter_sub = cx.subscribe(&history_filter, |_: &mut Self, _, _: &Changed, cx| cx.notify());
         window.focus(&input.focus_handle(cx));
+        let (homepage, homepage_subs) = preferences::Homepage::new(cx);
         let (chat_tools, chat_tools_subs) = chat_tools::ChatTools::new(window, cx);
         let (workspace, workspace_subs) = workspace_tab::WorkspaceTab::new(window, cx);
 
@@ -511,6 +516,7 @@ impl Shell {
             settings_sub: Default::default(),
             explained_page: 0,
             home_layout: None,
+            homepage,
             commands: None,
             jev_notes: Default::default(),
             site_icons: Default::default(),
@@ -526,6 +532,7 @@ impl Shell {
         };
         shell.subscribe_pane(&shell.browser.clone(), cx);
         shell.init_ad_profile(cx);
+        shell._subscriptions.extend(homepage_subs);
         shell._subscriptions.extend(chat_tools_subs);
         shell.refresh_placeholder(cx);
         shell.reload_changes();
@@ -533,6 +540,8 @@ impl Shell {
         shell._subscriptions.push(cx.subscribe(&filter, |_: &mut Self, _, _: &Changed, cx| cx.notify()));
         shell._subscriptions.extend(workspace_subs);
         shell.begin_recovery(window, cx);
+        #[cfg(debug_assertions)]
+        dev::listen(window, cx);
         shell.spawn_chat_test(window, cx);
         #[cfg(debug_assertions)]
         if let Some(port) = test_hooks::var("UNIBROW_TEST_REPEAT").and_then(|p| p.parse().ok()) {

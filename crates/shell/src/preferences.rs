@@ -1,8 +1,11 @@
-//! Profile-local UI preferences.
-use crate::{Shell, home};
-use gpui::Context;
+//! Profile-local UI preferences. Keep the homepage out of the model's
+//! settings, which can differ between chats and are exposed on Home.
+use crate::{Changed, Shell, Submit, TextInput, home, theme};
+use gpui::{AppContext, Context, Entity, Subscription};
+use rail_browser::app_pages::HOME_URL;
 use serde_json::Value;
 use std::path::{Path, PathBuf};
+use url::Url;
 
 pub(super) fn path() -> Option<PathBuf> {
     home::folder("config").map(|d| d.join("ui.json"))
@@ -27,6 +30,45 @@ pub(super) fn set(path: &Path, key: &str, value: Value) -> std::io::Result<()> {
     router::save::write_atomic(path, data.to_string())
 }
 
+/// A bare hostname uses the same scheme as the address bar. Never turn a
+/// mistaken entry into a search that runs on every launch.
+fn normalize(input: &str) -> Result<String, &'static str> {
+    const INVALID: &str = "Enter a website address, such as example.com, or about:blank.";
+    let input = input.trim();
+    if input.is_empty() || input == HOME_URL || input == "unibrow://home" {
+        return Ok(HOME_URL.into());
+    }
+    if input == "about:blank" {
+        return Ok(input.into());
+    }
+    if input.chars().any(char::is_control) || input.contains('\\') {
+        return Err(INVALID);
+    }
+    let explicit = input.contains("://");
+    let address = if explicit {
+        input.to_owned()
+    } else {
+        let host = input.split(['/', '?', '#']).next().unwrap_or_default();
+        if !host.contains('.') && host.split(':').next() != Some("localhost") && !host.starts_with('[') {
+            return Err(INVALID);
+        }
+        let scheme = if host.starts_with("127.") || host.split(':').next() == Some("localhost") {
+            "http"
+        } else {
+            "https"
+        };
+        format!("{scheme}://{input}")
+    };
+    let url = Url::parse(&address).map_err(|_| INVALID)?;
+    if !matches!(url.scheme(), "http" | "https") || !url.has_host() {
+        return Err(INVALID);
+    }
+    if !url.username().is_empty() || url.password().is_some() {
+        return Err("Remove the username or password from the address.");
+    }
+    Ok(url.into())
+}
+
 #[derive(Clone, Copy, Debug, Default, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
 #[serde(rename_all = "lowercase")]
 pub(super) enum SidebarSide {
@@ -49,6 +91,40 @@ pub(super) fn sidebar_overlay() -> bool {
         .unwrap_or(false)
 }
 
+pub(super) fn homepage() -> String {
+    path()
+        .and_then(|p| read(&p).ok())
+        .and_then(|data| normalize(data["homepage"].as_str()?).ok())
+        .unwrap_or_else(|| HOME_URL.into())
+}
+
+pub(super) struct Homepage {
+    pub input: Entity<TextInput>,
+    pub feedback: Option<(&'static str, u32)>,
+}
+
+impl Homepage {
+    pub fn new(cx: &mut Context<Shell>) -> (Self, [Subscription; 2]) {
+        let input = cx.new(|cx| {
+            let mut field = TextInput::new("Unibrow Home", cx);
+            let saved = homepage();
+            if saved != HOME_URL {
+                field.set_text(&saved, cx);
+            }
+            field
+        });
+        let submit = cx.subscribe(&input, |shell, _, ev: &Submit, cx| {
+            shell.save_homepage(&ev.0, cx);
+        });
+        let edit = cx.subscribe(&input, |shell, _, _: &Changed, cx| {
+            if shell.homepage.feedback.take().is_some() {
+                cx.notify();
+            }
+        });
+        (Self { input, feedback: None }, [submit, edit])
+    }
+}
+
 impl Shell {
     fn save_sidebar_setting(&mut self, key: &str, value: Value) -> bool {
         self.sidebar_save_failed = !path().is_some_and(|p| set(&p, key, value).is_ok());
@@ -68,5 +144,61 @@ impl Shell {
             self.sidebar_overlay = enabled;
         }
         cx.notify();
+    }
+
+    pub(super) fn save_homepage(&mut self, input: &str, cx: &mut Context<Self>) {
+        let saved = normalize(input).and_then(|url| {
+            let path = path().ok_or("Could not find the profile folder.")?;
+            let value = if url == HOME_URL {
+                Value::Null
+            } else {
+                Value::String(url.clone())
+            };
+            set(&path, "homepage", value).map_err(|_| "Could not save the homepage. Check the profile folder.")?;
+            Ok(url)
+        });
+        let (text, feedback) = match &saved {
+            Ok(url) if url == HOME_URL => ("", ("Using Unibrow Home.", theme::OK)),
+            Ok(url) => (url.as_str(), ("Homepage saved.", theme::OK)),
+            Err(message) => (input, (*message, theme::WARN)),
+        };
+        // Enter clears a TextInput before delivering Submit. Keep the
+        // address visible, including on validation errors.
+        self.homepage.input.update(cx, |field, cx| field.set_text(text, cx));
+        self.homepage.feedback = Some(feedback);
+        cx.notify();
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn home_addresses_are_validated_without_starting_a_search() {
+        for (input, expected) in [
+            ("", HOME_URL),
+            ("unibrow://home", HOME_URL),
+            ("about:blank", "about:blank"),
+            (" example.com/path?a=b#c ", "https://example.com/path?a=b#c"),
+            ("https://Example.com", "https://example.com/"),
+            ("localhost:8000", "http://localhost:8000/"),
+            ("http://127.0.0.1:9000/start", "http://127.0.0.1:9000/start"),
+        ] {
+            assert_eq!(normalize(input).unwrap(), expected);
+        }
+        for bad in [
+            "some words",
+            "search",
+            "https://",
+            "javascript:alert(1)",
+            "data:text/html,x",
+            "file:///tmp/example",
+            "https://u:pass@example.org",
+            "user@example.org",
+            "unibrow://home/api/state",
+        ] {
+            assert!(normalize(bad).is_err(), "{bad}");
+        }
     }
 }

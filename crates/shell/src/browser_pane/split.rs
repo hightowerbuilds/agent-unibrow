@@ -1,7 +1,4 @@
-//! Split view: 2 to 4 tabs on screen at once, in a grid (two side by side,
-//! three in columns, four as 2×2), each under a small header with its
-//! title and a ✕ that takes it out of the split.
-//!
+//! Joined tabs share one layout for rendering, resizing and input.
 //! The split is a group of tabs. It's on screen while the active tab is one
 //! of them; clicking a tab outside it shows that tab alone, and clicking a
 //! tab in it brings the grid back. The active tab is the focused pane: it
@@ -38,21 +35,52 @@ impl Cell {
     }
 }
 
-/// The grid for `n` panes (2 to 4) in a `w` × `h` page area.
-pub(super) fn grid(n: usize, w: f32, h: f32) -> Vec<Cell> {
-    let (cols, rows) = match n {
-        2 => (2, 1),
-        3 => (3, 1),
-        _ => (2, 2),
-    };
-    let cw = ((w - GAP * (cols - 1) as f32) / cols as f32).floor().max(1.0);
-    let ch = ((h - GAP * (rows - 1) as f32) / rows as f32).floor().max(1.0);
-    (0..n.min(cols * rows))
-        .map(|i| {
-            let (c, r) = ((i % cols) as f32, (i / cols) as f32);
-            Cell { x: c * (cw + GAP), y: r * (ch + GAP) + HEADER, w: cw, h: (ch - HEADER).max(1.0) }
-        })
-        .collect()
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub(super) enum Layout {
+    #[default]
+    Columns,
+    Rows,
+    Left,
+    Right,
+    Grid,
+}
+
+pub(super) const DEFAULT_LAYOUTS: [Layout; 3] = [Layout::Columns, Layout::Columns, Layout::Grid];
+
+impl Layout {
+    pub(super) fn choices(n: usize) -> &'static [(Self, &'static str)] {
+        use Layout::*;
+        match n {
+            2 => &[(Columns, "Two columns"), (Rows, "Stacked rows")],
+            3 => &[(Columns, "Three columns"), (Left, "Large left"), (Right, "Large right")],
+            4 => &[(Grid, "2 × 2 grid"), (Columns, "Four columns")],
+            _ => &[],
+        }
+    }
+
+    fn cells(self, n: usize, w: f32, h: f32, gap: f32, header: f32) -> Vec<Cell> {
+        let (cols, rows) = match self {
+            Self::Columns => (n, 1),
+            Self::Rows => (1, n),
+            _ => (2, 2),
+        };
+        let cw = ((w + gap) / cols as f32).floor();
+        let ch = ((h + gap) / rows as f32).floor();
+        (0..n).map(|i| {
+            let (col, row, tall) = match self {
+                Self::Left if i == 0 => (0, 0, true),
+                Self::Left => (1, i - 1, false),
+                Self::Right if i == 1 => (1, 0, true),
+                Self::Right => (0, i / 2, false),
+                _ => (i % cols, i / cols, false),
+            };
+            let x = col as f32 * cw;
+            let y = row as f32 * ch + header;
+            let right = if col + 1 == cols { w } else { x + cw - gap };
+            let bottom = if tall || row + 1 == rows { h } else { y - header + ch - gap };
+            Cell { x, y, w: (right - x).max(1.), h: (bottom - y).max(1.) }
+        }).collect()
+    }
 }
 
 /// Paints a page frame (device pixels) at its logical size at `bounds`'
@@ -97,7 +125,7 @@ impl BrowserPane {
     pub(super) fn split_cells(&self) -> Vec<(usize, Cell)> {
         let shown = self.split_shown();
         let Some(b) = self.geometry.get().bounds.filter(|_| !shown.is_empty()) else { return Vec::new() };
-        let cells = grid(shown.len(), f32::from(b.size.width), f32::from(b.size.height));
+        let cells = self.layout().cells(shown.len(), f32::from(b.size.width), f32::from(b.size.height), GAP, HEADER);
         shown.iter().zip(cells).filter_map(|(id, c)| Some((self.index_of(*id)?, c))).collect()
     }
 
@@ -175,6 +203,9 @@ impl BrowserPane {
         if let Some(id) = ids.iter().find(|id| self.index_of(**id).is_none()) {
             return Err(format!("No tab {id}."));
         }
+        if ids.iter().enumerate().any(|(i, id)| ids[..i].contains(id)) {
+            return Err("Choose distinct tabs for each pane.".into());
+        }
         self.split = ids;
         if first != self.active {
             self.activate(first, cx);
@@ -201,12 +232,13 @@ impl BrowserPane {
     /// starts one with the active tab), or leaves it.
     pub(super) fn toggle_split_member(&mut self, id: u32, cx: &mut Context<Self>) {
         let Some(active) = self.tabs.get(self.active).map(|t| t.id) else { return };
+        if self.index_of(id).is_none() { return; }
         if self.split_shown().contains(&id) {
+            let other = self.split.iter().copied().find(|s| *s != id);
             self.split_forget(id);
             if id == active {
                 // The focus goes to a pane still on screen.
-                let next = self.split.first().copied().or_else(|| self.tabs.iter().map(|t| t.id).find(|t| *t != id));
-                if let Some(i) = next.and_then(|n| self.index_of(n)) {
+                if let Some(i) = other.and_then(|n| self.index_of(n)) {
                     self.activate(i, cx);
                 }
             }
@@ -234,12 +266,103 @@ impl BrowserPane {
         let other = self.tabs.get(self.active + 1).or_else(|| self.active.checked_sub(1).and_then(|i| self.tabs.get(i))).map(|t| t.id);
         let other = match other {
             Some(o) => o,
-            None => match self.open_tab(HOME, false, cx) {
+            None => match self.open_tab(&crate::preferences::homepage(), false, cx) {
                 Ok(o) => o,
                 Err(_) => return,
             },
         };
         let _ = self.set_split(vec![active, other], cx);
+    }
+
+    pub(super) fn layout(&self) -> Layout {
+        let n = self.split.len();
+        self.layouts.get(n.saturating_sub(2)).copied()
+            .filter(|l| Layout::choices(n).iter().any(|(kind, _)| kind == l))
+            .unwrap_or(if n == 4 { Layout::Grid } else { Layout::Columns })
+    }
+
+    pub(super) fn choose_layout(&mut self, layout: Layout, cx: &mut Context<Self>) {
+        let n = self.split_shown().len();
+        if Layout::choices(n).iter().any(|(kind, _)| *kind == layout) {
+            self.layouts[n - 2] = layout;
+            self.screen_changed(cx);
+        }
+        self.tab_menu = None;
+        cx.notify();
+    }
+
+    pub(super) fn layouts_button(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        if self.split_shown().is_empty() { return None; }
+        Some(div().id("pane-layouts").flex_none().px_2().py_1().text_xs()
+            .text_color(rgb(theme::ACCENT)).rounded_md().cursor_pointer()
+            .hover(|s| s.bg(rgb(theme::RAISED))).child("Layout ▾")
+            .on_click(cx.listener(|this, event: &gpui::ClickEvent, _, cx| {
+                this.tab_menu = Some((None, event.position()));
+                cx.notify();
+            })))
+    }
+
+    pub(super) fn change_membership(&mut self, cx: &mut Context<Self>) {
+        let Some((Some(id), _)) = self.tab_menu.take() else { return };
+        let Some(index) = self.index_of(id) else { return };
+        let shown = self.split_shown();
+        if self.tabs.len() < 2 || (!shown.contains(&id) && shown.len() == MAX_SPLIT) {
+            cx.notify();
+            return;
+        }
+        self.show_page(cx);
+        if index == self.active && self.split_shown().is_empty() {
+            self.toggle_split(cx);
+        } else {
+            self.toggle_split_member(id, cx);
+        }
+    }
+
+    pub(super) fn tab_menu_view(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let (target, at) = self.tab_menu?;
+        let n = self.split_shown().len();
+        let mut menu = div().id("tab-menu").occlude().w(px(202.)).p_1().rounded_md()
+            .text_sm().text_color(rgb(theme::FG)).border_1().border_color(rgb(theme::RULE))
+            .bg(rgb(theme::PANE)).shadow_lg()
+            .on_mouse_down_out(cx.listener(|this, _, _, cx| {
+                this.tab_menu = None;
+                cx.notify();
+            }));
+        if let Some(id) = target {
+            let i = self.index_of(id)?;
+            let member = self.split_shown().contains(&id);
+            let active = i == self.active;
+            let enabled = member || (n < MAX_SPLIT && self.tabs.len() > 1);
+            let label = match (member, enabled, active) {
+                (true, _, _) => "Separate tab",
+                (_, false, _) if n == MAX_SPLIT => "Join · 4 tabs maximum",
+                (_, false, _) => "Join · open another tab",
+                (_, _, true) => "Join adjacent tab",
+                _ => "Join tabs",
+            };
+            menu = menu.child(div().id("tab-membership").px_2().py_1().rounded_sm().child(label)
+                .when(!enabled, |d| d.text_color(rgb(theme::MUTED)))
+                .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(rgb(theme::RAISED)))
+                    .on_click(cx.listener(|this, _, _, cx| this.change_membership(cx)))));
+        }
+        if n >= 2 {
+            menu = menu.child(div().px_2().py_1().text_xs().text_color(rgb(theme::MUTED)).child("Pane layout"));
+            for &(layout, title) in Layout::choices(n) {
+                let chosen = self.layout() == layout;
+                let color = rgb(if chosen { theme::ACCENT } else { theme::MUTED });
+                let preview = div().relative().w(px(36.)).h(px(22.)).children(
+                    layout.cells(n, 36., 22., 2., 0.).into_iter().map(|cell| {
+                        div().absolute().left(px(cell.x)).top(px(cell.y)).w(px(cell.w)).h(px(cell.h))
+                            .border_1().border_color(color).rounded_sm()
+                    }));
+                menu = menu.child(div().id(("choose-layout", layout as usize)).flex().items_center()
+                    .px_2().py_2().gap_2().rounded_sm().cursor_pointer()
+                    .when(chosen, |d| d.text_color(color).bg(rgb(theme::RAISED)))
+                    .hover(|s| s.bg(rgb(theme::RULE))).child(preview).child(title)
+                    .on_click(cx.listener(move |this, _, _, cx| this.choose_layout(layout, cx))));
+            }
+        }
+        Some(gpui::deferred(gpui::anchored().position(at).snap_to_window_with_margin(px(4.)).child(menu)).with_priority(2))
     }
 
     /// The toolbar's split button: two boxes side by side.
@@ -350,14 +473,37 @@ mod tests {
     use super::*;
 
     #[test]
+    fn panes_cover_odd_and_even_sizes_without_overlap() {
+        for n in 2..=4 {
+            for &(layout, _) in Layout::choices(n) {
+                for (w,h) in [(801.,603.), (1110.,550.), (312.,240.)] {
+                    let cells = layout.cells(n,w,h,GAP,HEADER);
+                    assert_eq!(cells.len(),n);
+                    for (i,c) in cells.iter().enumerate() {
+                        assert!(c.x >= 0. && c.y >= HEADER && c.x + c.w <= w && c.y + c.h <= h);
+                        assert_eq!(cells.iter().position(|p| p.contains(c.x + c.w/2., c.y + c.h/2.)), Some(i));
+                        for other in &cells[..i] {
+                            assert!(other.x + other.w <= c.x || c.x + c.w <= other.x ||
+                                other.y + other.h <= c.y - HEADER || c.y + c.h <= other.y - HEADER);
+                        }
+                    }
+                    if layout == Layout::Left { assert_eq!(cells[0].h, h - HEADER); }
+                    if layout == Layout::Right { assert_eq!(cells[1].h, h - HEADER); }
+                    if layout == Layout::Rows { assert_eq!(cells[1].w, w); }
+                }
+            }
+        }
+    }
+
+    #[test]
     fn grids() {
-        let two = grid(2, 1002., 800.);
+        let two = Layout::Columns.cells(2, 1002., 800., GAP, HEADER);
         assert_eq!(two.len(), 2);
         assert_eq!((two[0].x, two[0].w), (0., 500.));
         assert_eq!((two[1].x, two[1].y, two[1].h), (502., HEADER, 800. - HEADER));
-        let three = grid(3, 904., 600.);
+        let three = Layout::Columns.cells(3, 904., 600., GAP, HEADER);
         assert_eq!(three.iter().map(|c| c.x).collect::<Vec<_>>(), [0., 302., 604.]);
-        let four = grid(4, 802., 602.);
+        let four = Layout::Grid.cells(4, 802., 602., GAP, HEADER);
         assert_eq!(four.iter().map(|c| (c.x, c.y)).collect::<Vec<_>>(), [(0., HEADER), (402., HEADER), (0., 302. + HEADER), (402., 302. + HEADER)]);
         assert!(four.iter().all(|c| c.w == 400. && c.h == 300. - HEADER));
         // Point lookups: the header and gaps aren't in any page.

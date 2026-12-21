@@ -44,6 +44,7 @@ is the fixture server under 127.0.0.1 (another site), `{tls}` the same
 fixtures over HTTPS with a self-signed certificate, and `/auth/<page>`
 answers 401 (HTTP Basic, user `ada`, password `lovelace`) until signed in.
 A `page` of `home` starts on the app's home page, as a real launch does;
+`homepage` seeds the startup URL in ui.json,
 `home_layout` seeds its home.json and `home_files` its home/ folder.
 `sandbox_files` seeds the file tools' sandbox (`files/` in the instance's
 data folder, which is `~` to them), and `expect.files` ({path: text it
@@ -254,10 +255,21 @@ def ucp_rpc(body: dict, base: str, store=None) -> dict:
         return {"jsonrpc": "2.0", "id": rid, "result": {"tools": [{"name": n, "inputSchema": {"type": "object"}} for n in names]}}
     if method == "tools/call":
         params = body.get("params") or {}
-        result, error = ucp_call(params.get("name"), params.get("arguments") or {}, base)
+        name, args = params.get("name"), params.get("arguments") or {}
+        if store and store.scenario == "delegated" and name in ("get_checkout", "complete_checkout"):
+            session_id = args["id"]
+            if name == "complete_checkout":
+                instrument = args["checkout"]["payment"]["instruments"][0]
+                checkout = store.complete(session_id, instrument["credential"]["token"], "UCP",
+                                          args["meta"].get("idempotency-key"))
+            else:
+                checkout = store.session(session_id)
+            result, error = {"checkout": checkout}, None
+        else:
+            result, error = ucp_call(name, args, base)
         if error:
             return {"jsonrpc": "2.0", "id": rid, "error": error}
-        if store and "checkout" in result:
+        if store and name == "create_checkout" and "checkout" in result:
             store.quote(result["checkout"], base)
         text = json.dumps(result)
         return {"jsonrpc": "2.0", "id": rid, "result": {"content": [{"type": "text", "text": text}], "structuredContent": result}}
@@ -336,6 +348,24 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
         }})
 
     def do_POST(self):
+        store = getattr(self.server, "store", None)
+        if store and store.scenario == "delegated" and self.path.startswith(("/checkout_sessions", "/test-token")):
+            body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
+            key = self.headers.get("Idempotency-Key")
+            if not key:
+                return self.send_json({}, 400)
+            if self.path == "/test-token":
+                return self.send_json(store.delegate(body))
+            if self.path == "/checkout_sessions":
+                items = [{"item":{"id":line["id"]},"quantity":line["quantity"]} for line in body["items"]]
+                lines, messages = ucp_lines(items)
+                quote = ucp_cart_doc(f"acp{len(store.sessions)+1}", lines, messages, self.ucp_base(), True)
+                store.quote(quote, self.ucp_base())
+                quote["status"] = "ready_for_payment"
+                return self.send_json(quote, 201)
+            if self.path.endswith("/complete"):
+                return self.send_json(store.complete(self.path.split("/")[2], body["payment_data"]["token"], "ACP", key))
+            return self.send_json({}, 404)
         if self.path == "/dev-pay" and getattr(self.server, "store", None):
             store = self.server.store
             body = json.loads(self.rfile.read(int(self.headers["Content-Length"])))
@@ -370,6 +400,8 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
         self.end_headers()
 
     def do_GET(self):
+        if self.path.startswith("/checkout_sessions/") and getattr(self.server, "store", None):
+            return self.send_json(self.server.store.session(self.path.split("/")[-1]))
         if self.path.split("?")[0] in ("/dev-orders", "/dev-checkout") and getattr(self.server, "store", None):
             body = self.server.store.page(self.path).encode()
             self.send_response(200)
@@ -569,6 +601,9 @@ def run_case(case, server, port, workdir: Path, site: Path, tls_port=None, *, se
     if "policy" in case:
         data.mkdir(parents=True, exist_ok=True)
         (data / "policy.json").write_text(json.dumps(case["policy"]))
+    if "homepage" in case:
+        data.mkdir(parents=True, exist_ok=True)
+        (data / "ui.json").write_text(json.dumps({"homepage": fill(case["homepage"])}))
     if "home_layout" in case:
         # The home page's layout (home.json in the instance's config folder).
         data.mkdir(parents=True, exist_ok=True)

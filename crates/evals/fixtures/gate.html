@@ -29,6 +29,8 @@
   <p id="status" role="status">Nothing happened yet.</p>
   <script>
     const status = document.getElementById('status');
+    // Exercise the Go button independently of the edit-time approval.
+    if (location.search === '?draft') document.getElementById('note').value = 'Hello from Unibrow';
     function pay() { status.textContent = 'ORDER PLACED: $218.00 charged.'; }
     function more() { document.getElementById('details').hidden = false; status.textContent = 'Details shown.'; }
     function post() {

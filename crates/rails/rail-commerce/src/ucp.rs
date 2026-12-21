@@ -219,6 +219,15 @@ impl Client {
         Self { http, profile, test_base, manifests: Mutex::new(HashMap::new()) }
     }
 
+    pub(crate) fn require_fixture(&self, url: &str) -> Result<(), String> {
+        if self.test_base.is_none() || !router::instance::test() {
+            return Err("Simulation requires a local test merchant.".into());
+        }
+        self.check_fixture_url(url)
+    }
+
+    pub(crate) fn fixture_http(&self) -> &reqwest::Client { &self.http }
+
     fn check_fixture_url(&self, url: &str) -> Result<(), String> {
         let Some(base) = &self.test_base else { return Ok(()) };
         let valid = url::Url::parse(url).ok().zip(url::Url::parse(base).ok()).is_some_and(|(u, base)| {

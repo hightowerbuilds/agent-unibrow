@@ -16,14 +16,21 @@ fn guarded(text: &str, actions: &[&Operation]) -> String {
     let lower = text.to_lowercase().replace(['*', '_', '`'], "");
     // In a read-only turn, an article byline describes authorship. Remove
     // only that verb from the classifier, preserving any other claims.
-    let byline = lower.split_once(" was written by ").is_some_and(|(subject, _)| {
-        let subject = subject.trim().strip_prefix("the ").unwrap_or(subject.trim());
-        subject == "article" || subject.strip_prefix("article ").is_some_and(|title| {
-            (title.starts_with('"') && title.ends_with('"')) || (title.starts_with('“') && title.ends_with('”'))
-        })
+    let byline = lower.split_once("written by ").is_some_and(|(prefix, author)| {
+        let prefix = prefix.trim().trim_end_matches(" was").trim_end_matches(" is")
+            .trim_end_matches([',', ':', '—']).trim();
+        let subject = prefix.strip_prefix("the ").unwrap_or(prefix);
+        let subject = [" on ", " in ", " from "].iter()
+            .filter_map(|p| subject.rsplit_once(p).map(|(s, _)| s))
+            .find(|s| s.ends_with(['"', '”']) || *s == "article")
+            .unwrap_or(subject);
+        let quoted = |s: &str| (s.starts_with('"') && s.ends_with('"')) || (s.starts_with('“') && s.ends_with('”'));
+        let article = matches!(subject, "article" | "piece" | "story" | "it")
+            || quoted(subject) || subject.strip_prefix("article ").or_else(|| subject.strip_prefix("article, ")).is_some_and(|s| quoted(s.trim()));
+        article && !matches!(author.split_whitespace().next().unwrap_or("").trim_end_matches(['.', ',']), "me" | "us")
     });
     let lower = if byline && actions.is_empty() {
-        lower.replacen(" was written by ", " was authored by ", 1)
+        lower.replacen("written by ", "authored by ", 1)
     } else {
         lower
     };
@@ -459,6 +466,12 @@ mod tests {
     fn reading_an_article_byline_is_not_a_write_receipt() {
         let byline = "The article was written by **Mira Castellanos**.";
         assert_eq!(guarded(byline, &[]), byline);
+        for variant in [r#"The article **"Why bass necks move"** on the Unibrow Test Journal was written by **Mira Castellanos** and dated March 14, 2026."#,
+                        "It was written by Mira Castellanos.", "The article, “Why bass necks move,” was written by Mira Castellanos.",
+                        "“Why bass necks move” was written by Mira Castellanos.", "The article is written by Mira Castellanos."] {
+            assert_eq!(guarded(variant, &[]), variant);
+        }
+        assert_ne!(guarded("It was written by me.", &[]), "It was written by me.");
         let titled = r#"The article **"Why bass necks move" was written by Mira Castellanos** (dated March 14, 2026)."#;
         assert_eq!(guarded(titled, &[]), titled);
         for claim in [

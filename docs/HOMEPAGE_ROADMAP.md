@@ -1,9 +1,8 @@
 # Homepage roadmap
 
-The page people land on when they open the app or a new tab: served by the
-app itself, not from the web, and the front door to everything you can
-adjust: the agent and model, focus sites and Jev, watches, playbooks,
-safety settings, the guide, and the page itself.
+Unibrow Home is the built-in start page. It gives access to the agent,
+focus sites, watches, playbooks, settings and the guide. Users can choose
+another homepage in **Settings → Preferences**.
 
 Status: ✅ **COMPLETED** (built and tested) · ◐ partial (started; what is left is noted) · todo.
 
@@ -11,9 +10,9 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial (started; what is le
 
 | Area | Status | Notes |
 | --- | --- | --- |
-| First page on launch | ✅ | `unibrow://home/` (`HOME` in `crates/shell/src/browser_pane.rs`); `UNIBROW_START_URL` still overrides it (evals use this) |
-| New tab (Ctrl+T, + button) | ✅ | Opens home with an empty address bar |
-| Last tab closed | ✅ | Reopens home |
+| First page on launch | ✅ | Saved homepage or `unibrow://home/` by default. `UNIBROW_START_URL` takes precedence for tests. |
+| New tab (Ctrl+T, + button) | ✅ | Opens the saved homepage. Only Unibrow Home leaves the address bar empty. |
+| Last tab closed | ✅ | Reopens the saved homepage |
 | Agent's new tab with no URL | ✅ | `about:blank`: the agent has nothing to do on home |
 | App-served pages | ✅ H1 | `unibrow://` scheme (`rail-browser/src/app_pages.rs`), home page in `crates/shell/home/` |
 | Places to tinker | ✅ in the sidebar | History (History/Bookmarks/Trace), Focus (sites, Learn with Jev, per-site View, watches, logins, safety), Explained (Alt+5), Model menu |
@@ -125,8 +124,8 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial (started; what is le
 - `normalize_address` (`rail-browser/src/lib.rs`) already passes
   `unibrow://…` through unchanged. Typing `home` alone stays a search.
 - Eval: `home-launch` (`"page": "home"` leaves `UNIBROW_START_URL` unset,
-  so it's the real launch path; title "Home", the dark background, the
-  search box, and no DuckDuckGo).
+  so the test checks the real launch path, the Home title, dark background
+  and the Ask field above Recent).
 - Eval: `home-newtab` (the new `newtab` pane step, the Ctrl+T path: a
   second tab on home with an empty address bar).
 
@@ -156,20 +155,16 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial (started; what is le
   iframe, `window.open`, a link click, a form POST to `/api/cmd` and
   `location.href`; all are blocked (Chromium's display isolation stops
   them before `on_before_browse` is reached) and the page stays put.
-- Eval: `home-agent-refuses` ("type hello into the search box" on home:
+- Eval: `home-agent-refuses` ("type hello into the Ask the agent box" on home:
   the tools refuse and the agent tells the user to type it or open a
   site).
 
 ### H1.5 First content — ✅ **COMPLETED**
-- A static page in the app's palette, with no scripts (`crates/shell/home/`):
-  - A search box: a plain `<form>` to DuckDuckGo (the CSP's only outside
-    address, as `form-action`).
-  - Four starter requests to type in the chat.
-  - "Make it yours" cards: Model, Focus sites and Jev, History and Trace,
-    Explained.
-  - The main shortcuts (Ctrl+L, Ctrl+T, Ctrl+W, Ctrl+B, Alt+1–5, Esc).
-- Eval: `home-search` (fills the box and clicks Search; the tab lands on
-  `duckduckgo.com/?q=bass+nut`).
+- Ask the agent appears above Recent and Focus sites. Pinned tiles follow when present.
+  Use Ctrl+L to search from the address bar.
+- Below the site and chat lists, Home includes shortcuts
+  and links to the Model menu, Focus, History and Explained.
+- The `home-launch` and `home-pins` checks verify that Ask comes first and Recent follows.
 
 ---
 
@@ -274,13 +269,9 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial (started; what is le
   button works).
 
 ### H3.2 Ask the agent from home — ✅ **COMPLETED**
-- Enter sends right away (open question 3: the default). The example
-  buttons fill the box. They come from Explained (H4.1).
 - An "Ask the agent" box. Enter sends it as a normal chat message, so Jev
   routing on Jev-ready sites, approvals and Stop all work as usual. The
   sidebar opens on Chat.
-- Under the box: three example chips taken from Explained's examples (needs
-  `explained.rs` to expose them; coordinate with the guide's owner).
 - Eval: `home-ask` ("What is 2 + 2?" from home's box: the agent answers 4,
   traced as "Home: asked the agent").
 
@@ -332,8 +323,7 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial (started; what is le
 
 ### H4.1 The guide on home — ✅ **COMPLETED**
 - `explained::guide_json()` gives every guide page (tab, sections, first
-  line), every example request and the shortcuts. Explained also gets a
-  "The home page" section.
+  line) and the shortcuts. Example requests stay in the Explained guide.
 - Explained's sections as cards, so the page doubles as the "how to use
   this" screen. Needs `explained.rs` to expose its `GUIDE` data (e.g. a
   `guide_json()`), so the text stays in one place. "More" opens the
@@ -392,9 +382,7 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial (started; what is le
 - Built: `home_pins` table (`crates/browsing/src/home_pins.rs`, at most
   24), Pin on Recent rows, tiles with ← → and × instead of dragging.
   The page context menu and History rows can also pin a URL.
-- Pinned tiles above Recent: add from home, from the page's context menu,
-  or from a History row; drag to reorder. Stored in a `home_pins` table in
-  a new `crates/browsing/src/home.rs` (url, title, position).
+- Pinned tiles appear below Recent and Focus sites by default.
 - Eval: `home-pins` (Pin on a Recent row puts it in Pinned).
 
 ### H5.3 Theme — ✅ **COMPLETED**
@@ -450,12 +438,15 @@ Status: ✅ **COMPLETED** (built and tested) · ◐ partial (started; what is le
 
 ## Home page defaults
 
-Home opens at `unibrow://home/` on launch and in each new tab. The address
-bar starts empty. Visiting home preserves the user's sidebar setting.
+The default is `unibrow://home/` with an empty address bar. **Settings →
+Preferences** stores the homepage in the profile’s `ui.json`. Startup,
+new tabs and closing the final tab use that choice. Website addresses
+stay visible in the address bar. The `preferences-homepage` case checks
+these paths with a local site.
 
-Submitting **Ask the agent** starts a chat turn. Search uses DuckDuckGo in
-both the home search field and the address bar. Agent browser tools refuse
-to read or act on the privileged home page.
+Submitting **Ask the agent** starts a chat turn. Web searches use
+DuckDuckGo through the address bar. Agent browser tools refuse to read
+or act on the privileged home page.
 
 Customize supports a full local replacement page, layout settings and CSS.
 The default theme matches the shell. Light and Follow the desktop are

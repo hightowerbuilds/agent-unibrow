@@ -98,7 +98,7 @@ impl Browser {
         let probe = self.probe(el).await;
         // Describe the control only. The value being entered stays out of the gate.
         let judged = self.assess("edit", &el.role, &el.name, &probe, probe.auto_saves()).await;
-        if let Some(reason) = probe.context_risk().or_else(|| judged.asks()) {
+        if let Some(reason) = judged.asks().or_else(|| probe.context_risk()) {
             let terms = self
                 .confirm_with(
                     ctx,

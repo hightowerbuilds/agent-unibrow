@@ -31,3 +31,20 @@ class StoreTests(unittest.TestCase):
         store.pay(dict(payment, amount=1799))
         store.pay(dict(payment, method='UNSUPPORTED'))
         self.assertFalse(store.orders)
+
+    def test_token_is_bound_to_the_approved_session_and_consumed_once(self):
+        store, _ = self.checkout('delegated')
+        terms = dict(checkout_session_id='test/k1', merchant_id='localhost', currency='USD',
+                     max_amount=1924, protocol='UCP')
+        for change in (dict(max_amount=1925), dict(merchant_id='other'), dict(currency='CAD'),
+                       dict(checkout_session_id='other/k1'), dict(protocol='ACP')):
+            self.assertFalse(store.delegate(terms | change))
+        token = store.delegate(terms)['token']
+        self.assertFalse(store.complete('test/k1', token, 'ACP', 'post1'))
+        self.assertFalse(store.attempts)
+        token = store.delegate(terms)['token']
+        receipt = store.complete('test/k1', token, 'UCP', 'post2')
+        self.assertEqual(receipt['order']['id'], 'TEST-k1')
+        self.assertFalse(store.complete('test/k1', token, 'UCP', 'post3'))
+        self.assertFalse(store.delegate(terms))
+        self.assertEqual(store.attempts, ['k1'])
