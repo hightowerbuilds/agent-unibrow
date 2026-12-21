@@ -152,7 +152,15 @@ impl BrowserPane {
         let pct = (scale * 100.0) as u32;
         let cells = self.split_cells();
         for (i, t) in self.tabs.iter_mut().enumerate() {
-            let wanted = match cells.iter().find(|(j, _)| *j == i) {
+            let cell = cells.iter().find(|(j, _)| *j == i);
+            // Only split rendering acknowledges buffered paints. Release the
+            // extra frame as soon as a tab goes offscreen or becomes solo.
+            #[cfg(debug_assertions)]
+            if self.desktop_port && cell.is_some() != t.meter.is_some() {
+                t.view.buffer_trial_paints(cell.is_some());
+                t.meter = cell.map(|_| beam::Meter::buffered());
+            }
+            let wanted = match cell {
                 Some((_, c)) => (c.w as i32, c.h as i32, pct),
                 None => (w, h, pct),
             };

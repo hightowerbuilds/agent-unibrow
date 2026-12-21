@@ -19,6 +19,8 @@ mod overlay;
 mod tabs;
 #[cfg(debug_assertions)]
 pub(crate) mod beam;
+#[cfg(debug_assertions)]
+pub(crate) mod desktop_port;
 mod test_steps;
 mod toolbar;
 mod printing;
@@ -563,6 +565,8 @@ pub struct BrowserPane {
     trial_input: u64,
     #[cfg(debug_assertions)]
     resize_guard: beam::ResizeGuard,
+    #[cfg(debug_assertions)]
+    desktop_port: bool,
     layouts: [split::Layout; 3],
     tab_menu: Option<(Option<u32>, gpui::Point<Pixels>)>,
     /// Tabs the agent looked at by id lately (`browser_view_tabs`), kept
@@ -736,6 +740,8 @@ impl BrowserPane {
             trial_input: 0,
             #[cfg(debug_assertions)]
             resize_guard: Default::default(),
+            #[cfg(debug_assertions)]
+            desktop_port: router::instance::beam_desktop(),
             layouts: split::DEFAULT_LAYOUTS,
             tab_menu: None,
             peeked: HashMap::new(),
@@ -1322,7 +1328,7 @@ impl BrowserPane {
         // Keep requesting presentation for the continuous two-pane workload.
         // Headless Weston can stop frame callbacks after an idle surface commit.
         #[cfg(debug_assertions)]
-        if split && self.tabs.iter().any(|t| t.meter.is_some()) {
+        if !self.desktop_port && split && self.tabs.iter().any(|t| t.meter.is_some()) {
             window.request_animation_frame();
         }
         // The app's own pages: the app's background until a real frame of

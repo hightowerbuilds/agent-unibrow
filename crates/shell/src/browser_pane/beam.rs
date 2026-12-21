@@ -153,7 +153,7 @@ impl BrowserPane {
         self.resize_guard.enabled = buffered;
         for tab in &mut self.tabs {
             if buffered {
-                tab.view.buffer_trial_paints();
+                tab.view.buffer_trial_paints(true);
             }
             tab.meter = Some(Meter {
                 buffered,
@@ -323,6 +323,13 @@ impl Paints {
 }
 
 impl Meter {
+    pub(super) fn buffered() -> Self {
+        Self {
+            buffered: true,
+            ..Self::default()
+        }
+    }
+
     pub(super) fn next_frame(&self, view: &WebView) -> Option<rail_browser::Frame> {
         if self.buffered && self.paints.borrow().last < self.received.get() {
             return None;

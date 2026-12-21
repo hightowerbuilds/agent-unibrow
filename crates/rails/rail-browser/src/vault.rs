@@ -33,7 +33,9 @@ fn keyring_user(site: &str, username: &str) -> String {
 
 fn service() -> String {
     // Test instances keep their logins apart from the real ones.
-    if router::instance::experiment() {
+    if router::instance::beam_desktop() {
+        format!("{KEYRING_SERVICE}-beam")
+    } else if router::instance::experiment() {
         format!("{KEYRING_SERVICE}-experiment")
     } else if router::instance::isolated() {
         format!("{KEYRING_SERVICE}-test")
@@ -120,10 +122,11 @@ mod profile_tests {
         if let Some(root) = std::env::var_os("UB_PROFILE_TEST_ROOT") {
             let profile = std::env::var("UB_PROFILE_TEST_NAME").unwrap();
             let daily = profile == "daily";
-            let dir = PathBuf::from(root).join(if daily { "agent-unibrow" } else { "agent-unibrow-experiment" });
+            let suffix = if daily { String::new() } else { format!("-{profile}") };
+            let dir = PathBuf::from(root).join(format!("agent-unibrow{suffix}"));
             assert_eq!(crate::profile_dir(), dir.join("browser"));
             assert_eq!(index_path(), dir.join("logins.json"));
-            assert_eq!(service(), if daily { "agent-unibrow-logins" } else { "agent-unibrow-logins-experiment" });
+            assert_eq!(service(), format!("agent-unibrow-logins{suffix}"));
             let origin = "https://example.test";
             if std::env::var_os("UB_PROFILE_SEED").is_some() {
                 assert!(list().is_empty());
@@ -138,7 +141,7 @@ mod profile_tests {
         }
         let root = std::env::temp_dir().join(format!("ub-vault-{}", std::process::id()));
         fs::create_dir(&root).unwrap();
-        for (profile, seed) in [("daily", true), ("experiment", true), ("daily", false), ("experiment", false)] {
+        for (profile, seed) in [("daily", true), ("experiment", true), ("beam", true), ("daily", false), ("experiment", false), ("beam", false)] {
             let mut cmd = Command::new(std::env::current_exe().unwrap());
             cmd.args(["--exact", "vault::profile_tests::profile_storage"])
                 .env("UB_PROFILE_TEST_ROOT", &root)
@@ -146,12 +149,17 @@ mod profile_tests {
                 .env("XDG_DATA_HOME", &root)
                 .env_remove(router::instance::DATA_DIR)
                 .env_remove(router::instance::EXPERIMENT)
+                .env_remove("UNIBROW_BEAM_DESKTOP")
                 .env_remove("UB_PROFILE_SEED");
             if seed {
                 cmd.env("UB_PROFILE_SEED", "1");
             }
-            if profile == "experiment" {
-                cmd.env(router::instance::DATA_DIR, root.join("agent-unibrow-experiment")).env(router::instance::EXPERIMENT, "1");
+            if profile != "daily" {
+                cmd.env(router::instance::DATA_DIR, root.join(format!("agent-unibrow-{profile}")))
+                    .env(router::instance::EXPERIMENT, "1");
+            }
+            if profile == "beam" {
+                cmd.env("UNIBROW_BEAM_DESKTOP", "1");
             }
             let result = cmd.output().unwrap();
             let stdout = String::from_utf8_lossy(&result.stdout);

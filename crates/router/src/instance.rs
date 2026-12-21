@@ -26,6 +26,11 @@ pub fn experiment() -> bool {
     std::env::var_os(EXPERIMENT).is_some()
 }
 
+/// The persistent OTP workspace has its own profile and keyring services.
+pub fn beam_desktop() -> bool {
+    isolated() && experiment() && std::env::var("UNIBROW_BEAM_DESKTOP").as_deref() == Ok("1")
+}
+
 /// Whether this is an eval or a test: isolated, and not the experiment
 /// profile. Test hooks work only here, and nothing here may reach the
 /// user's desktop, clipboard or paid services unasked.
@@ -42,11 +47,11 @@ pub fn private_database(path: &std::path::Path) -> bool {
         return false;
     };
     let Some(dir) = path.parent() else { return false };
-    [AD_PROFILE_DB, "browsing.sqlite3"].iter().any(|db| {
+    [AD_PROFILE_DB, "browsing.sqlite3", "workspace.sqlite3"].iter().any(|db| {
         name.strip_prefix(db)
             .is_some_and(|suffix| matches!(suffix, "" | "-wal" | "-shm" | "-journal"))
     }) && (matches!(
         dir.file_name().and_then(|n| n.to_str()),
-        Some("agent-unibrow" | "agent-unibrow-experiment")
+        Some("agent-unibrow" | "agent-unibrow-experiment" | "agent-unibrow-beam")
     ) || data_dir().is_some_and(|root| root == dir || root.canonicalize().is_ok_and(|p| p == dir)))
 }

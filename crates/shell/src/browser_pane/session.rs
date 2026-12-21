@@ -14,7 +14,7 @@ pub(crate) struct Session {
 
 // A restore only opens URLs. Never replay form bodies, renderer state,
 // auth callbacks, passwords or an agent operation.
-fn restorable(raw: &str) -> String {
+pub(super) fn restorable(raw: &str) -> String {
     let Ok(mut url) = url::Url::parse(raw) else {
         return HOME.into();
     };
@@ -36,6 +36,22 @@ fn restorable(raw: &str) -> String {
 }
 
 const TAB_LIMIT: usize = 100;
+
+#[cfg(debug_assertions)]
+impl Session {
+    pub(super) fn valid_desktop(&self) -> bool {
+        let valid = |indices: &[usize]| indices.iter().enumerate().all(|(i, n)| {
+            *n < self.urls.len() && !indices[..i].contains(n)
+        });
+        self.active < self.urls.len() && self.urls.len() <= TAB_LIMIT
+            && matches!(self.split.len(), 0 | 2..=4)
+            && valid(&self.split) && valid(&self.muted)
+            && self.urls.iter().all(|url| restorable(url) == *url)
+            && self.layouts.is_none_or(|layouts| layouts.iter().enumerate().all(|(i, l)| {
+                split::Layout::choices(i + 2).iter().any(|(kind, _)| kind == l)
+            }))
+    }
+}
 
 fn saved_indices(count: usize, active: usize, split: &[usize]) -> Vec<usize> {
     // Keep the active page and all visible panes even for very large sessions.
@@ -99,6 +115,9 @@ impl BrowserPane {
             if let Some(id) = ids.get(*i).filter(|id| !panes.contains(*id)) {
                 panes.push(*id);
             }
+        }
+        if router::instance::beam_desktop() && panes.is_empty() {
+            self.layouts = state.layouts.unwrap_or(split::DEFAULT_LAYOUTS);
         }
         if (2..=4).contains(&panes.len()) {
             self.layouts = state.layouts.unwrap_or(split::DEFAULT_LAYOUTS);

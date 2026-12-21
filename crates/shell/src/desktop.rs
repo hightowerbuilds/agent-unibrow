@@ -15,7 +15,7 @@ pub(super) struct Recovery {
 
 impl Shell {
     pub(super) fn begin_recovery(&mut self, window: &Window, cx: &mut Context<Self>) {
-        if let Some(saved) = self.chats.desktop_state() {
+        if !router::instance::beam_desktop() && let Some(saved) = self.chats.desktop_state() {
             self.recovery.enabled = true;
             if let Ok(state) = serde_json::from_str::<Session>(&saved) && !state.urls.is_empty() {
                 self.recovery.pending = Some(state);
@@ -40,6 +40,10 @@ impl Shell {
     }
 
     pub(super) fn prepare_exit(&mut self, cx: &mut Context<Self>) {
+        #[cfg(debug_assertions)]
+        if router::instance::beam_desktop() && !self.recovery.closing {
+            self.chat.browser.read(cx).desktop_exit();
+        }
         self.checkpoint(true, cx);
         self.recovery.closing = true;
         if let Some(agent) = &self.chat.agent {
@@ -53,6 +57,10 @@ impl Shell {
     }
 
     pub(super) fn toggle_recovery(&mut self, cx: &mut Context<Self>) {
+        if router::instance::beam_desktop() {
+            self.notice("The Elixir workspace saves its own tab layout.".into());
+            return;
+        }
         let enabled = !self.recovery.enabled;
         if let Err(e) = self.chats.save_desktop(enabled.then_some("{}")) {
             self.notice(format!("Could not change recovery settings ({e})"));

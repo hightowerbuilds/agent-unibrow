@@ -84,6 +84,7 @@ impl Config {
         if let Some(d) = dirs::data_local_dir() {
             protected.push(d.join(APP));
             protected.push(d.join("agent-unibrow-experiment"));
+            protected.push(d.join("agent-unibrow-beam"));
             protected.push(d.join("keyrings"));
             protected.push(d.join("opencode"));
         }

@@ -1,0 +1,166 @@
+defmodule Unibrow.Desktop.Check do
+  @moduledoc "Two real browser launches against disposable loopback pages."
+  alias Unibrow.Desktop
+
+  def run(exe) do
+    {:ok, socket} =
+      :gen_tcp.listen(0, [:binary, active: false, ip: {127, 0, 0, 1}, packet: :line])
+
+    {:ok, port} = :inet.port(socket)
+    server = spawn_link(fn -> serve(socket) end)
+    base = "http://127.0.0.1:#{port}"
+    {out, 0} = System.cmd("mktemp", ["-d", "/tmp/unibrow-desktop.XXXXXXXX"])
+    root = String.trim(out)
+
+    try do
+      first =
+        launch(root, exe, fn pid ->
+          [a] = Desktop.state(pid).row["keys"]
+          :ok = Desktop.command(pid, {:navigate, a, base <> "/first"})
+          wait(pid, [base <> "/first"])
+          :ok = Desktop.command(pid, {:open, base <> "/second"})
+          [^a, b] = wait(pid, [base <> "/first", base <> "/second"]).row["keys"]
+          :ok = Desktop.command(pid, {:open, base <> "/third"})
+
+          [^a, ^b, c] =
+            wait(pid, [base <> "/first", base <> "/second", base <> "/third"]).row["keys"]
+
+          :ok = Desktop.command(pid, {:split, [c, a, b], "Left"})
+          :ok = Desktop.command(pid, {:focus, a})
+          :ok = Desktop.command(pid, {:navigate, b, base <> "/background"})
+          state = wait(pid, [base <> "/first", base <> "/background", base <> "/third"])
+          %{"active" => 0, "split" => [2, 0, 1]} = state.row["session"]
+          # Rebinding must work even when no navigation follows a worker crash.
+          %{tabs: tabs} = :sys.get_state(pid)
+          :ok = Unibrow.Recovery.restart_tab(tabs, b, fn -> Desktop.state(pid) end)
+          :ok = Desktop.command(pid, {:close, b})
+          {:error, :declined} = Desktop.command(pid, {:focus, b})
+          :ok = Desktop.command(pid, {:split, [c, a], "Rows"})
+          :ok = Desktop.command(pid, {:focus, a})
+          result = wait(pid, [base <> "/first", base <> "/third"])
+
+          %{"active" => 0, "split" => [1, 0], "layouts" => ["Rows", "Left", _]} =
+            result.row["session"]
+
+          result
+        end)
+
+      # Verify that history was written by the native browser before relaunch.
+      {history, 0} =
+        System.cmd("sqlite3", [
+          "-readonly",
+          "-init",
+          "/dev/null",
+          Path.join(root, "browsing.sqlite3"),
+          "SELECT count(*) FROM visits WHERE url LIKE '#{base}/%';"
+        ])
+
+      true = String.to_integer(String.trim(history)) >= 3
+
+      launch(root, exe, fn pid ->
+        restored = wait(pid, first.row["session"]["urls"])
+        true = restored.row == first.row
+        [a, c] = restored.row["keys"]
+        :ok = Desktop.command(pid, {:focus, c})
+        %{"active" => 1} = Desktop.state(pid).row["session"]
+        :ok = Desktop.command(pid, {:split, [], nil})
+        :ok = Desktop.command(pid, {:focus, a})
+        %{"active" => 0, "split" => []} = Desktop.state(pid).row["session"]
+      end)
+
+      IO.puts(
+        "Desktop check passed · HTTP navigation, focus, close, history, layout and stable tab identities across restart"
+      )
+    after
+      :gen_tcp.close(socket)
+      Process.unlink(server)
+      Process.exit(server, :shutdown)
+      File.rm_rf!(root)
+    end
+  end
+
+  def live(exe) do
+    urls = ["https://example.com/", "https://example.org/"]
+    {out, 0} = System.cmd("mktemp", ["-d", "/tmp/unibrow-live.XXXXXXXX"])
+    root = String.trim(out)
+
+    try do
+      launch(
+        root,
+        exe,
+        fn pid ->
+          state = wait(pid, urls, 250)
+          %{"active" => 0, "split" => [0, 1]} = state.row["session"]
+          IO.puts("Live check passed · both HTTPS example pages completed in a split")
+        end,
+        urls
+      )
+    after
+      File.rm_rf!(root)
+    end
+  end
+
+  defp launch(root, exe, fun, urls \\ []) do
+    {:ok, pid} = Desktop.start_link({root, exe, urls})
+    ref = Process.monitor(pid)
+
+    try do
+      fun.(pid)
+    after
+      :ok = Desktop.stop(pid)
+
+      receive do
+        {:DOWN, ^ref, :process, ^pid, :normal} -> :ok
+      after
+        15_000 -> raise "Desktop did not exit"
+      end
+    end
+  end
+
+  defp wait(pid, urls, tries \\ 100)
+  defp wait(_, _, 0), do: raise("Expected navigation did not commit")
+
+  defp wait(pid, urls, tries) do
+    Process.sleep(100)
+    state = Desktop.state(pid)
+
+    if state.row["session"]["urls"] == urls and Enum.all?(state.docs, &(&1 > 0)) and
+         Enum.all?(state.status, &(&1 == 200)) do
+      state
+    else
+      wait(pid, urls, tries - 1)
+    end
+  end
+
+  defp serve(socket) do
+    case :gen_tcp.accept(socket) do
+      {:ok, client} ->
+        spawn(fn ->
+          headers(client)
+          body = "<title>Unibrow workspace check</title><p>Local test page</p>"
+
+          :gen_tcp.send(client, [
+            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\nConnection: close\r\nContent-Length: ",
+            Integer.to_string(byte_size(body)),
+            "\r\n\r\n",
+            body
+          ])
+
+          :gen_tcp.close(client)
+        end)
+
+        serve(socket)
+
+      {:error, :closed} ->
+        :ok
+    end
+  end
+
+  defp headers(client) do
+    case :gen_tcp.recv(client, 0, 3000) do
+      {:ok, "\r\n"} -> :ok
+      {:ok, _} -> headers(client)
+      _ -> :ok
+    end
+  end
+end

@@ -497,7 +497,7 @@ impl BrowserPane {
         self.tabs.iter().position(|t| t.id == id)
     }
 
-    fn arrange_tabs(&mut self, panes: Vec<SplitPane>, layout: Option<SplitLayout>, cx: &mut Context<Self>) -> Result<(), String> {
+    pub(super) fn arrange_tabs(&mut self, panes: Vec<SplitPane>, layout: Option<SplitLayout>, cx: &mut Context<Self>) -> Result<(), String> {
         let choices = SplitLayout::choices(panes.len());
         if choices.is_empty() || layout.is_some_and(|l| !choices.iter().any(|(kind, _)| *kind == l)) {
             return Err("Invalid layout for this number of tabs.".into());

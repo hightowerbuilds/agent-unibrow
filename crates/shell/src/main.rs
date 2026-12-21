@@ -77,6 +77,9 @@ gpui::actions!(
     [ToggleSidebar, ShowChat, ShowHistory, ShowAdProfile, ShowFocus, ShowTrace, ShowExplained, ShowSettings, ShowWorkspace, TogglePopOut, StopAgent, TakeOver, ReviewFocus, ReviewNext, ReviewChoose, LargeText, PrintPage, ReopenTabs, Quit, NewTab, CloseTab, NextTab, PrevTab, FocusAddress, FindInPage, ZoomIn, ZoomOut, ZoomReset]
 );
 
+#[cfg(debug_assertions)]
+gpui::actions!(beam_workspace, [ToggleSize]);
+
 const KEYRING_SERVICE: &str = "agent-unibrow";
 const KEYRING_API_KEY: &str = "anthropic-api-key";
 fn experiment() -> bool {
@@ -84,6 +87,7 @@ fn experiment() -> bool {
 }
 
 fn profile_label() -> &'static str {
+    if router::instance::beam_desktop() { return "Elixir workspace"; }
     if experiment() {
         "Experiment"
     } else if router::instance::isolated() {
@@ -94,6 +98,7 @@ fn profile_label() -> &'static str {
 }
 
 fn model_keyring() -> &'static str {
+    if router::instance::beam_desktop() { return "agent-unibrow-beam"; }
     if experiment() { "agent-unibrow-experiment" } else { KEYRING_SERVICE }
 }
 const DETAIL_CHARS: usize = 6000;
@@ -464,6 +469,14 @@ impl Shell {
         shell._subscriptions.push(cx.subscribe(&filter, |_: &mut Self, _, _: &Changed, cx| cx.notify()));
         shell._subscriptions.extend(workspace_subs);
         shell.begin_recovery(window, cx);
+        #[cfg(debug_assertions)]
+        if router::instance::beam_desktop() {
+            shell.sidebar.open = false;
+            shell.tab = SidebarTab::History;
+            window.focus(&shell.chat.browser.focus_handle(cx));
+            browser_pane::desktop_port::listen(window, cx);
+            return shell;
+        }
         #[cfg(debug_assertions)]
         if test_hooks::var("UNIBROW_BEAM_TRIAL").as_deref() == Some("1") {
             shell.sidebar.open = false;
@@ -944,8 +957,14 @@ impl Render for Shell {
             AnyView::from(view).cached(StyleRefinement::default().w(px(self.sidebar.width)).h_full().flex_none())
         });
 
-        div()
-            .track_focus(&self.focus_handle)
+        let root = div();
+        #[cfg(debug_assertions)]
+        let root = root.on_action(cx.listener(|this, _: &ToggleSize, window, cx| {
+            if router::instance::beam_desktop() {
+                this.chat.browser.read(cx).toggle_size(window, cx);
+            }
+        }));
+        root.track_focus(&self.focus_handle)
             .on_action(cx.listener(|this, _: &ToggleSidebar, window, cx| this.toggle_sidebar(window, cx)))
             .on_action(cx.listener(|this, _: &ReviewFocus, window, cx| this.review_focus(window,cx)))
             .on_action(cx.listener(|this, _: &LargeText, window, cx| this.toggle_large(window,cx)))
@@ -1205,6 +1224,10 @@ fn main() -> std::process::ExitCode {
                 cx.quit();
             }
         }).detach();
+        #[cfg(debug_assertions)]
+        if router::instance::beam_desktop() {
+            cx.bind_keys([gpui::KeyBinding::new("ctrl-shift-m", ToggleSize, None)]);
+        }
         text_input::bind_keys(cx);
         chat_text::bind_keys(cx);
         tooltip::bind_keys(cx);

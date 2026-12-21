@@ -406,7 +406,7 @@ wrap_load_handler! {
             }
             let mut s = self.handler.state.borrow_mut();
             #[cfg(debug_assertions)]
-            { s.document += 1; }
+            { s.document += 1; s.document_status = None; }
             s.load_error = None;
             s.crashed = None;
             s.audible_since = None;
@@ -418,7 +418,10 @@ wrap_load_handler! {
 
         fn on_load_end(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, status: ::std::os::raw::c_int) {
             if frame.is_some_and(|f| f.is_main() == 1) {
-                self.handler.state.borrow_mut().manual.end(status);
+                let mut s = self.handler.state.borrow_mut();
+                s.manual.end(status);
+                #[cfg(debug_assertions)]
+                { s.document_status = Some(status); }
             }
         }
 

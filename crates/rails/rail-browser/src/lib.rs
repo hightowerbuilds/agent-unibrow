@@ -318,6 +318,8 @@ pub struct ViewState {
     #[cfg(debug_assertions)]
     pub document: u64,
     #[cfg(debug_assertions)]
+    pub document_status: Option<i32>,
+    #[cfg(debug_assertions)]
     pub(crate) buffer_paints: bool,
     #[cfg(debug_assertions)]
     pub(crate) previous_paint: Option<Frame>,
@@ -710,8 +712,12 @@ impl WebView {
 
     /// A/B trial only. Retain at most one extra frame, without another pixel copy.
     #[cfg(debug_assertions)]
-    pub fn buffer_trial_paints(&self) {
-        self.state.borrow_mut().buffer_paints = true;
+    pub fn buffer_trial_paints(&self, enabled: bool) {
+        let mut state = self.state.borrow_mut();
+        state.buffer_paints = enabled;
+        if !enabled {
+            state.previous_paint = None;
+        }
     }
 
     #[cfg(debug_assertions)]

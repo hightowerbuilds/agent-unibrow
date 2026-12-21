@@ -13,10 +13,10 @@ defmodule Unibrow.Recovery do
     ms
   end
 
-  def restart_worker(workspace, observe) do
-    {:quote, pid, _, _} = List.keyfind(Supervisor.which_children(workspace), :quote, 0)
-    {id, doc} = Workspace.call(workspace, :quote, :binding)
-    {:ok, pending} = Workspace.call(workspace, :quote, :observe)
+  defp terminate_pending(workspace, key) do
+    {^key, pid, _, _} = List.keyfind(Supervisor.which_children(workspace), key, 0)
+    {id, doc} = Workspace.call(workspace, key, :binding)
+    {:ok, pending} = Workspace.call(workspace, key, :observe)
     ref = Process.monitor(pid)
     start = now()
     Process.exit(pid, :kill)
@@ -27,6 +27,23 @@ defmodule Unibrow.Recovery do
       1000 -> raise "worker did not stop"
     end
 
+    {id, doc, pending, start}
+  end
+
+  def restart_tab(workspace, key, refresh) do
+    {id, doc, pending, _} = terminate_pending(workspace, key)
+
+    await(fn ->
+      refresh.()
+      Workspace.call(workspace, key, :binding) == {id, doc}
+    end)
+
+    {:error, :stale} = Workspace.call(workspace, key, {:commit, pending, id, doc, key})
+    :ok
+  end
+
+  def restart_worker(workspace, observe) do
+    {id, doc, pending, start} = terminate_pending(workspace, :quote)
     await(fn -> Workspace.call(workspace, :quote, :binding) == {id, nil} end)
     {:error, :stale} = Workspace.call(workspace, :quote, {:commit, pending, id, doc, :quote})
     %{"quote" => "AST", "series" => 1} = observe.()

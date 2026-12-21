@@ -1,0 +1,104 @@
+defmodule Unibrow.DesktopTest do
+  use ExUnit.Case, async: true
+  alias Unibrow.{Desktop, Workspace}
+  alias Unibrow.Desktop.Store
+
+  @urls ["https://one.test/page", "https://two.test/"]
+
+  @tag :tmp_dir
+  test "SQLite preserves stable identities, order, mute, split and active tab", %{tmp_dir: root} do
+    assert Store.load(root) == nil
+    first = Store.plan(nil, @urls)
+    row = first |> put_in(["session", "muted"], [1]) |> put_in(["session", "active"], 1)
+    assert :ok == Store.save(root, row)
+    assert Store.load(root) == row
+    assert Store.plan(row, []) == row
+    added = Store.plan(row, ["https://three.test/", "https://four.test/"])
+    assert Enum.take(added["keys"], 2) == row["keys"]
+    assert %{"active" => 2, "split" => [2, 3], "muted" => [1]} = added["session"]
+  end
+
+  @tag :tmp_dir
+  test "invalid payloads and versions are rejected without overwriting the database", %{
+    tmp_dir: root
+  } do
+    Store.load(root)
+    row = Store.plan(nil, @urls)
+    Store.save(root, row)
+
+    for invalid <- [
+          Map.put(row, "keys", List.duplicate(hd(row["keys"]), 2)),
+          put_in(row, ["session", "active"], -1),
+          put_in(row, ["session", "split"], [0, 0]),
+          put_in(row, ["session", "muted"], [3]),
+          put_in(row, ["session", "layouts"], ["Grid", "Grid", "Grid"]),
+          put_in(row, ["session", "action"], "submit"),
+          put_in(row, ["session", "urls"], ["file:///etc/passwd", "https://a.test/"])
+        ] do
+      assert_raise RuntimeError, fn -> Store.save(root, invalid) end
+      assert Store.load(root) == row
+    end
+
+    path = Path.join(root, "workspace.sqlite3")
+    {"", 0} = System.cmd("sqlite3", ["-init", "/dev/null", path, "UPDATE desktop SET version=2;"])
+    assert_raise RuntimeError, fn -> Store.load(root) end
+
+    {"2\n", 0} =
+      System.cmd("sqlite3", ["-init", "/dev/null", path, "SELECT version FROM desktop;"])
+  end
+
+  test "only web addresses and the internal home can be restored" do
+    for url <- ["unibrow://home/", "https://a.test/one?q=a", "http://127.0.0.1:8080/"] do
+      assert Store.address?(url)
+    end
+
+    for url <- [
+          "javascript:alert(1)",
+          "file:///tmp/a",
+          "data:text/html,a",
+          "chrome://kill",
+          "https://a:b@a.test/",
+          "https://a.test/#private",
+          "https://a.test/?%74oken=x",
+          "https://a.test/?PASSWORD=y",
+          "https://a.test/?session=1",
+          nil
+        ] do
+      refute Store.address?(url)
+      assert Desktop.translate({:open, url}, %{}) == :invalid
+    end
+  end
+
+  test "commands resolve logical IDs only inside the current tab set" do
+    assert {:ok, %{focus: %{id: 8}}} = Desktop.translate({:focus, "a"}, %{8 => "a"})
+    assert :invalid = Desktop.translate({:close, "a"}, %{8 => "b"})
+    assert :invalid = Desktop.translate({:split, ["b", "b"], nil}, %{8 => "b"})
+    assert :invalid = Desktop.translate({:navigate, "a", "https://a.test/"}, %{8 => "b"})
+    assert :invalid = Desktop.translate({:eval, "anything"}, %{})
+  end
+
+  test "a newer desktop document cancels pending work and rejects stale bindings" do
+    tabs = start_supervised!({Workspace, :desktop})
+    key = Store.key()
+    session = make_ref()
+    {:ok, pid} = Workspace.bind(tabs, session, key, 5)
+    assert :ok = Workspace.sync(pid, session, 5, 1)
+    {:ok, token} = Workspace.call(tabs, key, :observe)
+    assert :ok = Workspace.sync(pid, session, 5, 2)
+    assert {:error, :stale} = Workspace.call(tabs, key, {:commit, token, 5, 2, key})
+    assert {:error, :stale} = Workspace.sync(pid, session, 5, 1)
+    assert {:error, :stale} = Workspace.sync(pid, make_ref(), 5, 3)
+    assert {5, 2} = Workspace.call(tabs, key, :binding)
+  end
+
+  test "a prior shell cannot commit a document under a reused tab ID" do
+    tabs = start_supervised!({Workspace, :desktop})
+    key = Store.key()
+    {:ok, _} = Workspace.bind(tabs, make_ref(), key, 3)
+    {:ok, token} = Workspace.call(tabs, key, :observe)
+    :ok = Workspace.close(tabs, key)
+    {:ok, _} = Workspace.bind(tabs, make_ref(), key, 3)
+    assert {:error, :stale} = Workspace.call(tabs, key, {:commit, token, 3, 5, key})
+    assert {3, nil} = Workspace.call(tabs, key, :binding)
+  end
+end

@@ -7,11 +7,16 @@ defmodule Unibrow.Workspace do
   alias Unibrow.Workspace.Tab
 
   @roles [:video, :quote, :chart]
+  def start_link(:desktop), do: Supervisor.start_link(__MODULE__, :desktop)
+
   def start_link({session, bindings}) do
     Supervisor.start_link(__MODULE__, {session, bindings})
   end
 
   @impl true
+  def init(:desktop),
+    do: Supervisor.init([], strategy: :one_for_one, max_restarts: 3, max_seconds: 10)
+
   def init({session, bindings}) do
     ids = Enum.map(@roles, &Map.fetch!(bindings, &1))
 
@@ -37,7 +42,18 @@ defmodule Unibrow.Workspace do
     :exit, _ -> {:error, :disconnected}
   end
 
-  def close(workspace, role) when role in @roles do
+  def sync(pid, session, id, doc) do
+    GenServer.call(pid, {:sync, session, id, doc})
+  catch
+    :exit, _ -> {:error, :disconnected}
+  end
+
+  def bind(workspace, session, key, id)
+      when is_reference(session) and is_binary(key) and is_integer(id) and id > 0 do
+    Supervisor.start_child(workspace, Supervisor.child_spec({Tab, {session, key, id}}, id: key))
+  end
+
+  def close(workspace, role) when role in @roles or is_binary(role) do
     with :ok <- Supervisor.terminate_child(workspace, role) do
       Supervisor.delete_child(workspace, role)
     end
@@ -53,6 +69,14 @@ defmodule Unibrow.Workspace do
     end
 
     @impl true
+    def handle_call({:sync, session, id, doc}, _, %{session: session, id: id, role: key} = state)
+        when is_binary(key) and is_integer(doc) and doc > 0 and
+               (is_nil(state.doc) or doc >= state.doc) do
+      if state.doc == doc,
+        do: {:reply, :ok, state},
+        else: {:reply, :ok, %{clear(state) | doc: doc}}
+    end
+
     def handle_call(:observe, _from, %{pending: nil} = state) do
       token = {state.session, state.id, make_ref()}
       timer = Process.send_after(self(), {:expire, token}, 5000)
