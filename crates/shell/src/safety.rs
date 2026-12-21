@@ -44,7 +44,7 @@ impl Shell {
                     p.set_focus_only(!focus_only);
                     p.focus_only()
                 };
-                this.trace.push(
+                this.chat.trace.push(
                     trace::Kind::Info,
                     if now {
                         "Site scope: only act on focus sites"
@@ -127,7 +127,7 @@ impl Shell {
             .child(div().flex().flex_wrap().gap_1()
                 .child(Self::small_button("strict-reads".into(),if strict {"● Strict reads"} else {"Strict reads"},strict)
                     .on_click(cx.listener(move |s,_,_,cx| {
-                        if s.busy || s.background_running() || s.sharing() || s.preview.is_some() || !s.jev_progress.is_empty() {
+                        if s.chat.busy || s.background_running() || s.sharing() || s.preview.is_some() || !s.jev.progress.is_empty() {
                             s.notice("Finish or cancel pending work before changing privacy settings.".into());
                         } else {
                             s.end_agent(cx);
@@ -140,9 +140,9 @@ impl Shell {
                             }
                             let saved = s.policy.lock().unwrap().set_strict_reads(!strict);
                             if let Err(e)=saved {s.notice(e);s.tab=crate::SidebarTab::Chat;}
-                            s.pending_recap = None;
-                            s.jev_context.clear();
-                            s.change_log.told_agent.clear();
+                            s.chat.pending_recap = None;
+                            s.chat.jev_context.clear();
+                            s.chat.change_log.told_agent.clear();
                             s.start_backend(cx);
                         }
                         cx.notify();
@@ -150,7 +150,7 @@ impl Shell {
                 .when(strict, |d|d.child(Self::small_button("allow-once".into(),
                     if self.read_exception {"Cancel exception"} else {"Normal reads for next task"},self.read_exception)
                     .on_click(cx.listener(|s,_,_,cx| {
-                        if !s.busy && !s.sharing() && s.preview.is_none() {s.read_exception = !s.read_exception;}
+                        if !s.chat.busy && !s.sharing() && s.preview.is_none() {s.read_exception = !s.read_exception;}
                         cx.notify();
                     })))))
             .child(div().text_xs().text_color(rgb(theme::MUTED)).child(

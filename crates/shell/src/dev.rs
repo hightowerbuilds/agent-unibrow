@@ -23,7 +23,7 @@ pub(super) fn listen(window: &mut Window, cx: &mut Context<Shell>) {
     cx.spawn(async move |this, cx| {
         while rx.recv().await.is_ok() {
             let _ = this.update(cx, |shell, cx| {
-                for pane in std::iter::once(&shell.browser).chain(shell.background.values().map(|c| &c.browser)) {
+                for pane in std::iter::once(&shell.chat.browser).chain(shell.background.values().map(|c| &c.browser)) {
                     pane.read(cx).reload_dev_pages();
                 }
             });

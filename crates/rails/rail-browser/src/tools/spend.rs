@@ -11,10 +11,14 @@ use router::Purchase;
 use serde_json::{Value, json};
 
 /// Button words that mean money changes hands.
-const PURCHASE_WORDS: &[&str] = &[
+pub(super) const PURCHASE_WORDS: &[&str] = &[
     "buy", "buy now", "purchase", "complete purchase", "pay", "pay now", "place order", "place your order",
     "complete order", "submit order", "confirm order", "order now", "confirm and pay", "checkout", "check out",
     "donate", "subscribe", "start subscription", "rent", "book now", "reserve", "transfer", "send money", "tip",
+    // Spanish, French, German, Portuguese, Italian and Dutch.
+    "comprar", "pagar", "realizar pedido", "finalizar compra", "acheter", "payer", "commander",
+    "passer la commande", "kaufen", "jetzt kaufen", "bezahlen", "bestellen", "zahlungspflichtig bestellen",
+    "acquista", "acquista ora", "paga", "ordina", "kopen", "betalen",
 ];
 
 /// Visible short texts with an amount, and whether each mentions a total.

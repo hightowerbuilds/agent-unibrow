@@ -22,6 +22,8 @@ const DEFAULT_PROTOCOL: &str = "2025-06-18";
 pub(crate) struct McpServer {
     pub url: String,
     pub token: String,
+    /// The agent's instructions for the tools this server offers.
+    pub instructions: String,
     state: AppState,
     task: tokio::task::JoinHandle<()>,
 }
@@ -63,6 +65,7 @@ pub async fn start(host: ToolHost) -> std::io::Result<McpServer> {
     let token: String = rand::rng().sample_iter(&Alphanumeric).take(40).map(char::from).collect();
     let listener = tokio::net::TcpListener::bind("127.0.0.1:0").await?;
     let port = listener.local_addr()?.port();
+    let instructions = crate::prompt::system_prompt(host.registry());
     let state = AppState { host, token: token.clone(), response: Arc::default() };
     let app = Router::new()
         .route("/mcp", post(handle).get(no_stream).delete(no_stream))
@@ -72,7 +75,7 @@ pub async fn start(host: ToolHost) -> std::io::Result<McpServer> {
             eprintln!("agent-core: MCP server stopped: {e}");
         }
     });
-    Ok(McpServer { url: format!("http://127.0.0.1:{port}/mcp"), token, state, task })
+    Ok(McpServer { url: format!("http://127.0.0.1:{port}/mcp"), token, instructions, state, task })
 }
 
 /// No server-initiated stream; clients fall back to plain POST.
@@ -120,17 +123,30 @@ fn json_response(v: Value) -> Response {
 
 /// Handles one JSON-RPC message. Notifications (no id) get no response.
 async fn dispatch(state: &AppState, revision: Revision, msg: Value) -> Option<Value> {
+    rpc(&state.host, revision, msg, None).await
+}
+
+/// Answers one JSON-RPC message from `host`'s tools, over any transport.
+/// `instructions` go out with `initialize`, for a client that isn't given
+/// them another way.
+pub(crate) async fn rpc(host: &ToolHost, revision: Revision, msg: Value, instructions: Option<&str>) -> Option<Value> {
     let id = msg.get("id").cloned()?;
     let method = msg["method"].as_str().unwrap_or("");
     let params = &msg["params"];
     let result = match method {
-        "initialize" => json!({
-            "protocolVersion": params["protocolVersion"].as_str().unwrap_or(DEFAULT_PROTOCOL),
-            "capabilities": {"tools": {"listChanged": false}},
-            "serverInfo": {"name": "agent-unibrow", "version": env!("CARGO_PKG_VERSION")},
-        }),
+        "initialize" => {
+            let mut hello = json!({
+                "protocolVersion": params["protocolVersion"].as_str().unwrap_or(DEFAULT_PROTOCOL),
+                "capabilities": {"tools": {"listChanged": false}},
+                "serverInfo": {"name": "agent-unibrow", "version": env!("CARGO_PKG_VERSION")},
+            });
+            if let Some(text) = instructions {
+                hello["instructions"] = json!(text);
+            }
+            hello
+        }
         "ping" => json!({}),
-        "tools/list" => json!({"tools": state.host.mcp_tool_list()}),
+        "tools/list" => json!({"tools": host.mcp_tool_list()}),
         "tools/call" => {
             let Some(name) = params["name"].as_str() else {
                 return Some(error(id, -32602, "tools/call needs a name"));
@@ -139,8 +155,8 @@ async fn dispatch(state: &AppState, revision: Revision, msg: Value) -> Option<Va
                 Value::Null => json!({}),
                 a => a.clone(),
             };
-            let call_id = state.host.fresh_id("mcp");
-            let out = state.host.execute(revision, call_id, name, args).await;
+            let call_id = host.fresh_id("mcp");
+            let out = host.execute(revision, call_id, name, args).await;
             let mut content = vec![json!({"type": "text", "text": out.content})];
             for img in out.images {
                 content.push(json!({"type": "image", "data": img.base64, "mimeType": img.mime}));
@@ -154,7 +170,7 @@ async fn dispatch(state: &AppState, revision: Revision, msg: Value) -> Option<Va
     Some(json!({"jsonrpc": "2.0", "id": id, "result": result}))
 }
 
-fn error(id: Value, code: i64, message: &str) -> Value {
+pub(crate) fn error(id: Value, code: i64, message: &str) -> Value {
     json!({"jsonrpc": "2.0", "id": id, "error": {"code": code, "message": message}})
 }
 

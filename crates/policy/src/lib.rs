@@ -98,7 +98,7 @@ impl Policy {
             Effect::Read | Effect::Stage => Decision::Allow,
             Effect::Commit => {
                 let parties = normalized(tool.counterparties(input));
-                let allowed = self.stored.always_allow.get(tool.name());
+                let allowed = self.stored.always_allow.get(tool.approval_key());
                 let covered = !parties.is_empty()
                     && allowed.is_some_and(|a| parties.iter().all(|p| a.contains(p)));
                 if covered {

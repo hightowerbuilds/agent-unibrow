@@ -3,48 +3,104 @@
 //! one event so foreground and background use the same receipt and audit code.
 use super::*;
 
-macro_rules! chat_state {
-    ($($field:ident: $ty:ty),* $(,)?) => {
-        pub(super) struct LiveChat {
-            $(pub(super) $field: $ty,)*
-        }
+/// Everything that belongs to one chat while it runs: its agent, page,
+/// conversation and the state of the turn in progress. The shell holds the
+/// chat on screen in `Shell::chat` and the others in `Shell::background`;
+/// switching chats, or handling a background chat's event, swaps whole
+/// sessions, so a field added here can't be left behind.
+pub(super) struct ChatSession {
+    pub(super) chat_id: chats::ChatId,
+    pub(super) browser: Entity<BrowserPane>,
+    pub(super) bridge: BrowserBridge,
+    pub(super) agent: Option<AgentHandle>,
+    /// How many MCP server tools the agent was started with; more may
+    /// have connected since.
+    pub(super) mcp_offered: usize,
+    pub(super) _events: Option<Task<()>>,
+    pub(super) settings: Settings,
+    /// The chat's messages.
+    pub(super) items: Vec<Item>,
+    pub(super) approvals: Vec<PendingApproval>,
+    pub(super) trace: Trace,
+    /// The agent's checklist for this chat (7.4), shown above the messages.
+    pub(super) task_plan: Option<chats::TaskPlan>,
+    pub(super) receipts: Vec<chats::operations::Operation>,
+    pub(super) reviewed: agent_core::control::Plan,
+    /// The reply's current sentence, until it ends and can be checked.
+    pub(super) pending_sentence: String,
+    /// Index of the assistant item currently receiving streamed text.
+    pub(super) streaming: Option<usize>,
+    pub(super) stream_saved: Instant,
+    /// Context for a model that couldn't resume this chat; goes with the
+    /// next message.
+    pub(super) pending_recap: Option<String>,
+    /// The last message sent, for resending after a failed resume.
+    pub(super) last_sent: Option<String>,
+    /// Requests Jev answered, for Claude's context with the next message.
+    pub(super) jev_context: Vec<String>,
+    pub(super) status: SharedString,
+    pub(super) busy: bool,
+    pub(super) routes: routes::Routes,
+    /// The user took over the page; offer to hand it back.
+    pub(super) can_continue: bool,
+    /// The agent's file changes, with undo and blame (change_log.rs).
+    pub(super) change_log: change_log::ChangeLog,
+    /// Stop was pressed and the agent hasn't finished stopping yet.
+    pub(super) stopping: bool,
+    /// Interrupt was pressed: send the queued steering once stopped.
+    pub(super) interrupt_pending: bool,
+    /// How many of the newest queued messages came from Interrupt (or were
+    /// typed while stopping) and so were never handed to the agent.
+    pub(super) interrupt_unsent: usize,
+}
 
-        impl LiveChat {
-            fn exchange(&mut self, shell: &mut Shell) {
-                $(std::mem::swap(&mut self.$field, &mut shell.$field);)*
-            }
+impl ChatSession {
+    /// A chat that isn't running anything yet.
+    pub(super) fn idle(
+        chat_id: chats::ChatId,
+        browser: Entity<BrowserPane>,
+        bridge: BrowserBridge,
+        change_log: change_log::ChangeLog,
+        settings: Settings,
+        chats: &Arc<chats::Chats>,
+    ) -> Self {
+        Self {
+            chat_id,
+            browser,
+            bridge,
+            change_log,
+            settings,
+            trace: Trace::open_chat(chat_id, chats.clone()),
+            items: load_items(chats, chat_id),
+            receipts: chats.operations(chat_id).unwrap_or_default(),
+            task_plan: chats.plan(chat_id),
+            agent: None,
+            _events: None,
+            approvals: Vec::new(),
+            reviewed: Default::default(),
+            pending_sentence: String::new(),
+            streaming: None,
+            stream_saved: Instant::now(),
+            pending_recap: None,
+            last_sent: None,
+            jev_context: Vec::new(),
+            status: "".into(),
+            busy: false,
+            routes: Default::default(),
+            can_continue: false,
+            stopping: false,
+            mcp_offered: 0,
+            interrupt_pending: false,
+            interrupt_unsent: 0,
         }
+    }
+
+    fn exchange(&mut self, shell: &mut Shell) {
+        std::mem::swap(self, &mut shell.chat);
     }
 }
 
-chat_state! {
-    chat_id: chats::ChatId,
-    browser: Entity<BrowserPane>,
-    bridge: BrowserBridge,
-    agent: Option<AgentHandle>,
-    _events: Option<Task<()>>,
-    settings: Settings,
-    items: Vec<Item>,
-    approvals: Vec<PendingApproval>,
-    trace: Trace,
-    task_plan: Option<chats::TaskPlan>,
-    receipts: Vec<chats::operations::Operation>,
-    reviewed: agent_core::control::Plan,
-    pending_sentence: String,
-    page_labels: Vec<String>,
-    streaming: Option<usize>,
-    stream_saved: Instant,
-    pending_recap: Option<String>,
-    last_sent: Option<String>,
-    jev_context: Vec<String>,
-    status: SharedString,
-    busy: bool,
-    routes: routes::Routes,
-    can_continue: bool,
-    change_log: change_log::ChangeLog,
-}
-
-impl LiveChat {
+impl ChatSession {
     pub(super) fn waiting(&self, cx: &App) -> bool {
         !self.approvals.is_empty()
             || matches!(
@@ -57,12 +113,12 @@ impl LiveChat {
 impl Shell {
     pub(super) fn subscribe_pane(&mut self, browser: &Entity<BrowserPane>, cx: &mut Context<Self>) {
         let control_sub = cx.subscribe(browser, |this: &mut Self, pane, ev: &AgentControl, cx| {
-            if pane != this.browser { return; }
+            if pane != this.chat.browser { return; }
             match ev {
                 AgentControl::Stop => this.stop_agent("Stopped.", cx),
                 AgentControl::TookOver => {
-                    this.trace.push(Kind::Info, "User took over", None);
-                    this.interrupt_pending = false;
+                    this.chat.trace.push(Kind::Info, "User took over", None);
+                    this.chat.interrupt_pending = false;
                     this.stop_agent("You took over the page. Press Continue when you want the agent to pick up from there.", cx);
                     this.set_can_continue(true, cx);
                 }
@@ -101,22 +157,18 @@ impl Shell {
         event: AgentEvent,
         cx: &mut Context<Self>,
     ) {
-        if self.chat_id == id {
+        if self.chat.chat_id == id {
             self.on_event(event, cx);
             return;
         }
         let Some(mut chat) = self.background.remove(&id) else {
             return;
         };
+        // The whole session changes places, its stop and interrupt state
+        // included, so the event is handled as that chat's own.
         chat.exchange(self);
         self.background_event = true;
-        let stopped = std::mem::take(&mut self.stopping);
-        let interrupt = std::mem::take(&mut self.interrupt_pending);
-        let unsent = std::mem::take(&mut self.interrupt_unsent);
         self.on_event(event, cx);
-        self.stopping = stopped;
-        self.interrupt_pending = interrupt;
-        self.interrupt_unsent = unsent;
         self.background_event = false;
         chat.exchange(self);
         self.background.insert(id, chat);
@@ -124,9 +176,9 @@ impl Shell {
     }
 
     pub(super) fn can_leave_running(&self) -> bool {
-        !self.stopping
-            && !self.interrupt_pending
-            && self.jev_pending.is_none()
+        !self.chat.stopping
+            && !self.chat.interrupt_pending
+            && self.jev.pending.is_none()
             && self.order_task.is_none()
             && !self.needs_key
             && !self.sharing()
@@ -140,7 +192,7 @@ impl Shell {
         window: &mut Window,
         cx: &mut Context<Self>,
     ) {
-        if self.chat_id == id || !self.busy || self.background.contains_key(&id) {
+        if self.chat.chat_id == id || !self.chat.busy || self.background.contains_key(&id) {
             self.switch_chat(id, cx);
             return;
         }
@@ -149,7 +201,7 @@ impl Shell {
             return;
         }
         let (bridge, requests) = rail_browser::bridge::channel();
-        let cef = self.browser.read(cx).availability();
+        let cef = self.chat.browser.read(cx).availability();
         let browser = cx.new(|cx| BrowserPane::new(cef, self.store.clone(), requests, window, cx));
         self.subscribe_pane(&browser, cx);
         let change_log = change_log::ChangeLog::new(cx);
@@ -157,32 +209,7 @@ impl Shell {
             .push(cx.subscribe(&change_log.filter, |_, _, _: &Changed, cx| cx.notify()));
         self.background.insert(
             id,
-            LiveChat {
-                chat_id: id,
-                browser,
-                bridge,
-                change_log,
-                trace: Trace::open_chat(id, self.chats.clone()),
-                settings: self.settings.clone(),
-                items: load_items(&self.chats, id),
-                receipts: self.chats.operations(id).unwrap_or_default(),
-                task_plan: self.chats.plan(id),
-                agent: None,
-                _events: None,
-                approvals: Vec::new(),
-                reviewed: Default::default(),
-                pending_sentence: String::new(),
-                page_labels: Vec::new(),
-                streaming: None,
-                stream_saved: Instant::now(),
-                pending_recap: None,
-                last_sent: None,
-                jev_context: Vec::new(),
-                status: "".into(),
-                busy: false,
-                routes: Default::default(),
-                can_continue: false,
-            },
+            ChatSession::idle(id, browser, bridge, change_log, self.chat.settings.clone(), &self.chats),
         );
         self.activate_live(id, cx);
         window.focus(&self.input.focus_handle(cx));
@@ -201,12 +228,12 @@ impl Shell {
         };
         self.save_draft(cx);
         self.set_popped_out(false, cx);
-        self.browser
+        self.chat.browser
             .update(cx, |b, _| b.park(true));
         incoming.exchange(self);
-        self.browser.update(cx, |b, _| b.park(false));
+        self.chat.browser.update(cx, |b, _| b.park(false));
         self.background.insert(incoming.chat_id, incoming);
-        *self.watch_bridge.lock().unwrap() = self.bridge.clone();
+        *self.watch_bridge.lock().unwrap() = self.chat.bridge.clone();
         self.sync_collection(cx);
         self.chats.mark_active(id);
         self.load_draft(cx);
@@ -219,7 +246,7 @@ impl Shell {
         self.focus_chat_pending = true;
         self.tab = SidebarTab::Chat;
         self.refresh_placeholder(cx);
-        if self.agent.is_none() && !self.busy {
+        if self.chat.agent.is_none() && !self.chat.busy {
             self.start_backend(cx);
         }
         self.publish_home(cx);

@@ -101,12 +101,12 @@ impl Access {
 impl Shell {
     fn focus_part(&mut self, id: NodeId, window: &mut Window, cx: &mut Context<Self>) {
         if id == CHAT {
-            if self.popped_out {
-                self.browser.update(cx, |b, cx| b.show_sidebar_tab(cx));
+            if self.sidebar.popped_out {
+                self.chat.browser.update(cx, |b, cx| b.show_sidebar_tab(cx));
             }
             self.show_tab(SidebarTab::Chat, window, cx);
         } else {
-            self.browser.update(cx, |b, cx| {
+            self.chat.browser.update(cx, |b, cx| {
                 b.show_page(cx);
                 if id == ADDRESS {
                     b.focus_address(window, cx)
@@ -126,10 +126,10 @@ impl Shell {
         match id {
             ADDRESS | CHAT | PAGE => self.focus_part(id, window, cx),
             STOP if request.action == Action::Click => self.stop_agent("Stopped.", cx),
-            TAKE if request.action == Action::Click => self.browser.update(cx, |b, cx| b.take_over(window, cx)),
+            TAKE if request.action == Action::Click => self.chat.browser.update(cx, |b, cx| b.take_over(window, cx)),
             _ if id == NodeId(self.access.generation + 1) || id == NodeId(self.access.generation + 2) => {
                 // A stale button can never answer a later prompt.
-                if self.approvals.first().map(|a| &a.id) != self.access.current.as_ref() {
+                if self.chat.approvals.first().map(|a| &a.id) != self.access.current.as_ref() {
                     return;
                 }
                 if self.access.previous.is_none() {
@@ -156,15 +156,15 @@ impl Shell {
     pub(super) fn review_focus(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if self.access.previous.is_some() {
             self.end_review(window, cx);
-        } else if !self.approvals.is_empty() {
+        } else if !self.chat.approvals.is_empty() {
             self.access.previous = Some(window.focused(cx).unwrap_or_else(|| self.focus_handle.clone()));
             self.access.approve = false;
             window.focus(&self.access.handle);
             cx.notify();
         } else {
-            let next = if self.browser.read(cx).address_focused(window, cx) {
+            let next = if self.chat.browser.read(cx).address_focused(window, cx) {
                 PAGE
-            } else if self.browser.focus_handle(cx).is_focused(window) {
+            } else if self.chat.browser.focus_handle(cx).is_focused(window) {
                 CHAT
             } else {
                 ADDRESS
@@ -175,7 +175,7 @@ impl Shell {
 
     pub(super) fn review_choose(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         if !self.access.handle.is_focused(window)
-            || self.approvals.first().map(|a| &a.id) != self.access.current.as_ref()
+            || self.chat.approvals.first().map(|a| &a.id) != self.access.current.as_ref()
         {
             return;
         }
@@ -197,7 +197,7 @@ impl Shell {
     }
 
     pub(super) fn update_access(&mut self, window: &mut Window, cx: &mut Context<Self>) {
-        let id = self.approvals.first().map(|a| a.id.clone());
+        let id = self.chat.approvals.first().map(|a| a.id.clone());
         if id != self.access.current {
             self.end_review(window, cx);
             self.access.current = id;
@@ -217,19 +217,19 @@ impl Shell {
         ];
         let mut focus = if self.input.focus_handle(cx).is_focused(window) {
             CHAT
-        } else if self.browser.read(cx).address_focused(window, cx) {
+        } else if self.chat.browser.read(cx).address_focused(window, cx) {
             ADDRESS
-        } else if self.browser.focus_handle(cx).is_focused(window) {
+        } else if self.chat.browser.focus_handle(cx).is_focused(window) {
             PAGE
         } else {
             ROOT
         };
-        if self.busy {
-            children.push((STATUS, node(Role::Status, &self.status)));
+        if self.chat.busy {
+            children.push((STATUS, node(Role::Status, &self.chat.status)));
             children.push((STOP, node(Role::Button, "Stop, Escape")));
             children.push((TAKE, node(Role::Button, "Take over, Alt T")));
         }
-        if let Some(a) = self.approvals.first() {
+        if let Some(a) = self.chat.approvals.first() {
             let announcement = router::privacy::redact(&format!(
                 "Approval required. {}. {}. F6 to review. Deny or approve once.",
                 a.reason, a.description
@@ -256,7 +256,7 @@ impl Shell {
 
     pub(super) fn review_panel(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         self.access.previous.as_ref()?;
-        let a = self.approvals.first()?;
+        let a = self.chat.approvals.first()?;
         let choice = |label: &'static str, approve: bool| {
             let selected = self.access.approve == approve;
             div()

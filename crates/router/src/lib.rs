@@ -170,6 +170,34 @@ pub struct ApprovalRequest {
     pub image: Option<ToolImage>,
     /// Set when the action buys or pays for something.
     pub purchase: Option<Purchase>,
+    /// What kind of consequence this is ([`kind`]), when the tool can
+    /// tell. "Always allow" is remembered per kind, so allowing sends on a
+    /// site doesn't allow other things there. Empty: per tool.
+    pub kind: &'static str,
+}
+
+/// Kinds of consequence an approval can be for.
+pub mod kind {
+    /// Sends, posts or publishes something.
+    pub const SEND: &str = "send";
+    /// Deletes, removes or cancels something. Always asks.
+    pub const DELETE: &str = "delete";
+    /// Saves or changes something stored.
+    pub const CHANGE: &str = "change";
+    /// Asked every time for another reason: a purchase, a request with
+    /// nobody to remember it for, one outside the reviewed plan.
+    pub const ONCE: &str = "once";
+
+    /// Whether an approval of this kind is for this once only, so "always
+    /// allow" has nothing to offer.
+    pub fn always_asks(kind: &str) -> bool {
+        kind == DELETE || kind == ONCE
+    }
+
+    /// The name "always allow" is kept under for `tool` and `kind`.
+    pub fn allow_key(tool: &str, kind: &str) -> String {
+        if kind.is_empty() { tool.to_owned() } else { format!("{tool}:{kind}") }
+    }
 }
 
 /// A verification code found in the user's email.
@@ -202,8 +230,8 @@ pub type ToolResult = Result<ToolOutput, String>;
 
 pub trait Tool: Send + Sync {
     /// Name the model calls the tool by. Must match `^[a-zA-Z0-9_-]{1,64}$`.
-    fn name(&self) -> &'static str;
-    fn description(&self) -> &'static str;
+    fn name(&self) -> &str;
+    fn description(&self) -> &str;
     /// JSON Schema for the input object.
     fn input_schema(&self) -> Value;
     fn effect(&self) -> Effect;
@@ -214,6 +242,11 @@ pub trait Tool: Send + Sync {
     /// Identity supplied by the integration, never by model arguments.
     fn approval_account(&self) -> BoxFuture<'static, Result<Option<String>, String>> {
         Box::pin(async { Ok(None) })
+    }
+    /// The identity used for remembered approvals. A shortened display
+    /// name can represent more than one external tool over time.
+    fn approval_key(&self) -> &str {
+        self.name()
     }
     /// Recipients or counterparties of a call, for policy allowlists.
     fn counterparties(&self, _input: &Value) -> Vec<String> {
@@ -226,6 +259,36 @@ pub trait Tool: Send + Sync {
     /// must implement this.
     fn site_acted_on(&self, _input: &Value) -> BoxFuture<'static, Option<String>> {
         Box::pin(async { None })
+    }
+    /// Opt in only for a read limited to visible text on an open focus page.
+    fn strict_focus_read(&self) -> bool {
+        false
+    }
+    /// Require a fresh review during a user-reviewed plan, even when
+    /// policy would normally allow this commit.
+    fn plan_review_reason(&self) -> Option<&'static str> {
+        None
+    }
+    /// A simulated purchase gets a separate receipt from a real payment.
+    fn simulates_checkout(&self) -> bool {
+        false
+    }
+    /// Whether a call counts toward the per-turn cap on tool calls. False
+    /// for tools that only touch the app's own bookkeeping (the task
+    /// checklist), so the agent can still note where it stopped.
+    fn counts_toward_cap(&self) -> bool {
+        true
+    }
+    /// Whether a call may be dropped while it runs when the user steers
+    /// or stops. Only for calls with no side effects (a wait): dropping
+    /// anything else could leave an action half done.
+    fn interruptible(&self) -> bool {
+        false
+    }
+    /// What a committing call acts on, as its receipt shows it ("To
+    /// ada@example.org"). `None`: the tool's name.
+    fn operation_target(&self, _input: &Value) -> Option<String> {
+        None
     }
     fn call(&self, input: Value) -> BoxFuture<'static, ToolResult>;
     /// Like [`Tool::call`], with access to mid-call approval. Tools that only
@@ -243,7 +306,7 @@ pub trait Rail: Send + Sync {
 
 #[derive(Default, Clone)]
 pub struct Registry {
-    tools: BTreeMap<&'static str, Arc<dyn Tool>>,
+    tools: BTreeMap<String, Arc<dyn Tool>>,
 }
 
 impl Registry {
@@ -259,10 +322,8 @@ impl Registry {
 
     pub fn add_tool(&mut self, tool: Arc<dyn Tool>) {
         let name = tool.name();
-        assert!(
-            self.tools.insert(name, tool).is_none(),
-            "two tools registered as {name}"
-        );
+        assert!(!self.tools.contains_key(name), "two tools registered as {name}");
+        self.tools.insert(name.to_owned(), tool);
     }
 
     pub fn get(&self, name: &str) -> Option<Arc<dyn Tool>> {
@@ -290,6 +351,16 @@ impl Registry {
 
     pub fn is_empty(&self) -> bool {
         self.tools.is_empty()
+    }
+
+    /// Whether a tool whose name starts with `prefix` is registered.
+    pub fn offers(&self, prefix: &str) -> bool {
+        self.count(prefix) > 0
+    }
+
+    /// How many tools have a name starting with `prefix`.
+    pub fn count(&self, prefix: &str) -> usize {
+        self.tools.keys().filter(|name| name.starts_with(prefix)).count()
     }
 }
 

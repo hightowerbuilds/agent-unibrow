@@ -34,6 +34,7 @@ mod explained;
 mod home;
 mod jev_worker;
 mod kept;
+mod markdown;
 mod share;
 mod safety;
 mod settings_tab;
@@ -179,8 +180,14 @@ fn load_items(chats: &chats::Chats, id: chats::ChatId) -> Vec<Item> {
     chats
         .items(id)
         .into_iter()
-        .map(|i| Item { kind: ItemKind::from_key(&i.kind), text: i.text, db: Some(i.id) })
+        .map(|i| Item::new(ItemKind::from_key(&i.kind), i.text, Some(i.id)))
         .collect()
+}
+
+/// Whether a list scrolled to `offset` (zero at the top, more negative
+/// further down) is showing its end, give or take a line and a half.
+fn at_end(offset: gpui::Pixels, max_offset: gpui::Pixels) -> bool {
+    -offset >= max_offset - px(32.)
 }
 
 struct Item {
@@ -188,6 +195,30 @@ struct Item {
     text: String,
     /// Its row in the chat store; `None` for notices that aren't kept.
     db: Option<chats::ItemId>,
+    /// What's drawn for `text`, made when first needed.
+    shown: std::cell::OnceCell<std::rc::Rc<chat_text::Shown>>,
+}
+
+impl Item {
+    fn new(kind: ItemKind, text: String, db: Option<chats::ItemId>) -> Self {
+        Self { kind, text, db, shown: Default::default() }
+    }
+
+    /// Adds to the text (a reply as it streams).
+    fn append(&mut self, more: &str) {
+        self.text.push_str(more);
+        self.shown = Default::default();
+    }
+
+    fn shown(&self) -> &std::rc::Rc<chat_text::Shown> {
+        // Replies and the agent's notes are markdown; the rest is as typed.
+        self.shown.get_or_init(|| chat_text::Shown::new(&self.text, matches!(self.kind, ItemKind::Assistant | ItemKind::Note)))
+    }
+
+    /// The text as drawn: what a selection covers and copies.
+    fn display(&self) -> &str {
+        &self.shown().text
+    }
 }
 
 /// How often a streaming reply is saved while it grows.
@@ -230,121 +261,61 @@ struct PendingApproval {
     reason: String,
     /// Screenshot saved with the trace entry, shown on the card.
     image: Option<std::path::PathBuf>,
+    /// What "always allow" would cover (`router::kind`), if narrower
+    /// than the tool.
+    kind: &'static str,
     respond: Option<agent_core::ApprovalSender>,
 }
 
 struct Shell {
-    background: std::collections::HashMap<chats::ChatId, background::LiveChat>,
+    background: std::collections::HashMap<chats::ChatId, background::ChatSession>,
     background_event: bool,
+    /// The chat on screen: its agent, page, conversation and turn state.
+    chat: background::ChatSession,
     watch_bridge: Arc<Mutex<BrowserBridge>>,
     ad_profile: ad_profile::Dashboard,
     focus_handle: FocusHandle,
     input: Entity<TextInput>,
-    browser: Entity<BrowserPane>,
-    bridge: BrowserBridge,
     store: Arc<Browsing>,
     history_filter: Entity<TextInput>,
-    /// The user took over the page; offer to hand it back.
-    can_continue: bool,
-    /// Saved-login form in the Focus tab.
-    login_form_open: bool,
+    login: focus_tab::LoginForm,
     /// The Focus tab is showing one site's view (roadmap 8.6).
     site_view: Option<String>,
-    login_site: Entity<TextInput>,
-    login_user: Entity<TextInput>,
-    login_pass: Entity<TextInput>,
-    login_error: Option<String>,
     /// Saved chats (chats roadmap C1/C2).
     chats: Arc<chats::Chats>,
-    /// The chat on screen, which is also the one the agent works in.
-    chat_id: chats::ChatId,
     /// The All chats list is showing instead of the conversation.
     chat_list_open: bool,
-    /// The model menu above the Model button.
-    model_menu_open: bool,
-    /// The agent whose models the menu is showing; None lists agents only.
-    model_menu_agent: Option<BackendKind>,
-    /// OpenCode's models, listed by `opencode models` when the menu first
-    /// opens; None until then.
-    opencode_models: Option<Vec<ModelChoice>>,
+    model_menu: backends::ModelMenu,
     /// Start the next agent without resuming the saved conversation (the
     /// API model changed, and a conversation can't move between models).
     skip_resume: bool,
-    /// Jev (Phase 11): learning focus sites and handling requests about them.
-    jev_jobs: async_channel::Sender<jev_worker::Job>,
-    /// The latest learning line per site, while it learns.
-    jev_progress: std::collections::HashMap<String, String>,
-    /// The request Jev is working on: (id, text, site).
-    jev_pending: Option<(u64, String, String)>,
-    jev_next_id: u64,
-    /// Requests Jev answered, for Claude's context with the next message.
-    jev_context: Vec<String>,
+    jev: jev_learning::JevState,
     recap_preview: Option<share::Request>,
     read_exception: bool,
     /// The playbook (id) whose versions are listed in the site view.
     playbook_versions_open: Option<i64>,
     repair: Option<repair::Repair>,
-    routes: routes::Routes,
     order_task: Option<Task<()>>,
     order_operation: Option<String>,
     /// A chat whose Delete was clicked once and awaits the confirm click.
     confirm_delete: Option<chats::ChatId>,
     /// Rename, search and export (chat_tools.rs).
     chat_tools: chat_tools::ChatTools,
-    /// The agent's file changes, with undo and blame (change_log.rs).
-    change_log: change_log::ChangeLog,
     /// Where the file tools may work: for the files rail and for undo.
     files_cfg: Arc<rail_files::paths::Config>,
+    /// MCP servers from the user's config file, offered as tools.
+    mcp: rail_mcp::McpRail,
     /// The Workspace tab (workspace_tab.rs).
     workspace: workspace_tab::WorkspaceTab,
-    /// The active chat's messages.
-    items: Vec<Item>,
-    /// The agent's checklist for this chat (7.4), shown above the messages.
-    task_plan: Option<chats::TaskPlan>,
     preview: Option<agent_core::control::Plan>,
-    reviewed: agent_core::control::Plan,
-    receipts: Vec<chats::operations::Operation>,
     operation_filter: Option<String>,
-    pending_sentence: String,
-    page_labels: Vec<String>,
-    /// Index of the assistant item currently receiving streamed text.
-    streaming: Option<usize>,
-    stream_saved: Instant,
-    /// Context for a model that couldn't resume this chat; goes with the
-    /// next message.
-    pending_recap: Option<String>,
-    /// The last message sent, for resending after a failed resume.
-    last_sent: Option<String>,
-    /// Interrupt was pressed: send the queued steering once stopped.
-    interrupt_pending: bool,
-    /// How many of the newest queued messages came from Interrupt (or were
-    /// typed while stopping) and so were never handed to the agent.
-    interrupt_unsent: usize,
-    /// Stop was pressed and the agent hasn't finished stopping yet.
-    stopping: bool,
-    trace: Trace,
     expanded: HashSet<usize>,
-    approvals: Vec<PendingApproval>,
-    agent: Option<AgentHandle>,
-    settings: Settings,
     policy: Arc<Mutex<Policy>>,
-    busy: bool,
     /// Which keys are saved, for the home page (never the keys).
     home_keys: home::Keys,
     /// The home page asked for the chat box: focus it on the next render.
     focus_chat_pending: bool,
-    status: SharedString,
-    sidebar_open: bool,
-    /// Pop out: the sidebar is a tab in the browser's tab strip instead of
-    /// a column beside the page.
-    popped_out: bool,
-    /// The sidebar's width beside the page (sidebar_width.rs).
-    sidebar_width: f32,
-    sidebar_overlay: bool,
-    sidebar_side: SidebarSide,
-    sidebar_save_failed: bool,
-    /// The width changed by a drag that hasn't been saved yet.
-    width_unsaved: bool,
+    sidebar: preferences::SidebarLayout,
     /// The sidebar, as its own cached view (see [`SidebarView`]).
     sidebar_view: Option<Entity<SidebarView>>,
     /// The icon-only buttons and their names (tooltip.rs).
@@ -360,8 +331,6 @@ struct Shell {
     home_layout: Option<home::Layout>,
     homepage: preferences::Homepage,
     commands: Option<settings_tab::Commands>,
-    /// How learning a focus site last went this session, shown on its row.
-    jev_notes: std::collections::HashMap<String, String>,
     /// Favicons for History and Bookmarks rows.
     site_icons: site_icons::SiteIcons,
     needs_key: bool,
@@ -373,7 +342,6 @@ struct Shell {
     chat_focus: FocusHandle,
     trace_scroll: ScrollHandle,
     _subscriptions: Vec<Subscription>,
-    _events: Option<Task<()>>,
 }
 
 impl Shell {
@@ -392,13 +360,6 @@ impl Shell {
             .or_else(|| chats.open_chats().last().map(|c| c.id))
             .unwrap_or_else(|| chats.create());
         chats.mark_active(chat_id);
-        let items = load_items(&chats, chat_id);
-        let task_plan = chats.plan(chat_id);
-        let receipts = chats.operations(chat_id).unwrap_or_default();
-        let mut trace = Trace::open_chat(chat_id, chats.clone());
-        if let Some(err) = cleanup_error {
-            trace.push(Kind::Error, format!("Chat cleanup needs attention ({err})"), None);
-        }
         let input = cx.new(|cx| {
             let mut t = TextInput::new(idle_placeholder(BackendKind::ClaudeCode), cx);
             t.set_wrap(true, cx);
@@ -408,13 +369,6 @@ impl Shell {
         let (jev_jobs, jev_events) = jev_worker::spawn(store.clone());
         let browser = cx.new(|cx| BrowserPane::new(cef, store.clone(), requests, window, cx));
         let history_filter = cx.new(|cx| TextInput::new("Search history", cx));
-        let login_site = cx.new(|cx| TextInput::new("Site, e.g. sweetwater.com", cx));
-        let login_user = cx.new(|cx| TextInput::new("Username or email", cx));
-        let login_pass = cx.new(|cx| {
-            let mut t = TextInput::new("Password", cx);
-            t.set_masked(true, cx);
-            t
-        });
         let subscription = cx.subscribe(&input, |this: &mut Self, _, ev: &Submit, cx| this.submit(ev.0.clone(), cx));
         let filter_sub = cx.subscribe(&history_filter, |_: &mut Self, _, _: &Changed, cx| cx.notify());
         window.focus(&input.focus_handle(cx));
@@ -431,86 +385,58 @@ impl Shell {
         policy.set_focus_source(Arc::new(move || focus.focus_sites().into_iter().map(|f| f.site).collect()));
         let policy = Arc::new(Mutex::new(policy));
 
+        let mut chat = background::ChatSession::idle(
+            chat_id,
+            browser,
+            bridge.clone(),
+            change_log::ChangeLog::new(cx),
+            Settings::load(),
+            &chats,
+        );
+        if let Some(err) = cleanup_error {
+            chat.trace.push(Kind::Error, format!("Chat cleanup needs attention ({err})"), None);
+        }
         let mut shell = Self {
+            chat,
             background: Default::default(),
             background_event: false,
             watch_bridge: Arc::new(Mutex::new(bridge.clone())),
             ad_profile: ad_profile::Dashboard::new(),
             focus_handle: cx.focus_handle(),
             input,
-            browser,
-            bridge,
             store,
             history_filter,
-            can_continue: false,
-            login_form_open: false,
+            login: focus_tab::LoginForm::new(cx),
             site_view: None,
-            login_site,
-            login_user,
-            login_pass,
-            login_error: None,
             chats,
-            chat_id,
             chat_list_open: false,
-            model_menu_open: false,
-            model_menu_agent: None,
-            opencode_models: None,
+            model_menu: Default::default(),
             skip_resume: false,
-            jev_jobs,
-            jev_progress: Default::default(),
-            jev_pending: None,
-            jev_next_id: 1,
-            jev_context: Vec::new(),
+            jev: jev_learning::JevState::new(jev_jobs),
             recap_preview: None,
             read_exception: test_hooks::var("UNIBROW_TEST_STRICT").as_deref() == Some("once"),
             confirm_delete: None,
             playbook_versions_open: None,
             repair: None,
-            routes: Default::default(),
             order_task: None,
             order_operation: None,
             chat_tools,
-            change_log: change_log::ChangeLog::new(cx),
+            mcp: rail_mcp::McpRail::start(),
             files_cfg: Arc::new(rail_files::paths::Config::from_env(
                 rail_browser::workspace::ensure(),
                 rail_browser::workspace::Folder::Files.dir(),
             )),
             workspace,
-            items,
-            task_plan,
             preview: None,
-            reviewed: Default::default(),
-            receipts,
             operation_filter: None,
-            pending_sentence: String::new(),
-            page_labels: Vec::new(),
-            streaming: None,
-            stream_saved: Instant::now(),
-            pending_recap: None,
-            last_sent: None,
-            interrupt_pending: false,
-            interrupt_unsent: 0,
-            stopping: false,
-            trace,
             expanded: HashSet::new(),
-            approvals: Vec::new(),
-            agent: None,
-            settings: Settings::load(),
             policy,
-            busy: false,
             home_keys: home::Keys::default(),
             focus_chat_pending: false,
-            status: "".into(),
-            sidebar_open: true,
+            sidebar: preferences::SidebarLayout::load(),
             sidebar_view: None,
             icons: Default::default(),
             lists: Default::default(),
-            popped_out: false,
-            sidebar_width: sidebar_width::load(),
-            sidebar_overlay: preferences::sidebar_overlay(),
-            sidebar_side: preferences::sidebar_side(),
-            sidebar_save_failed: false,
-            width_unsaved: false,
             tab: SidebarTab::Chat,
             history_sub: HistorySub::Visits,
             settings_sub: Default::default(),
@@ -518,7 +444,6 @@ impl Shell {
             home_layout: None,
             homepage,
             commands: None,
-            jev_notes: Default::default(),
             site_icons: Default::default(),
             needs_key: false,
             recovery: desktop::Recovery::default(),
@@ -528,15 +453,14 @@ impl Shell {
             chat_focus: cx.focus_handle(),
             trace_scroll: ScrollHandle::new(),
             _subscriptions: vec![subscription, filter_sub],
-            _events: None,
         };
-        shell.subscribe_pane(&shell.browser.clone(), cx);
+        shell.subscribe_pane(&shell.chat.browser.clone(), cx);
         shell.init_ad_profile(cx);
         shell._subscriptions.extend(homepage_subs);
         shell._subscriptions.extend(chat_tools_subs);
         shell.refresh_placeholder(cx);
         shell.reload_changes();
-        let filter = shell.change_log.filter.clone();
+        let filter = shell.chat.change_log.filter.clone();
         shell._subscriptions.push(cx.subscribe(&filter, |_: &mut Self, _, _: &Changed, cx| cx.notify()));
         shell._subscriptions.extend(workspace_subs);
         shell.begin_recovery(window, cx);
@@ -545,10 +469,10 @@ impl Shell {
         shell.spawn_chat_test(window, cx);
         #[cfg(debug_assertions)]
         if let Some(port) = test_hooks::var("UNIBROW_TEST_REPEAT").and_then(|p| p.parse().ok()) {
-            rail_browser::tools::repeat_trial::spawn(shell.bridge.clone(), port);
+            rail_browser::tools::repeat_trial::spawn(shell.chat.bridge.clone(), port);
         }
-        if let Some(p) = shell.trace.path().cloned() {
-            shell.trace.push(Kind::Info, "Trace file opened", Some(p.display().to_string()));
+        if let Some(p) = shell.chat.trace.path().cloned() {
+            shell.chat.trace.push(Kind::Info, "Trace file opened", Some(p.display().to_string()));
         }
         // Test hook: saved chats to start with, "title|message;title|message".
         if let Some(spec) = test_hooks::var("UNIBROW_TEST_CHATS") {
@@ -602,7 +526,7 @@ impl Shell {
             cx.spawn(async move |this, cx| {
                 loop {
                     cx.background_executor().timer(std::time::Duration::from_millis(250)).await;
-                    if this.update(cx, |s, _| s.busy).unwrap_or(false) {
+                    if this.update(cx, |s, _| s.chat.busy).unwrap_or(false) {
                         break;
                     }
                 }
@@ -620,7 +544,7 @@ impl Shell {
                 cx.spawn(async move |this, cx| {
                     loop {
                         cx.background_executor().timer(std::time::Duration::from_millis(250)).await;
-                        if this.update(cx, |s, _| s.busy && (!on_wait || s.status.as_str() == "Running browser_wait")).unwrap_or(false) {
+                        if this.update(cx, |s, _| s.chat.busy && (!on_wait || s.chat.status.as_str() == "Running browser_wait")).unwrap_or(false) {
                             break;
                         }
                     }
@@ -644,7 +568,7 @@ impl Shell {
                 if let Some(site) = learning {
                     for _ in 0..720 {
                         cx.background_executor().timer(std::time::Duration::from_millis(250)).await;
-                        if !this.update(cx, |s, _| s.jev_progress.contains_key(&site)).unwrap_or(false) {
+                        if !this.update(cx, |s, _| s.jev.progress.contains_key(&site)).unwrap_or(false) {
                             break;
                         }
                     }
@@ -652,7 +576,7 @@ impl Shell {
                 for _ in 0..80 {
                     cx.background_executor().timer(std::time::Duration::from_millis(250)).await;
                     let ready = this
-                        .update(cx, |s, cx| !s.browser.read(cx).location().0.is_empty())
+                        .update(cx, |s, cx| !s.chat.browser.read(cx).location().0.is_empty())
                         .unwrap_or(false);
                     if ready {
                         break;
@@ -660,7 +584,7 @@ impl Shell {
                 }
                 let _ = this.update(cx, |s, cx| {
                     if s.needs_key {
-                        s.trace.push(Kind::Error, "Missing API key for this test backend", None);
+                        s.chat.trace.push(Kind::Error, "Missing API key for this test backend", None);
                     } else {
                         s.submit(task, cx);
                     }
@@ -676,19 +600,29 @@ impl Shell {
         self.trace_scroll.scroll_to_bottom();
     }
 
+    /// For new output from the agent: a list showing its end keeps showing
+    /// it. One the user has scrolled up in stays where they are reading.
+    fn follow_output(&self) {
+        for list in [&self.conv_scroll, &self.trace_scroll] {
+            if at_end(list.offset().y, list.max_offset().height) {
+                list.scroll_to_bottom();
+            }
+        }
+    }
+
     // ------------------------------------------------------------- views
 
     /// Pops the sidebar out into a tab of its own in the tab strip (shown
     /// at once), or back in beside the page.
     fn set_popped_out(&mut self, popped: bool, cx: &mut Context<Self>) {
-        if self.popped_out == popped {
+        if self.sidebar.popped_out == popped {
             return;
         }
         let view = self.sidebar_view(cx);
-        self.popped_out = popped;
-        self.sidebar_open = true;
+        self.sidebar.popped_out = popped;
+        self.sidebar.open = true;
         let tab = popped.then(|| AnyView::from(view));
-        self.browser.update(cx, |b, cx| b.set_sidebar_tab(tab, cx));
+        self.chat.browser.update(cx, |b, cx| b.set_sidebar_tab(tab, cx));
         cx.notify();
     }
 
@@ -705,16 +639,16 @@ impl Shell {
 
     fn toggle_sidebar(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // Out of the popped-out view, back to the sidebar beside the page.
-        if self.popped_out {
+        if self.sidebar.popped_out {
             self.set_popped_out(false, cx);
             return;
         }
-        self.sidebar_open = !self.sidebar_open;
-        if self.sidebar_open && self.tab == SidebarTab::Chat {
+        self.sidebar.open = !self.sidebar.open;
+        if self.sidebar.open && self.tab == SidebarTab::Chat {
             window.focus(&self.input.focus_handle(cx));
-        } else if !self.sidebar_open {
+        } else if !self.sidebar.open {
             // The focused chat input is going away; hand focus to the page.
-            window.focus(&self.browser.focus_handle(cx));
+            window.focus(&self.chat.browser.focus_handle(cx));
         }
         cx.notify();
     }
@@ -722,7 +656,7 @@ impl Shell {
     /// Puts an example request from the guide in the chat box.
     fn use_example(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.tab = SidebarTab::Chat;
-        self.sidebar_open = true;
+        self.sidebar.open = true;
         self.input.update(cx, |i, cx| i.set_text(text, cx));
         window.focus(&self.input.focus_handle(cx));
         cx.notify();
@@ -730,7 +664,7 @@ impl Shell {
 
     /// Opens the sidebar (if closed) on `tab`.
     fn show_tab(&mut self, tab: SidebarTab, window: &mut Window, cx: &mut Context<Self>) {
-        self.sidebar_open = true;
+        self.sidebar.open = true;
         self.select_tab(tab, window, cx);
     }
 
@@ -776,7 +710,7 @@ impl Shell {
                         .child(b)
                 }))
         };
-        let pending = (!self.approvals.is_empty() && self.tab != SidebarTab::Chat).then(|| self.approvals.len().to_string());
+        let pending = (!self.chat.approvals.is_empty() && self.tab != SidebarTab::Chat).then(|| self.chat.approvals.len().to_string());
         div()
             .flex()
             .items_end()
@@ -812,7 +746,7 @@ impl Shell {
                         cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::Settings, window, cx)),
                     )),
             )
-            .when(!self.popped_out, |d| d.child(self.pop_out_button(cx)))
+            .when(!self.sidebar.popped_out, |d| d.child(self.pop_out_button(cx)))
     }
 
     /// Pop out: the sidebar becomes a tab in the tab strip (whose × puts
@@ -833,15 +767,15 @@ impl Shell {
     }
 
     fn finish_sidebar_resize(&mut self, _: &gpui::MouseUpEvent, _: &mut Window, _: &mut Context<Self>) {
-        if std::mem::take(&mut self.width_unsaved) {
-            sidebar_width::save(self.sidebar_width);
+        if std::mem::take(&mut self.sidebar.width_unsaved) {
+            sidebar_width::save(self.sidebar.width);
         }
     }
 
     /// The strip on the sidebar's edge that opens and closes it.
     fn render_bumper(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let open = self.sidebar_open;
-        let attention = !open && !self.approvals.is_empty();
+        let open = self.sidebar.open;
+        let attention = !open && !self.chat.approvals.is_empty();
         div()
             .id("sidebar-bumper")
             .debug_selector(|| "sidebar-bumper".into())
@@ -853,8 +787,8 @@ impl Shell {
             .items_center()
             .justify_center()
             .bg(rgb(theme::PANE))
-            .when(self.sidebar_side == SidebarSide::Left, |d| d.border_r_1())
-            .when(self.sidebar_side == SidebarSide::Right, |d| d.border_l_1())
+            .when(self.sidebar.side == SidebarSide::Left, |d| d.border_r_1())
+            .when(self.sidebar.side == SidebarSide::Right, |d| d.border_l_1())
             .border_color(rgb(theme::RULE))
             .when(open, |d| d.cursor(gpui::CursorStyle::ResizeLeftRight))
             .when(!open, |d| d.cursor_pointer())
@@ -881,13 +815,13 @@ impl Shell {
     fn watch_fired(&mut self, f: browsing::WatchFired, cx: &mut Context<Self>) {
         let line = watcher::describe(&f);
         self.push(ItemKind::System, format!("◷ Watch: {line}\n{}", f.watch.url));
-        self.trace.push(Kind::Info, format!("Watch fired: {line}"), Some(f.watch.url.clone()));
+        self.chat.trace.push(Kind::Info, format!("Watch fired: {line}"), Some(f.watch.url.clone()));
         cx.notify();
     }
 
     fn open_url(&mut self, url: String, cx: &mut Context<Self>) {
         // Shows the page, also when the sidebar is a tab.
-        self.browser.update(cx, |b, cx| b.navigate(&url, cx));
+        self.chat.browser.update(cx, |b, cx| b.navigate(&url, cx));
     }
 
     fn small_button(id: SharedString, label: &'static str, active: bool) -> gpui::Stateful<gpui::Div> {
@@ -921,19 +855,19 @@ impl Shell {
             .flex()
             .flex_col()
             .h_full()
-            .bg(if self.sidebar_overlay && !self.popped_out {
+            .bg(if self.sidebar.overlay && !self.sidebar.popped_out {
                 gpui::rgba((theme::PANE << 8) | 0xd9)
             } else {
                 rgb(theme::PANE)
             })
             .relative()
             // Popped out: a centered column of readable width.
-            .when(self.popped_out, |d| d.w_full().max_w(px(POPPED_WIDTH)).border_x_1().border_color(rgb(theme::RULE)))
-            .when(!self.popped_out, |d| d.w(px(self.sidebar_width)).flex_none())
+            .when(self.sidebar.popped_out, |d| d.w_full().max_w(px(POPPED_WIDTH)).border_x_1().border_color(rgb(theme::RULE)))
+            .when(!self.sidebar.popped_out, |d| d.w(px(self.sidebar.width)).flex_none())
             .child(self.render_tabs(cx))
             .child(div().flex().flex_col().flex_1().min_h(px(0.)).child(body))
             .when(self.tab != SidebarTab::History || self.history_sub != HistorySub::AdProfile, |v| v.child(self.render_model_bar(cx)))
-            .when(self.model_menu_open, |d| {
+            .when(self.model_menu.open, |d| {
                 d.child(
                     // Clicking anywhere else closes the menu.
                     div()
@@ -942,17 +876,17 @@ impl Shell {
                         .inset_0()
                         .occlude()
                         .on_mouse_down_out(cx.listener(|this, _, _, cx| {
-                            this.model_menu_open = false;
+                            this.model_menu.open = false;
                             cx.notify();
                         }))
                         .on_click(cx.listener(|this, _, _, cx| {
-                            this.model_menu_open = false;
+                            this.model_menu.open = false;
                             cx.notify();
                         })),
                 )
                 .child(self.render_model_menu(cx))
             });
-        if !self.popped_out {
+        if !self.sidebar.popped_out {
             return column.into_any_element();
         }
         div().size_full().flex().justify_center().bg(rgb(theme::BG)).child(column).into_any_element()
@@ -971,9 +905,9 @@ impl Render for Shell {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.site_icons.release(window);
         self.update_access(window, cx);
-        if self.busy && self.browser.read(cx).agent_step != self.status {
-            self.browser.update(cx, |b, cx| {
-                b.agent_step = self.status.clone();
+        if self.chat.busy && self.chat.browser.read(cx).agent_step != self.chat.status {
+            self.chat.browser.update(cx, |b, cx| {
+                b.agent_step = self.chat.status.clone();
                 cx.notify();
             });
         }
@@ -984,23 +918,23 @@ impl Render for Shell {
         // Cached: page frames redraw the browser pane (and so this view),
         // but the sidebar only re-renders when the shell itself changes.
         // A fullscreen video gets the whole window.
-        let fullscreen = self.browser.read(cx).is_fullscreen();
+        let fullscreen = self.chat.browser.read(cx).is_fullscreen();
         // Popped out, the sidebar is a tab in the browser pane instead.
-        let dockable = !fullscreen && !self.popped_out;
-        let beside = dockable && !self.sidebar_overlay;
-        let overlay = (dockable && self.sidebar_overlay).then(|| {
-            let width = if self.sidebar_open { self.sidebar_width } else { 0. };
+        let dockable = !fullscreen && !self.sidebar.popped_out;
+        let beside = dockable && !self.sidebar.overlay;
+        let overlay = (dockable && self.sidebar.overlay).then(|| {
+            let width = if self.sidebar.open { self.sidebar.width } else { 0. };
             let style = StyleRefinement::default().w(px(width + BUMPER_WIDTH)).h_full();
             browser_pane::SidebarOverlay {
                 view: AnyView::from(view.clone()).cached(style),
                 width,
-                side: self.sidebar_side,
+                side: self.sidebar.side,
             }
         });
         // The active pane can change when switching chats.
-        self.browser.update(cx, |pane, _| pane.sidebar_overlay = overlay);
-        let sidebar = (self.sidebar_open && beside).then(|| {
-            AnyView::from(view).cached(StyleRefinement::default().w(px(self.sidebar_width)).h_full().flex_none())
+        self.chat.browser.update(cx, |pane, _| pane.sidebar_overlay = overlay);
+        let sidebar = (self.sidebar.open && beside).then(|| {
+            AnyView::from(view).cached(StyleRefinement::default().w(px(self.sidebar.width)).h_full().flex_none())
         });
 
         div()
@@ -1009,7 +943,7 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &ReviewFocus, window, cx| this.review_focus(window,cx)))
             .on_action(cx.listener(|this, _: &LargeText, window, cx| this.toggle_large(window,cx)))
             .on_action(cx.listener(|this, _: &PrintPage, _, cx| {
-                this.browser.update(cx, |b, cx| b.print_page(None, cx));
+                this.chat.browser.update(cx, |b, cx| b.print_page(None, cx));
             }))
             .on_action(cx.listener(|this, _: &ReopenTabs, _, cx| this.answer_recovery(true, cx)))
             .on_action(cx.listener(|this, _: &Quit, window, cx| {
@@ -1017,10 +951,10 @@ impl Render for Shell {
                 window.remove_window();
             }))
             .on_action(cx.listener(|this, _: &TakeOver, window, cx| {
-                this.browser.update(cx, |b, cx| b.take_over(window, cx))
+                this.chat.browser.update(cx, |b, cx| b.take_over(window, cx))
             }))
             .on_action(cx.listener(|this, _: &StopAgent, _, cx| {
-                if this.busy || this.sharing() {
+                if this.chat.busy || this.sharing() {
                     this.stop_agent("Stopped.", cx);
                 } else if this.needs_key {
                     this.end_agent(cx);
@@ -1033,16 +967,16 @@ impl Render for Shell {
             }))
             .on_action(|_: &tooltip::FocusNext, window, _| window.focus_next())
             .on_action(|_: &tooltip::FocusPrev, window, _| window.focus_prev())
-            .on_action(cx.listener(|this, _: &NewTab, window, cx| this.browser.update(cx, |b, cx| b.new_tab(window, cx))))
-            .on_action(cx.listener(|this, _: &CloseTab, _, cx| this.browser.update(cx, |b, cx| b.close_active_tab(cx))))
-            .on_action(cx.listener(|this, _: &NextTab, _, cx| this.browser.update(cx, |b, cx| b.cycle_tab(true, cx))))
-            .on_action(cx.listener(|this, _: &PrevTab, _, cx| this.browser.update(cx, |b, cx| b.cycle_tab(false, cx))))
-            .on_action(cx.listener(|this, _: &FindInPage, window, cx| this.browser.update(cx, |b, cx| b.open_find(window, cx))))
-            .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.browser.update(cx, |b, cx| b.zoom(1, cx))))
-            .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.browser.update(cx, |b, cx| b.zoom(-1, cx))))
-            .on_action(cx.listener(|this, _: &ZoomReset, _, cx| this.browser.update(cx, |b, cx| b.zoom(0, cx))))
+            .on_action(cx.listener(|this, _: &NewTab, window, cx| this.chat.browser.update(cx, |b, cx| b.new_tab(window, cx))))
+            .on_action(cx.listener(|this, _: &CloseTab, _, cx| this.chat.browser.update(cx, |b, cx| b.close_active_tab(cx))))
+            .on_action(cx.listener(|this, _: &NextTab, _, cx| this.chat.browser.update(cx, |b, cx| b.cycle_tab(true, cx))))
+            .on_action(cx.listener(|this, _: &PrevTab, _, cx| this.chat.browser.update(cx, |b, cx| b.cycle_tab(false, cx))))
+            .on_action(cx.listener(|this, _: &FindInPage, window, cx| this.chat.browser.update(cx, |b, cx| b.open_find(window, cx))))
+            .on_action(cx.listener(|this, _: &ZoomIn, _, cx| this.chat.browser.update(cx, |b, cx| b.zoom(1, cx))))
+            .on_action(cx.listener(|this, _: &ZoomOut, _, cx| this.chat.browser.update(cx, |b, cx| b.zoom(-1, cx))))
+            .on_action(cx.listener(|this, _: &ZoomReset, _, cx| this.chat.browser.update(cx, |b, cx| b.zoom(0, cx))))
             .on_action(cx.listener(|this, _: &FocusAddress, window, cx| {
-                this.browser.update(cx, |b, cx| b.focus_address(window, cx))
+                this.chat.browser.update(cx, |b, cx| b.focus_address(window, cx))
             }))
             .on_action(cx.listener(|this, _: &ShowChat, window, cx| this.show_tab(SidebarTab::Chat, window, cx)))
             .on_action(cx.listener(|this, _: &ShowAdProfile, window, cx| {
@@ -1056,22 +990,22 @@ impl Render for Shell {
                 this.show_tab(SidebarTab::History, window, cx)
             }))
             .on_action(cx.listener(|this, _: &ShowExplained, _, cx| {
-                this.sidebar_open = true;
+                this.sidebar.open = true;
                 this.show_settings(settings_tab::SettingsSub::Explained, cx)
             }))
             .on_action(cx.listener(|this, _: &ShowSettings, window, cx| this.show_tab(SidebarTab::Settings, window, cx)))
             .on_action(cx.listener(|this, _: &ShowWorkspace, window, cx| this.show_tab(SidebarTab::Workspace, window, cx)))
-            .on_action(cx.listener(|this, _: &TogglePopOut, _, cx| this.set_popped_out(!this.popped_out, cx)))
+            .on_action(cx.listener(|this, _: &TogglePopOut, _, cx| this.set_popped_out(!this.sidebar.popped_out, cx)))
             // Dragging the bumper: the sidebar's edge follows the pointer.
             .on_drag_move(cx.listener(|this, e: &gpui::DragMoveEvent<sidebar_width::Resize>, window, cx| {
-                let distance = match this.sidebar_side {
+                let distance = match this.sidebar.side {
                     SidebarSide::Left => e.event.position.x,
                     SidebarSide::Right => window.viewport_size().width - e.event.position.x,
                 };
                 let w = sidebar_width::clamp(f32::from(distance) - BUMPER_WIDTH / 2.);
-                if w != this.sidebar_width {
-                    this.sidebar_width = w;
-                    this.width_unsaved = true;
+                if w != this.sidebar.width {
+                    this.sidebar.width = w;
+                    this.sidebar.width_unsaved = true;
                     cx.notify();
                 }
             }))
@@ -1084,10 +1018,10 @@ impl Render for Shell {
             .children(self.review_panel(cx))
             .child(
                 div().flex().flex_1().min_h(px(0.)).w_full()
-                    .when(beside && self.sidebar_side == SidebarSide::Right, |d| d.flex_row_reverse())
+                    .when(beside && self.sidebar.side == SidebarSide::Right, |d| d.flex_row_reverse())
                     .children(sidebar)
                     .when(beside, |d| d.child(self.render_bumper(cx)))
-                    .child(self.browser.clone()),
+                    .child(self.chat.browser.clone()),
             )
     }
 }
@@ -1168,10 +1102,10 @@ impl Render for SidebarView {
     fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         self.shell
             .update(cx, |shell, cx| {
-                if shell.sidebar_overlay && !shell.popped_out {
+                if shell.sidebar.overlay && !shell.sidebar.popped_out {
                     div().flex().size_full()
-                        .when(shell.sidebar_side == SidebarSide::Right, |d| d.flex_row_reverse())
-                        .when(shell.sidebar_open, |d| d.child(shell.render_sidebar(cx)))
+                        .when(shell.sidebar.side == SidebarSide::Right, |d| d.flex_row_reverse())
+                        .when(shell.sidebar.open, |d| d.child(shell.render_sidebar(cx)))
                         .child(shell.render_bumper(cx))
                         .into_any_element()
                 } else {

@@ -190,6 +190,24 @@ pub enum Request {
 }
 
 impl Request {
+    /// The tool that sent this has stopped waiting for the answer (it
+    /// timed out, or its turn was stopped). Acting on it now would be an
+    /// action nobody asked for any more.
+    pub fn abandoned(&self) -> bool {
+        match self {
+            Request::Tabs { reply, .. } => reply.is_canceled(),
+            Request::Cdp { reply, .. } | Request::BgCdp { reply, .. } => reply.is_canceled(),
+            Request::Navigate { reply, .. } | Request::Nav { reply, .. } | Request::Dialog { reply, .. } => reply.is_canceled(),
+            Request::State { reply, .. } | Request::BgState { reply, .. } => reply.is_canceled(),
+            Request::Downloads { reply } => reply.is_canceled(),
+            Request::SavePdf { done, .. } => done.is_canceled(),
+            Request::Handoff { reply, .. } => reply.is_canceled(),
+            Request::BgOpen { reply, .. } => reply.is_canceled(),
+            // Nothing waits on these.
+            Request::Highlight { .. } | Request::ShowCode { .. } | Request::BgClose { .. } => false,
+        }
+    }
+
     /// Requests that don't act on the agent's tab: background pages, and
     /// looking at a tab by id (`browser_view_tabs`).
     pub fn is_background(&self) -> bool {

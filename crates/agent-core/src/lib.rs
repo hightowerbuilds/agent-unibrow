@@ -23,6 +23,7 @@ pub mod models;
 mod prompt;
 mod sse;
 mod steering;
+pub mod stdio;
 
 pub use client::ModelConfig;
 pub use steering::Steering;
@@ -187,6 +188,9 @@ pub enum AgentEvent {
         reason: String,
         /// Screenshot of what's about to happen, when the tool has one.
         image: Option<router::ToolImage>,
+        /// What "always allow" would cover ([`router::kind`]); empty when
+        /// it covers the tool as a whole.
+        kind: &'static str,
         respond: ApprovalSender,
     },
     ApprovalDecided { id: String, name: String, approval: Approval },

@@ -692,6 +692,8 @@ struct MoveFile(Arc<Config>);
 struct DeleteFile(Arc<Config>);
 
 impl WriteFile {
+    const NAME: &'static str = "file_write";
+
     fn plan(cfg: Arc<Config>, input: Value) -> Result<Plan, String> {
         check_keys(&input, &["path", "content", "overwrite"])?;
         let path = paths::resolve(&cfg, arg(&input, "path")?, Last::Follow, Use::Change)?;
@@ -787,7 +789,7 @@ impl WriteFile {
 
 impl Tool for WriteFile {
     fn name(&self) -> &'static str {
-        "file_write"
+        Self::NAME
     }
     fn description(&self) -> &'static str {
         "Create a text file on the user's computer, or replace one (overwrite: true). Missing folders on the way \
@@ -820,11 +822,13 @@ impl Tool for WriteFile {
     }
     fn call_with(&self, input: Value, ctx: ToolContext) -> BoxFuture<'static, ToolResult> {
         let cfg = self.0.clone();
-        run_plan(self.name(), move || Self::plan(cfg, input), ctx)
+        run_plan(Self::NAME, move || Self::plan(cfg, input), ctx)
     }
 }
 
 impl EditFile {
+    const NAME: &'static str = "file_edit";
+
     fn plan(cfg: Arc<Config>, input: Value) -> Result<Plan, String> {
         check_keys(&input, &["path", "old_text", "new_text", "replace_all"])?;
         let path = paths::resolve(&cfg, arg(&input, "path")?, Last::Follow, Use::Change)?;
@@ -864,7 +868,7 @@ impl EditFile {
 
 impl Tool for EditFile {
     fn name(&self) -> &'static str {
-        "file_edit"
+        Self::NAME
     }
     fn description(&self) -> &'static str {
         "Change part of a text file on the user's computer: replaces old_text, which must match the file exactly \
@@ -896,11 +900,13 @@ impl Tool for EditFile {
     }
     fn call_with(&self, input: Value, ctx: ToolContext) -> BoxFuture<'static, ToolResult> {
         let cfg = self.0.clone();
-        run_plan(self.name(), move || Self::plan(cfg, input), ctx)
+        run_plan(Self::NAME, move || Self::plan(cfg, input), ctx)
     }
 }
 
 impl MakeDir {
+    const NAME: &'static str = "file_mkdir";
+
     fn plan(cfg: Arc<Config>, input: Value) -> Result<Plan, String> {
         check_keys(&input, &["path"])?;
         let path = paths::resolve(&cfg, arg(&input, "path")?, Last::Follow, Use::Change)?;
@@ -928,7 +934,7 @@ impl MakeDir {
 
 impl Tool for MakeDir {
     fn name(&self) -> &'static str {
-        "file_mkdir"
+        Self::NAME
     }
     fn description(&self) -> &'static str {
         "Create a folder (and any missing folders above it) on the user's computer. The user approves it, \
@@ -953,11 +959,13 @@ impl Tool for MakeDir {
     }
     fn call_with(&self, input: Value, ctx: ToolContext) -> BoxFuture<'static, ToolResult> {
         let cfg = self.0.clone();
-        run_plan(self.name(), move || Self::plan(cfg, input), ctx)
+        run_plan(Self::NAME, move || Self::plan(cfg, input), ctx)
     }
 }
 
 impl MoveFile {
+    const NAME: &'static str = "file_move";
+
     fn plan(cfg: Arc<Config>, input: Value) -> Result<Plan, String> {
         check_keys(&input, &["from", "to"])?;
         let from = paths::resolve(&cfg, arg(&input, "from")?, Last::Keep, Use::Remove)?;
@@ -1009,7 +1017,7 @@ impl MoveFile {
 
 impl Tool for MoveFile {
     fn name(&self) -> &'static str {
-        "file_move"
+        Self::NAME
     }
     fn description(&self) -> &'static str {
         "Move or rename a file or folder on the user's computer. If “to” is an existing folder, the item goes \
@@ -1037,11 +1045,13 @@ impl Tool for MoveFile {
     }
     fn call_with(&self, input: Value, ctx: ToolContext) -> BoxFuture<'static, ToolResult> {
         let cfg = self.0.clone();
-        run_plan(self.name(), move || Self::plan(cfg, input), ctx)
+        run_plan(Self::NAME, move || Self::plan(cfg, input), ctx)
     }
 }
 
 impl DeleteFile {
+    const NAME: &'static str = "file_delete";
+
     fn plan(cfg: Arc<Config>, input: Value) -> Result<Plan, String> {
         check_keys(&input, &["path"])?;
         let path = paths::resolve(&cfg, arg(&input, "path")?, Last::Keep, Use::Remove)?;
@@ -1081,7 +1091,7 @@ impl DeleteFile {
 
 impl Tool for DeleteFile {
     fn name(&self) -> &'static str {
-        "file_delete"
+        Self::NAME
     }
     fn description(&self) -> &'static str {
         "Delete a file or folder on the user's computer by moving it to the desktop Trash (it can be restored \
@@ -1106,7 +1116,7 @@ impl Tool for DeleteFile {
     }
     fn call_with(&self, input: Value, ctx: ToolContext) -> BoxFuture<'static, ToolResult> {
         let cfg = self.0.clone();
-        run_plan(self.name(), move || Self::plan(cfg, input), ctx)
+        run_plan(Self::NAME, move || Self::plan(cfg, input), ctx)
     }
 }
 

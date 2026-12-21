@@ -46,10 +46,10 @@ pub(super) fn names_app_page(input: &Value) -> bool {
 }
 
 impl Tool for NotOnAppPages {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         self.inner.name()
     }
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         self.inner.description()
     }
     fn input_schema(&self) -> Value {
@@ -57,6 +57,9 @@ impl Tool for NotOnAppPages {
     }
     fn effect(&self) -> Effect {
         self.inner.effect()
+    }
+    fn interruptible(&self) -> bool {
+        self.inner.interruptible()
     }
     fn describe_call(&self, input: &Value) -> String {
         self.inner.describe_call(input)
@@ -88,4 +91,12 @@ impl Tool for NotOnAppPages {
             injection::guard(inner.call_with(input, ctx)).await
         })
     }
+}
+
+#[test]
+fn the_registered_wait_can_still_be_interrupted() {
+    let (bridge, _requests) = crate::bridge::channel();
+    let registered = tools(bridge, Arc::new(browsing::Browsing::in_memory()), None);
+    let interruptible: Vec<_> = registered.iter().filter(|t| t.interruptible()).map(|t| t.name()).collect();
+    assert_eq!(interruptible, ["browser_wait"]);
 }

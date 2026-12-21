@@ -119,8 +119,8 @@ impl Routes {
 
 impl Shell {
     pub(super) fn start_metrics(&mut self, kind: &'static str, cx: &Context<Self>) {
-        if let Some(site) = site_of(&self.browser.read(cx).location().0).filter(|s| self.store.is_focused(s)) {
-            self.routes.start(site, kind)
+        if let Some(site) = site_of(&self.chat.browser.read(cx).location().0).filter(|s| self.store.is_focused(s)) {
+            self.chat.routes.start(site, kind)
         }
     }
 }

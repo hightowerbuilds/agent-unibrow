@@ -75,7 +75,7 @@ fn click(cx: &mut VisualTestContext, selector: &'static str) {
 }
 
 fn traced(shell: &Entity<Shell>, cx: &mut VisualTestContext, text: &str) -> usize {
-    shell.read_with(cx, |s, _| s.trace.entries().iter().filter(|e| e.summary.contains(text)).count())
+    shell.read_with(cx, |s, _| s.chat.trace.entries().iter().filter(|e| e.summary.contains(text)).count())
 }
 
 #[gpui::test]
@@ -83,14 +83,14 @@ fn trial_notes_stay_in_the_trace_and_never_become_keys_or_prompts(cx: &mut TestA
     let _serial = serial();
     let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
     shell.update(cx, |s, cx| {
-        s.trace.push(Kind::User, "Find a book", None);
+        s.chat.trace.push(Kind::User, "Find a book", None);
         s.needs_key = true;
         for _ in 0..2 {
             s.submit("/trial helped S07-2 password: hunter2".into(), cx);
         }
         assert!(s.needs_key);
-        assert!(s.items.iter().all(|i| !i.text.contains("hunter2")));
-        let event = s.trace.entries().iter().find(|e| e.summary == "Trial outcome").unwrap();
+        assert!(s.chat.items.iter().all(|i| !i.text.contains("hunter2")));
+        let event = s.chat.trace.entries().iter().find(|e| e.summary == "Trial outcome").unwrap();
         let detail = event.detail.as_deref().unwrap();
         assert!(detail.contains("S07-2") && !detail.contains("hunter2"));
     });
@@ -120,7 +120,7 @@ fn learn_with_jev_button_starts_learning_and_says_how_it_went(cx: &mut TestAppCo
 
     // Progress shows on the row while it learns.
     shell.update(cx, |s, cx| {
-        s.jev_progress.insert("example.com".into(), "Starting…".into());
+        s.jev.progress.insert("example.com".into(), "Starting…".into());
         s.jev_event(jev_worker::Event::Progress { site: "example.com".into(), line: "Looking for the search box".into() }, cx);
         cx.notify();
     });
@@ -148,11 +148,11 @@ fn learn_with_jev_button_starts_learning_and_says_how_it_went(cx: &mut TestAppCo
 
     // Success replaces the error.
     shell.update(cx, |s, cx| {
-        s.jev_progress.insert("example.com".into(), "Starting…".into());
+        s.jev.progress.insert("example.com".into(), "Starting…".into());
         s.jev_event(jev_worker::Event::Learned { site: "example.com".into(), result: Ok(vec!["find products"]) }, cx);
         cx.notify();
     });
-    assert_eq!(shell.read_with(cx, |s, _| s.jev_notes.get("example.com").cloned()), None);
+    assert_eq!(shell.read_with(cx, |s, _| s.jev.notes.get("example.com").cloned()), None);
 
     // Strict reads: the click can't start learning, and the row says so.
     shell.update(cx, |s, _| s.policy.lock().unwrap().set_strict_reads(true).expect("policy saved"));
@@ -172,7 +172,7 @@ fn focus_row_keeps_its_buttons_in_a_narrow_sidebar(cx: &mut TestAppContext) {
     store.add_focus("a-rather-long-site-name.example.com", "A site with a long name");
     let (shell, cx) = open(cx, store);
     shell.update(cx, |s, cx| {
-        s.sidebar_width = sidebar_width::MIN;
+        s.sidebar.width = sidebar_width::MIN;
         cx.notify();
     });
     click(cx, "tab-focus");
@@ -217,7 +217,7 @@ fn chat_placeholder_names_the_agent_chosen_now(cx: &mut TestAppContext) {
         cx2.run_until_parked();
         (again, cx2)
     };
-    assert_eq!(again.read_with(cx, |s, _| s.settings.backend), BackendKind::Codex);
+    assert_eq!(again.read_with(cx, |s, _| s.chat.settings.backend), BackendKind::Codex);
     assert_eq!(placeholder(&again, cx), "Ask Codex to do something…");
 
     // And back.
@@ -295,11 +295,11 @@ fn settings_tab_holds_models_credentials_preferences_and_explained(cx: &mut Test
     click(cx, "appearance-large");
     assert_ne!(shell.read_with(cx, |s, _| s.access.large), large);
     click(cx, "appearance-large");
-    let before = shell.read_with(cx, |s, _| s.sidebar_width);
+    let before = shell.read_with(cx, |s, _| s.sidebar.width);
     click(cx, "appearance-wider");
-    assert_eq!(shell.read_with(cx, |s, _| s.sidebar_width), sidebar_width::clamp(before + 40.));
+    assert_eq!(shell.read_with(cx, |s, _| s.sidebar.width), sidebar_width::clamp(before + 40.));
     click(cx, "appearance-width-reset");
-    assert_eq!(shell.read_with(cx, |s, _| s.sidebar_width), sidebar_width::DEFAULT);
+    assert_eq!(shell.read_with(cx, |s, _| s.sidebar.width), sidebar_width::DEFAULT);
     click(cx, "appearance-compact");
     assert!(home::Layout::load().compact);
     click(cx, "appearance-roomy");
@@ -320,7 +320,7 @@ fn inside(inner: Bounds<Pixels>, outer: Bounds<Pixels>) -> bool {
 fn control_bar_says_who_has_the_page_and_passes_it_both_ways(cx: &mut TestAppContext) {
     let _serial = serial();
     let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
-    let browser = shell.read_with(cx, |s, _| s.browser.clone());
+    let browser = shell.read_with(cx, |s, _| s.chat.browser.clone());
     assert_eq!(browser.read_with(cx, |b, _| b.control()), None);
 
     let message = "Sign in to your account on this page with your own password, then come back here.";
@@ -361,10 +361,10 @@ fn control_bar_says_who_has_the_page_and_passes_it_both_ways(cx: &mut TestAppCon
             assert!(inside(bounds(cx, selector), bar), "{selector} at {width}");
         }
         click(cx, "agent-takeover");
-        assert!(shell.read_with(cx, |s, _| s.stopping && s.can_continue), "taking over stops the agent");
+        assert!(shell.read_with(cx, |s, _| s.chat.stopping && s.chat.can_continue), "taking over stops the agent");
         // The backend confirms the stop (none is running a turn here).
         shell.update(cx, |s, cx| {
-            s.stopping = false;
+            s.chat.stopping = false;
             s.set_busy(false, "", cx);
         });
         assert_eq!(browser.read_with(cx, |b, _| b.control()), Some(Control::You));
@@ -372,9 +372,9 @@ fn control_bar_says_who_has_the_page_and_passes_it_both_ways(cx: &mut TestAppCon
         let (go, keep) = (bounds(cx, "agent-continue"), bounds(cx, "control-keep"));
         assert!(inside(go, bar) && inside(keep, bar) && !go.intersects(&keep), "at {width}: {go:?} {keep:?} in {bar:?}");
         // The chat's own Continue button follows the same state.
-        assert!(shell.read_with(cx, |s, _| s.can_continue));
+        assert!(shell.read_with(cx, |s, _| s.chat.can_continue));
         click(cx, "control-keep");
-        assert!(!shell.read_with(cx, |s, _| s.can_continue));
+        assert!(!shell.read_with(cx, |s, _| s.chat.can_continue));
         assert_eq!(browser.read_with(cx, |b, _| b.control()), None);
     }
 }
@@ -443,7 +443,7 @@ fn ad_dashboard_is_native_and_opt_in(cx: &mut TestAppContext) {
     cx.simulate_resize(size(px(1100.), px(1100.)));
     click(cx, "tab-history");
     click(cx, "ad-open");
-    assert!(shell.read_with(cx, |s, _| s.popped_out && s.history_sub == HistorySub::AdProfile));
+    assert!(shell.read_with(cx, |s, _| s.sidebar.popped_out && s.history_sub == HistorySub::AdProfile));
     let path = Browsing::default_path().with_file_name("ad-profile.sqlite3");
     assert!(!path.exists());
     cx.simulate_resize(size(px(760.), px(920.)));
@@ -468,7 +468,7 @@ fn ad_dashboard_is_native_and_opt_in(cx: &mut TestAppContext) {
             .unwrap()
     };
     assert_eq!(count(), 0, "no backfill");
-    let browser = shell.read_with(cx, |s, _| s.browser.clone());
+    let browser = shell.read_with(cx, |s, _| s.chat.browser.clone());
     let visit = |cx: &mut VisualTestContext| {
         browser.update(cx, |_, cx| {
             cx.emit(ad_profile::Observation::from_url("https://reverb.com/cart").unwrap())
@@ -522,44 +522,44 @@ fn running_chats_keep_separate_pages_replies_and_approvals(cx: &mut TestAppConte
     let (first, pane) = shell.update(cx, |s, cx| {
         s.push(ItemKind::User, "First chat".into());
         s.set_busy(true, "Reading", cx);
-        (s.chat_id, s.browser.clone())
+        (s.chat.chat_id, s.chat.browser.clone())
     });
     redraw(cx);
     click(cx, "chat-new");
     shell.update(cx, |s, cx| {
-        let second = s.chat_id;
+        let second = s.chat.chat_id;
         assert_ne!(first, second);
-        assert_ne!(pane, s.browser);
+        assert_ne!(pane, s.chat.browser);
         s.push(ItemKind::User, "Second chat".into());
         s.set_busy(true, "Working", cx);
         s.route_event(first, AgentEvent::TextDelta("First reply. ".into()), cx);
         let request = |respond| AgentEvent::ApprovalNeeded {
             id: "approval-1".into(), name: "browser_click".into(), reason: "Test".into(),
-            description: "Test".into(), image: None, respond,
+            description: "Test".into(), image: None, kind: "", respond,
         };
         let (one, mut answer_one) = futures::channel::oneshot::channel();
         let (two, mut answer_two) = futures::channel::oneshot::channel();
         s.route_event(first, request(one), cx);
-        assert!(s.approvals.is_empty());
+        assert!(s.chat.approvals.is_empty());
         assert!(s.background[&first].waiting(cx));
         s.route_event(second, request(two), cx);
-        let stale = s.approvals[0].id.clone();
-        assert!(s.items.iter().all(|i| !i.text.contains("First reply")));
+        let stale = s.chat.approvals[0].id.clone();
+        assert!(s.chat.items.iter().all(|i| !i.text.contains("First reply")));
         s.close_chat(first, true, cx);
         assert!(s.chats.get(first).is_some());
         s.switch_chat(first, cx);
-        assert_eq!(s.browser, pane);
-        assert!(s.items.iter().any(|i| i.text.contains("First reply")));
+        assert_eq!(s.chat.browser, pane);
+        assert!(s.chat.items.iter().any(|i| i.text.contains("First reply")));
         s.resolve(&stale, Approval::Approve, cx);
         assert_eq!(answer_one.try_recv().unwrap(), None);
-        let id = s.approvals[0].id.clone();
+        let id = s.chat.approvals[0].id.clone();
         s.resolve(&id, Approval::Deny, cx);
         assert_eq!(answer_one.try_recv().unwrap(), Some(Approval::Deny));
         assert_eq!(answer_two.try_recv().unwrap(), None);
         s.route_event(second, AgentEvent::Done {
             stop_reason: "cancelled".into(), model: None, usage: serde_json::Value::Null,
         }, cx);
-        assert!(s.busy);
+        assert!(s.chat.busy);
         assert!(!s.background[&second].busy);
         s.prepare_exit(cx);
     });
@@ -585,7 +585,7 @@ fn sidebar_overlay_keeps_the_page_width_and_remembers_the_choice(cx: &mut TestAp
     assert_eq!(bounds(cx, "unavailable-page"), overlay);
     assert!(preferences::sidebar_overlay());
     click(cx, "sidebar-bumper");
-    assert!(!shell.read_with(cx, |s, _| s.sidebar_open));
+    assert!(!shell.read_with(cx, |s, _| s.sidebar.open));
     assert_eq!(bounds(cx, "sidebar-bumper").left(), px(0.));
     assert_eq!(bounds(cx, "unavailable-page"), overlay);
     click(cx, "sidebar-bumper");
@@ -627,7 +627,7 @@ fn right_sidebar_resizes_from_its_inner_edge_in_both_layouts(cx: &mut TestAppCon
         let resized = bounds(cx, "unavailable-page");
         assert_eq!(resized.right(), page.right() - px(if overlay { 0. } else { 60. }));
         click(cx, "sidebar-bumper");
-        assert!(!shell.read_with(cx, |s, _| s.sidebar_open));
+        assert!(!shell.read_with(cx, |s, _| s.sidebar.open));
         assert_eq!(bounds(cx, "sidebar-bumper").right(), px(1300.));
         assert_eq!(bounds(cx, "unavailable-page").right(), px(1300. - BUMPER_WIDTH));
         click(cx, "sidebar-bumper");
@@ -638,4 +638,190 @@ fn right_sidebar_resizes_from_its_inner_edge_in_both_layouts(cx: &mut TestAppCon
     assert!(preferences::sidebar_overlay());
     assert_eq!(bounds(cx, "sidebar-bumper").left(), px(420.));
     click(cx, "appearance-overlay");
+}
+
+#[gpui::test]
+fn replies_stream_at_once_and_unsupported_claims_get_a_note_beside_them(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
+    shell.update(cx, |s, _| {
+        let reply = |s: &Shell| s.chat.streaming.map(|i| s.chat.items[i].text.clone()).unwrap_or_default();
+        // Text shows before its sentence ends.
+        s.stream_agent_text("Your order was pla");
+        assert_eq!(reply(s), "Your order was pla");
+        s.stream_agent_text("ced on March 3.");
+        assert_eq!(reply(s), "Your order was placed on March 3.");
+        // The sentence stays as written; the note lands after it, before
+        // the text that follows.
+        s.stream_agent_text(" It ships Friday.\n- Email sent.\nBye");
+        let text = reply(s);
+        assert!(text.starts_with("Your order was placed on March 3. (Not confirmed"), "{text}");
+        assert!(text.contains(") It ships Friday.\n- Email sent.\nBye"), "{text}");
+        assert_eq!(text.matches("(Not confirmed").count(), 1, "the same note shows once per reply");
+        // A claim in the last sentence is checked when the reply ends.
+        s.end_stream();
+        s.stream_agent_text("Reference ABC-456. I paid $17.99.");
+        assert_eq!(reply(s), "Reference ABC-456. I paid $17.99.");
+        let last = s.chat.items.len();
+        s.end_stream();
+        assert!(s.chat.items[last - 1].text.starts_with("Reference ABC-456. I paid $17.99. (Not confirmed"));
+    });
+}
+
+#[gpui::test]
+fn replies_draw_markdown_and_new_output_leaves_a_reader_where_they_are(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
+    shell.update(cx, |s, cx| {
+        s.push(ItemKind::User, "Is **this** bold?".into());
+        s.stream_agent_text("The total is **$24.50**. See [the order](https://shop.test/o/7).");
+        s.end_stream();
+        // What you type is drawn as typed; a reply's markers are applied.
+        let n = s.chat.items.len();
+        assert_eq!(s.chat.items[n - 2].display(), "Is **this** bold?");
+        assert_eq!(s.chat.items[n - 1].display(), "The total is $24.50. See the order.");
+        assert_eq!(s.chat.items[n - 1].shown().link_at(28), Some("https://shop.test/o/7"));
+        assert_eq!(s.chat.items[n - 1].shown().link_at(3), None);
+        // Copy message keeps the reply as the agent wrote it.
+        assert!(s.chat.items[n - 1].text.contains("**$24.50**"));
+        for i in 0..80 {
+            s.push(ItemKind::Assistant, format!("Line {i} of a long chat."));
+        }
+        s.scroll_to_bottom();
+        cx.notify();
+    });
+    redraw(cx);
+    let (offset, max) = shell.read_with(cx, |s, _| (s.conv_scroll.offset().y, s.conv_scroll.max_offset().height));
+    assert!(max > px(200.) && at_end(offset, max), "a long chat opens at its end ({offset:?} of {max:?})");
+
+    // At the end: new output keeps the end in view.
+    shell.update(cx, |s, cx| s.on_event(AgentEvent::TextDelta("More text.\n\nAnd more.\n\nAnd more.".into()), cx));
+    redraw(cx);
+    let (offset, grown) = shell.read_with(cx, |s, _| (s.conv_scroll.offset().y, s.conv_scroll.max_offset().height));
+    assert!(grown > max && at_end(offset, grown));
+
+    // Scrolled up to read: new output doesn't pull the view back down.
+    let up = gpui::point(px(0.), px(-40.));
+    shell.update(cx, |s, cx| {
+        s.conv_scroll.set_offset(up);
+        cx.notify();
+    });
+    redraw(cx);
+    shell.update(cx, |s, cx| s.on_event(AgentEvent::TextDelta(" Still more.\n\nAnd more.".into()), cx));
+    redraw(cx);
+    assert_eq!(shell.read_with(cx, |s, _| s.conv_scroll.offset()), up);
+}
+
+#[gpui::test]
+fn tool_definitions_stay_within_their_budget(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
+    let registry = shell.update(cx, |s, _| {
+        let mut registry = Registry::new();
+        s.register_normal_tools(&mut registry);
+        registry
+    });
+    // Every definition goes to the model on every turn. This is the set a
+    // test profile gets (no Gmail, Calendar or shopping): 52 tools and
+    // about 42,000 characters on 20 December 2026. A new tool or a longer
+    // description should be a decision, so the limits sit just above that.
+    let sizes: Vec<(String, usize)> = registry
+        .definitions(false)
+        .iter()
+        .map(|d| (d["name"].as_str().unwrap_or_default().to_owned(), d.to_string().len()))
+        .collect();
+    let total: usize = sizes.iter().map(|s| s.1).sum();
+    assert!(sizes.len() <= 54, "{} tools", sizes.len());
+    assert!(total <= 44_000, "{total} characters of tool definitions");
+    let (longest, size) = sizes.iter().max_by_key(|s| s.1).unwrap();
+    assert!(*size <= 4_000, "{longest} takes {size} characters");
+}
+
+#[gpui::test]
+fn a_turn_is_shown_and_recorded_from_its_first_tool_call_to_its_end(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
+    shell.update(cx, |s, cx| {
+        let kinds = |s: &Shell, from: usize| s.chat.trace.entries()[from..].iter().map(|e| e.kind).collect::<Vec<_>>();
+        let result = |ok| AgentEvent::ToolResult {
+            id: "t1".into(), name: "browser_click".into(), ok, summary: "Clicked".into(), content: "Page: Cart".into(),
+            evidence: Vec::new(), page_labels: Vec::new(), changes: Vec::new(),
+        };
+        let ask = |id: &str, respond| AgentEvent::ApprovalNeeded {
+            id: id.into(), name: "browser_click".into(), description: "Click Send".into(), reason: "This sends".into(),
+            image: None, kind: router::kind::SEND, respond,
+        };
+        s.push(ItemKind::User, "Send it".into());
+        let start = s.chat.trace.entries().len();
+        s.on_event(AgentEvent::TurnStarted, cx);
+        assert!(s.chat.busy, "a turn the agent starts on its own still shows as working");
+        s.on_event(AgentEvent::TextDelta("Looking at the page.".into()), cx);
+        s.on_event(AgentEvent::ToolCall { id: "t1".into(), name: "browser_click".into(), input: serde_json::json!({"ref": "e5"}) }, cx);
+        assert_eq!(s.chat.streaming, None, "a tool call ends the reply being written");
+        assert_eq!(s.chat.status.as_ref(), "Running browser_click");
+
+        // The card waits for the user, and their answer goes to the tool.
+        let (respond, mut answer) = futures::channel::oneshot::channel();
+        s.on_event(ask("a1", respond), cx);
+        assert_eq!(s.chat.status.as_ref(), "Waiting for your approval");
+        let card = &s.chat.approvals[0];
+        assert_eq!((card.kind, card.reason.as_str()), (router::kind::SEND, "This sends"));
+        let id = card.id.clone();
+        s.resolve(&id, Approval::Approve, cx);
+        assert_eq!(answer.try_recv().unwrap(), Some(Approval::Approve));
+        assert!(s.chat.approvals.is_empty());
+        s.on_event(AgentEvent::ApprovalDecided { id: "a1".into(), name: "browser_click".into(), approval: Approval::Approve }, cx);
+        s.on_event(result(true), cx);
+        assert_eq!(s.chat.status.as_ref(), "Thinking…");
+
+        // A request the tool gave up on leaves no card behind.
+        let (respond, _answer) = futures::channel::oneshot::channel();
+        s.on_event(ask("a2", respond), cx);
+        assert_eq!(s.chat.approvals.len(), 1);
+        s.on_event(AgentEvent::ApprovalWithdrawn { id: "a2".into() }, cx);
+        assert!(s.chat.approvals.is_empty());
+        s.on_event(result(false), cx);
+
+        s.on_event(AgentEvent::TextDelta("Done.".into()), cx);
+        s.on_event(AgentEvent::Done { stop_reason: "end_turn".into(), model: None, usage: serde_json::Value::Null }, cx);
+        assert!(!s.chat.busy);
+        assert_eq!(s.chat.streaming, None);
+        let replies: Vec<_> = s.chat.items.iter().filter(|i| i.kind == ItemKind::Assistant).map(|i| i.text.as_str()).collect();
+        assert_eq!(replies, ["Looking at the page.", "Done."]);
+        use trace::Kind::*;
+        assert_eq!(
+            kinds(s, start),
+            [ToolCall, ApprovalRequested, ApprovalDecision, ToolResult, ApprovalRequested, Info, Error, Assistant],
+            "the audit trail has each step, and a failed tool as an error"
+        );
+
+        // An error ends the turn, and what it shows has secrets taken out.
+        s.set_busy(true, "Thinking…", cx);
+        s.on_event(AgentEvent::Error("Request failed. Password: NIGHTJAR-cloud".into()), cx);
+        assert!(!s.chat.busy);
+        let shown = &s.chat.items.last().unwrap().text;
+        assert!(s.chat.items.last().unwrap().kind == ItemKind::Error && !shown.contains("NIGHTJAR"), "{shown}");
+    });
+}
+
+#[gpui::test]
+fn a_stopped_jev_worker_cannot_leave_a_chat_busy(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
+    shell.update(cx, |s, cx| {
+        let (jobs, receiver) = async_channel::unbounded();
+        drop(receiver);
+        s.jev = jev_learning::JevState::new(jobs);
+        let site = browsing::jev_sites::JevSite {
+            site: "example.com".into(),
+            status: "ready".into(),
+            skills: Default::default(),
+            log: vec![],
+            updated: 0,
+            enabled: true,
+        };
+        s.start_jev_request(site, "Read the price".into(), String::new(), cx);
+        assert!(!s.chat.busy && s.jev.pending.is_none());
+        assert!(s.chat.items.last().unwrap().text.contains("worker has stopped"));
+    });
 }

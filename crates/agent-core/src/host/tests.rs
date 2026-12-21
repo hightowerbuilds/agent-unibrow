@@ -13,6 +13,8 @@ impl Tool for Probe {
         if self.0 == "send" { Effect::Commit } else { Effect::Read }
     }
     fn counterparties(&self, _: &Value) -> Vec<String> { vec!["example.org".into()] }
+    fn strict_focus_read(&self) -> bool { self.0 == "focus_read" }
+    fn interruptible(&self) -> bool { self.0 == "browser_wait" }
 
     fn call(&self, _: Value) -> BoxFuture<'static, ToolResult> {
         let name = self.0;
@@ -43,6 +45,25 @@ impl Tool for Probe {
             if name == "button" && !ctx.approver.approve(name, "place order".into(), "purchase".into(), vec!["example.org".into()], None).await {
                 return Err("declined".into());
             }
+            // Asks with nobody to remember the answer for (a calendar delete).
+            if name == "nobody" && !ctx.approver.approve(name, "delete an event".into(), "deletes".into(), Vec::new(), None).await {
+                return Err("declined".into());
+            }
+            // A page control that asks mid-call, as the browser's do.
+            if let Some(kind) = ["send", "change", "delete"].into_iter().find(|k| name.strip_prefix("page_") == Some(k)) {
+                let request = router::ApprovalRequest {
+                    tool: "browser_click",
+                    description: format!("Click a button that would {kind}"),
+                    reason: "test".into(),
+                    counterparties: vec!["example.org".into()],
+                    image: None,
+                    purchase: None,
+                    kind,
+                };
+                if !ctx.approver.approve_request(request).await {
+                    return Err("declined".into());
+                }
+            }
             call.await
         })
     }
@@ -60,7 +81,7 @@ impl Harness {
         let calls = Arc::new(AtomicUsize::new(0));
         let release = Arc::new(tokio::sync::Notify::new());
         let mut registry = Registry::new();
-        for name in ["browser_wait", "scroll", "send", "button", "in_flight", "spoof", "flagged", "browser_history", "browser_history_list", "site_map"] {
+        for name in ["browser_wait", "scroll", "send", "button", "in_flight", "spoof", "flagged", "browser_history", "browser_history_list", "site_map", "page_send", "page_change", "page_delete", "nobody"] {
             registry.add_tool(Arc::new(Probe(name, calls.clone(), release.clone())));
         }
         let (tx, events) = async_channel::unbounded();
@@ -249,6 +270,7 @@ impl Tool for Destination {
                             reason: "purchase".into(),
                             image: None,
                             counterparties: vec!["store.test".into()],
+                            kind: "",
                             purchase: Some(router::Purchase { amount: Some(19.99), shown: Some("$19.99".into()) }),
                         })
                         .await;
@@ -327,10 +349,13 @@ async fn control_matrix() {
                     }
                     sender_changed.store(decision == "change_sender", Ordering::SeqCst);
                     switched.store(decision == "swap", Ordering::SeqCst);
-                    respond.send(Approval::Approve).unwrap();
+                    respond.send(if count == 0 { Approval::AlwaysAllow } else { Approval::Approve }).unwrap();
                 }
             }
             let _ = call.await;
+            if matches!(decision, "swap" | "change_sender") {
+                assert!(!host.policy.lock().unwrap().is_always_allowed(name, &["ada@example.test".into()]));
+            }
             assert_eq!(accepted.load(Ordering::SeqCst), count);
             let ops = db.operations(chat).unwrap();
             assert_eq!(ops.len(), 1);
@@ -391,4 +416,99 @@ async fn history_requires_a_fresh_one_time_decision() {
         }
         assert_eq!(h.calls.load(Ordering::Relaxed), 1);
     }
+}
+
+#[tokio::test]
+async fn always_allow_is_kept_per_kind_and_never_for_deleting() {
+    // Runs one call: whether the user was asked, and whether it ran.
+    async fn step(h: &Harness, name: &str, answer: Approval) -> (bool, bool) {
+        let rev = h.host.revision();
+        let mut call = std::pin::pin!(h.host.execute(rev, "1".into(), name, json!({})));
+        let first = poll!(&mut call);
+        let asked = first.is_pending();
+        if let std::task::Poll::Ready(out) = first {
+            while h.events.try_recv().is_ok() {}
+            return (false, !out.is_error);
+        }
+        {
+            let Some(AgentEvent::ApprovalNeeded { respond, kind, .. }) =
+                std::iter::from_fn(|| h.events.try_recv().ok()).find(|e| matches!(e, AgentEvent::ApprovalNeeded { .. }))
+            else {
+                panic!("missing approval for {name}");
+            };
+            assert_eq!(Some(kind), name.strip_prefix("page_"));
+            respond.send(answer).unwrap();
+        }
+        let ran = !call.await.is_error;
+        while h.events.try_recv().is_ok() {}
+        (asked, ran)
+    }
+    let h = Harness::new();
+    assert_eq!(step(&h, "page_send", Approval::AlwaysAllow).await, (true, true));
+    assert_eq!(step(&h, "page_send", Approval::Deny).await, (false, true), "sending on this site was allowed for good");
+    // The same site and the same tool, but another consequence: asks.
+    assert_eq!(step(&h, "page_change", Approval::Deny).await, (true, false));
+    // Deleting asks every time, whatever was answered before.
+    assert_eq!(step(&h, "page_delete", Approval::AlwaysAllow).await, (true, true));
+    assert_eq!(step(&h, "page_delete", Approval::Approve).await, (true, true));
+}
+
+#[tokio::test]
+async fn an_approval_with_nothing_to_remember_is_marked_as_this_once() {
+    // The kind the card was given, after answering "always allow".
+    async fn kind_asked(h: &Harness, name: &str) -> &'static str {
+        let rev = h.host.revision();
+        let mut call = std::pin::pin!(h.host.execute(rev, "1".into(), name, json!({})));
+        assert!(poll!(&mut call).is_pending(), "{name} should ask");
+        let Some(AgentEvent::ApprovalNeeded { respond, kind, .. }) =
+            std::iter::from_fn(|| h.events.try_recv().ok()).find(|e| matches!(e, AgentEvent::ApprovalNeeded { .. }))
+        else {
+            panic!("missing approval for {name}");
+        };
+        respond.send(Approval::AlwaysAllow).unwrap();
+        assert!(!call.await.is_error);
+        while h.events.try_recv().is_ok() {}
+        kind
+    }
+    let h = Harness::new();
+    // No recipients or site: the card is for this once, and it asks again.
+    assert_eq!(kind_asked(&h, "nobody").await, router::kind::ONCE);
+    assert_eq!(kind_asked(&h, "nobody").await, router::kind::ONCE);
+    // Recipients to remember it for: "always allow" is on offer.
+    assert_eq!(kind_asked(&h, "send").await, "");
+    assert!(router::kind::always_asks(router::kind::ONCE) && router::kind::always_asks(router::kind::DELETE));
+    assert!(!router::kind::always_asks("") && !router::kind::always_asks(router::kind::SEND));
+}
+
+#[tokio::test]
+async fn exhausting_the_commit_cap_denies_direct_and_mid_call_writes_but_allows_reads() {
+    let h = Harness::new();
+    let host = &h.host;
+    let limits = host.policy.lock().unwrap().limits();
+    for _ in 0..limits.max_commits_per_turn {
+        host.budget().record_commit();
+    }
+    for name in ["send", "button"] {
+        let out = host.execute(host.revision(), name.into(), name, json!({})).await;
+        assert!(out.is_error && out.content.starts_with("Limit reached"), "{}", out.content);
+    }
+    assert_eq!(h.calls.load(Ordering::Relaxed), 0);
+    assert!(!host.execute(host.revision(), "read".into(), "scroll", json!({})).await.is_error);
+    host.new_turn(0);
+    assert_eq!(host.budget().commits(), 0);
+}
+
+#[tokio::test]
+async fn reviewed_plans_still_ask_before_sending_to_a_preapproved_recipient() {
+    let mut h = Harness::new();
+    let send = rail_api::gmail::SendEmail::Fixture { outbox: Default::default(), lose_reply: false };
+    let name = send.name().to_owned();
+    h.host.registry.add_tool(Arc::new(send));
+    h.host.policy.lock().unwrap().always_allow(&name, vec!["ada@example.test".into()]);
+    *h.host.control.plan.lock().unwrap() = crate::control::Plan::preview("Find the quote and email it", String::new()).unwrap();
+    let input = json!({"to":["ada@example.test"], "subject":"Quote", "body":"Hello"});
+    let mut call = std::pin::pin!(h.host.execute(h.host.revision(), "send".into(), &name, input));
+    assert!(poll!(&mut call).is_pending());
+    h.approval().send(Approval::Deny).unwrap();
+    assert!(call.await.is_error);
 }

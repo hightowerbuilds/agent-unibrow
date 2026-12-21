@@ -1,0 +1,22 @@
+[package]
+name = "headless"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+
+# The app's tools for other agents, without its window or browser.
+[[bin]]
+name = "unibrow-mcp"
+path = "src/main.rs"
+
+[dependencies]
+agent-core.workspace = true
+router.workspace = true
+policy.workspace = true
+rail-api.workspace = true
+rail-commerce.workspace = true
+tokio = { workspace = true, features = ["io-std"] }
+dirs.workspace = true
+
+[dev-dependencies]
+serde_json.workspace = true

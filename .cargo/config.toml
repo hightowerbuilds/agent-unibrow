@@ -2,3 +2,7 @@
 # cef-dll-sys caches the locked Linux distribution here. An explicit
 # CEF_PATH takes precedence, including for a matching codec-enabled build.
 CEF_PATH = { value = ".cef", relative = true }
+
+# `cargo test` and `cargo run` go through this so test binaries find CEF.
+[target.'cfg(target_os = "linux")']
+runner = "scripts/cef-run"

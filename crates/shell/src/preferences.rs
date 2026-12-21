@@ -77,6 +77,32 @@ pub(super) enum SidebarSide {
     Right,
 }
 
+pub(super) struct SidebarLayout {
+    pub(super) open: bool,
+    /// The sidebar is in a browser tab of its own.
+    pub(super) popped_out: bool,
+    pub(super) width: f32,
+    pub(super) overlay: bool,
+    pub(super) side: SidebarSide,
+    pub(super) save_failed: bool,
+    /// A drag changed the width and the mouse is still down.
+    pub(super) width_unsaved: bool,
+}
+
+impl SidebarLayout {
+    pub(super) fn load() -> Self {
+        Self {
+            open: true,
+            popped_out: false,
+            width: crate::sidebar_width::load(),
+            overlay: sidebar_overlay(),
+            side: sidebar_side(),
+            save_failed: false,
+            width_unsaved: false,
+        }
+    }
+}
+
 pub(super) fn sidebar_side() -> SidebarSide {
     path()
         .and_then(|p| read(&p).ok())
@@ -127,21 +153,21 @@ impl Homepage {
 
 impl Shell {
     fn save_sidebar_setting(&mut self, key: &str, value: Value) -> bool {
-        self.sidebar_save_failed = !path().is_some_and(|p| set(&p, key, value).is_ok());
-        !self.sidebar_save_failed
+        self.sidebar.save_failed = !path().is_some_and(|p| set(&p, key, value).is_ok());
+        !self.sidebar.save_failed
     }
 
     pub(super) fn set_sidebar_side(&mut self, side: SidebarSide, cx: &mut Context<Self>) {
         if self.save_sidebar_setting("sidebar_side", serde_json::json!(side)) {
-            self.sidebar_side = side;
+            self.sidebar.side = side;
         }
         cx.notify();
     }
 
     pub(super) fn toggle_sidebar_overlay(&mut self, cx: &mut Context<Self>) {
-        let enabled = !self.sidebar_overlay;
+        let enabled = !self.sidebar.overlay;
         if self.save_sidebar_setting("sidebar_overlay", enabled.into()) {
-            self.sidebar_overlay = enabled;
+            self.sidebar.overlay = enabled;
         }
         cx.notify();
     }

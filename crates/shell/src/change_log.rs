@@ -69,7 +69,7 @@ pub fn describe(cfg: &rail_files::paths::Config, c: &FileChange) -> String {
 impl Shell {
     /// Reads the open chat's changes again.
     pub(crate) fn reload_changes(&mut self) {
-        self.change_log.records = self.chats.changes_for_chat(self.chat_id);
+        self.chat.change_log.records = self.chats.changes_for_chat(self.chat.chat_id);
     }
 
     /// Logs the changes a tool call made, against the user's message the
@@ -78,9 +78,9 @@ impl Shell {
         if changes.is_empty() {
             return;
         }
-        let item = self.items.iter().rev().find(|i| i.kind == ItemKind::User).and_then(|i| i.db);
+        let item = self.chat.items.iter().rev().find(|i| i.kind == ItemKind::User).and_then(|i| i.db);
         for c in changes {
-            self.chats.record_change(Some(self.chat_id), item, tool_use, c, None);
+            self.chats.record_change(Some(self.chat.chat_id), item, tool_use, c, None);
         }
         self.reload_changes();
     }
@@ -103,12 +103,12 @@ impl Shell {
                 Err(e) => failed.push(format!("{}: {e}", describe(&self.files_cfg, &rec.change))),
             }
         }
-        self.change_log.confirm = None;
+        self.chat.change_log.confirm = None;
         self.reload_changes();
         let mut text = String::new();
         if !done.is_empty() {
             text.push_str(&format!("↶ Undid {}:\n{}", plural(done.len(), "change"), done.join("\n")));
-            self.change_log.told_agent.extend(done.iter().cloned());
+            self.chat.change_log.told_agent.extend(done.iter().cloned());
         }
         if !failed.is_empty() {
             if !text.is_empty() {
@@ -119,7 +119,7 @@ impl Shell {
         if text.is_empty() {
             text = "Nothing left to undo there.".into();
         }
-        self.trace.push(Kind::Info, crate::first_line(&text), Some(text.clone()));
+        self.chat.trace.push(Kind::Info, crate::first_line(&text), Some(text.clone()));
         self.push(ItemKind::System, text);
         self.scroll_to_bottom();
         cx.notify();
@@ -133,18 +133,18 @@ impl Shell {
 
     /// The strip after chat item `ix`, if it ends a turn that changed files.
     pub(crate) fn changes_after(&self, ix: usize, cx: &mut Context<Self>) -> Option<AnyElement> {
-        let ends_turn = self.items.get(ix + 1).is_none_or(|next| next.kind == ItemKind::User);
+        let ends_turn = self.chat.items.get(ix + 1).is_none_or(|next| next.kind == ItemKind::User);
         if !ends_turn {
             return None;
         }
-        let item = self.items[..=ix].iter().rev().find(|i| i.kind == ItemKind::User)?.db?;
+        let item = self.chat.items[..=ix].iter().rev().find(|i| i.kind == ItemKind::User)?.db?;
         let recs: Vec<&ChangeRecord> =
-            self.change_log.records.iter().filter(|r| r.item_id == Some(item) && r.undoes.is_none()).collect();
+            self.chat.change_log.records.iter().filter(|r| r.item_id == Some(item) && r.undoes.is_none()).collect();
         if recs.is_empty() {
             return None;
         }
         let open = recs.iter().filter(|r| r.undoable).count();
-        let confirming = self.change_log.confirm == Some(UndoTarget::Turn(item));
+        let confirming = self.chat.change_log.confirm == Some(UndoTarget::Turn(item));
         let lines = recs.iter().take(STRIP_LINES).map(|r| {
             let undone = r.undone_by.is_some();
             div()
@@ -180,10 +180,10 @@ impl Shell {
                                     confirming,
                                 )
                                 .on_click(cx.listener(move |this, _, _, cx| {
-                                    if this.change_log.confirm == Some(UndoTarget::Turn(item)) {
+                                    if this.chat.change_log.confirm == Some(UndoTarget::Turn(item)) {
                                         this.undo_turn(item, cx);
                                     } else {
-                                        this.change_log.confirm = Some(UndoTarget::Turn(item));
+                                        this.chat.change_log.confirm = Some(UndoTarget::Turn(item));
                                         cx.notify();
                                     }
                                 })),
@@ -198,7 +198,7 @@ impl Shell {
 
     /// History → Changes: every change, newest first (blame), with Undo.
     pub(crate) fn render_changes(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let needle = self.change_log.filter.read(cx).text().trim().to_lowercase();
+        let needle = self.chat.change_log.filter.read(cx).text().trim().to_lowercase();
         let rows: Vec<ChangeRecord> = self
             .chats
             .recent_changes(LIST_LIMIT)
@@ -215,7 +215,7 @@ impl Shell {
             .flex_col()
             .flex_1()
             .min_h(px(0.))
-            .child(div().p_3().border_b_1().border_color(rgb(theme::RULE)).child(self.change_log.filter.clone()))
+            .child(div().p_3().border_b_1().border_color(rgb(theme::RULE)).child(self.chat.change_log.filter.clone()))
             .child(
                 div()
                     .id("changes-list")
@@ -235,7 +235,7 @@ impl Shell {
         let what = describe(&self.files_cfg, &r.change);
         let what = if r.undoes.is_some() { format!("↶ Undo: {what}") } else { what };
         let chat = r.chat_title.clone().unwrap_or_else(|| "a deleted chat".into());
-        let confirming = self.change_log.confirm == Some(UndoTarget::Change(id));
+        let confirming = self.chat.change_log.confirm == Some(UndoTarget::Change(id));
         let chat_id = r.chat_id;
         div()
             .flex()
@@ -287,10 +287,10 @@ impl Shell {
                         confirming,
                     )
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        if this.change_log.confirm == Some(UndoTarget::Change(id)) {
+                        if this.chat.change_log.confirm == Some(UndoTarget::Change(id)) {
                             this.undo_changes(vec![id], cx);
                         } else {
-                            this.change_log.confirm = Some(UndoTarget::Change(id));
+                            this.chat.change_log.confirm = Some(UndoTarget::Change(id));
                             cx.notify();
                         }
                     })),
@@ -325,7 +325,7 @@ impl Shell {
             "changes" => {
                 self.reload_changes();
                 let lines: Vec<String> = self
-                    .change_log
+                    .chat.change_log
                     .records
                     .iter()
                     .map(|r| {
@@ -336,11 +336,11 @@ impl Shell {
                 format!("changes: {} [{}]", lines.len(), lines.join("; "))
             }
             "undo_turn" => {
-                let item = self.change_log.records.iter().rev().find(|r| r.undoes.is_none() && r.undoable).and_then(|r| r.item_id);
+                let item = self.chat.change_log.records.iter().rev().find(|r| r.undoes.is_none() && r.undoable).and_then(|r| r.item_id);
                 match item {
                     Some(item) => {
                         self.undo_turn(item, cx);
-                        let said = self.items.last().map(|i| i.text.replace('\n', " | ")).unwrap_or_default();
+                        let said = self.chat.items.last().map(|i| i.text.replace('\n', " | ")).unwrap_or_default();
                         format!("undo_turn: {said}")
                     }
                     None => "undo_turn: nothing to undo".into(),

@@ -146,6 +146,14 @@ impl Plan {
                 .join("\n")
         )
     }
+    /// Reads can support other steps, except mail reads when the user
+    /// explicitly removed messaging from the plan.
+    pub(crate) fn excludes(&self, tool: &dyn router::Tool) -> bool {
+        !self.steps.is_empty()
+            && (tool.effect() != router::Effect::Read || tool.name().starts_with("gmail_"))
+            && self.omitted(tool.name(), "")
+    }
+
     pub fn omitted(&self, name: &str, description: &str) -> bool {
         let category = if name.starts_with("gmail_") {
             "Message"

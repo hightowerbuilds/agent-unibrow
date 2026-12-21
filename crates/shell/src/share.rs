@@ -22,7 +22,7 @@ impl Shell {
         if let Some(text) = self.recap_preview.take().map(|r| r.display.unwrap_or(r.text)) {
             self.input.update(cx, |i, cx| i.set_text(&text, cx));
         }
-        self.trace.push(Kind::Info, "Sharing cancelled locally", None);
+        self.chat.trace.push(Kind::Info, "Sharing cancelled locally", None);
         cx.notify();
     }
 
@@ -45,10 +45,10 @@ impl Shell {
                     site.site
                 ));
             } else {
-                let count = self.pending_recap.as_deref().unwrap_or_default().chars().count()
-                    + self.jev_context.iter().map(|t| t.chars().count()).sum::<usize>();
+                let count = self.chat.pending_recap.as_deref().unwrap_or_default().chars().count()
+                    + self.chat.jev_context.iter().map(|t| t.chars().count()).sum::<usize>();
                 card = card
-                    .child(format!("Share with {} · {}", self.settings.backend.label(), self.model_label(self.settings.backend)))
+                    .child(format!("Share with {} · {}", self.chat.settings.backend.label(), self.model_label(self.chat.settings.backend)))
                     .child(format!("Earlier messages · {count} characters. Includes focus sites and any pending task or undo notes."))
                     .child("No browsing history or new attachments. The provider may also have earlier session context.");
                 if r.page.is_none() {

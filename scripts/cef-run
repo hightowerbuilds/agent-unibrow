@@ -1,0 +1,21 @@
+#!/bin/sh
+# Cargo starts binaries and tests through this (see .cargo/config.toml).
+#
+# The app finds CEF at `$ORIGIN/unibrow-cef`, which is right for the built
+# binary and for a package. Cargo puts test binaries several folders below
+# the profile folder, where that path doesn't resolve, so for those the
+# nearest `unibrow-cef` above the binary is added to the library path.
+# The app itself is left alone: the agent CLIs it starts shouldn't pick up
+# CEF's copies of the graphics libraries.
+dir=$(dirname -- "$1")
+if [ ! -e "$dir/unibrow-cef/libcef.so" ]; then
+    while [ "$dir" != "/" ] && [ "$dir" != "." ]; do
+        dir=$(dirname -- "$dir")
+        if [ -e "$dir/unibrow-cef/libcef.so" ]; then
+            LD_LIBRARY_PATH="$dir/unibrow-cef${LD_LIBRARY_PATH:+:$LD_LIBRARY_PATH}"
+            export LD_LIBRARY_PATH
+            break
+        fi
+    done
+fi
+exec "$@"

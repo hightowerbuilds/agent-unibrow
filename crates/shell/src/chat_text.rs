@@ -1,10 +1,13 @@
 //! Selectable chat text.
 //!
-//! Each message's text is drawn by a [`SelectableText`] element, which lays
-//! out and paints like a plain string child (same wrapping, same look) and
-//! also records its layout in a shared [`Registry`] as it's prepainted. The
+//! Each message's text is drawn by a [`SelectableText`] element, which
+//! wraps like a plain string child and also records its layout in a shared
+//! [`Registry`] as it's prepainted. What it draws is the message's
+//! [`Shown`]: the text with reply markdown applied, kept with its layout
+//! from frame to frame until the message changes. The
 //! conversation's mouse handlers hit-test that registry to turn a pointer
-//! position into a [`ChatPoint`] (message index, byte offset), so a
+//! position into a [`ChatPoint`] (message index, byte offset into the
+//! drawn text), so a
 //! selection can start in one message and end in another. [`ChatSelect`]
 //! holds the selection and the drag/menu state; the shell owns it.
 
@@ -14,13 +17,14 @@ use std::rc::Rc;
 use std::time::Duration;
 
 use gpui::{
-    App, AvailableSpace, Bounds, ClipboardItem, Context, DispatchPhase, ElementId, Focusable, GlobalElementId,
-    KeyBinding, KeyDownEvent, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, Pixels, Point,
-    SharedString, WhiteSpace, Window, WrappedLine, actions, anchored, canvas, deferred, div, fill, point,
-    prelude::*, px, rgb, rgba,
+    App, AvailableSpace, Bounds, ClipboardItem, Context, DispatchPhase, ElementId, Focusable, FontStyle, FontWeight,
+    GlobalElementId, KeyBinding, KeyDownEvent, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
+    Pixels, Point, SharedString, TextRun, UnderlineStyle, WhiteSpace, Window, WrappedLine, actions, anchored, canvas,
+    deferred, div, fill, point, prelude::*, px, rgb, rgba,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
+use crate::markdown::{self, Style};
 use crate::{Shell, theme};
 
 actions!(chat_text, [CopySelection, SelectAll, PasteToInput]);
@@ -197,6 +201,8 @@ pub struct ChatSelect {
     /// or triple click (the range first picked stays selected).
     granularity: Granularity,
     picked: Option<(ChatPoint, ChatPoint)>,
+    /// The press that started the drag was right on a message's text.
+    on_text: bool,
     /// The right-click menu: where, and the message under the pointer.
     pub menu: Option<(Point<Pixels>, Option<usize>)>,
     /// The message whose Copy button was just used ("Copied").
@@ -244,12 +250,14 @@ impl ChatSelect {
         text_of: impl Fn(usize) -> Option<&'a str>,
     ) {
         self.menu = None;
-        let Some((at, _)) = self.registry.hit(position) else {
+        self.on_text = false;
+        let Some((at, inside)) = self.registry.hit(position) else {
             self.selection = None;
             self.dragging = false;
             return;
         };
         self.dragging = true;
+        self.on_text = inside;
         if shift && click_count == 1 && let Some(sel) = self.selection.as_mut() {
             sel.head = at;
             self.granularity = Granularity::Char;
@@ -302,6 +310,12 @@ impl ChatSelect {
         self.dragging = false;
     }
 
+    /// Where a plain click on text landed: pressed on a message's text and
+    /// released without selecting anything.
+    pub fn clicked(&self) -> Option<ChatPoint> {
+        self.selection.filter(|s| self.on_text && s.is_empty()).map(|s| s.head)
+    }
+
     /// Everything from the first message to the end of the last.
     pub fn select_all(&mut self, lens: &[usize]) {
         let Some(last) = lens.len().checked_sub(1) else { return };
@@ -324,6 +338,9 @@ struct Laid {
     line_height: Pixels,
     wrap_width: Option<Pixels>,
     size: gpui::Size<Pixels>,
+    /// What it was shaped with. A change in either shapes it again.
+    font_size: Pixels,
+    base: TextRun,
 }
 
 impl Laid {
@@ -400,12 +417,66 @@ impl Laid {
     }
 }
 
-type SharedLaid = Rc<RefCell<Option<Laid>>>;
+/// What is drawn for one message: its text (reply markdown applied), the
+/// styles and links over it, and its layout. Made once per message text
+/// and kept until the text changes, so a frame doesn't shape text again.
+pub struct Shown {
+    pub text: SharedString,
+    spans: Vec<(Range<usize>, Style)>,
+    links: Vec<(Range<usize>, String)>,
+    laid: RefCell<Option<Laid>>,
+}
+
+impl Shown {
+    /// `markdown`: an agent's reply or note. Anything else is drawn as typed.
+    pub fn new(raw: &str, markdown: bool) -> Rc<Self> {
+        let styled = if markdown { markdown::render(raw) } else { markdown::Styled::plain(raw) };
+        Rc::new(Self { text: styled.text.into(), spans: styled.spans, links: styled.links, laid: RefCell::default() })
+    }
+
+    /// The address of the link at `offset`, if it's on one.
+    pub fn link_at(&self, offset: usize) -> Option<&str> {
+        self.links.iter().find(|(range, _)| range.start <= offset && offset <= range.end).map(|(_, url)| url.as_str())
+    }
+
+    /// Runs covering the whole text: `base` with each span's style on top.
+    fn runs(&self, base: &TextRun) -> Vec<TextRun> {
+        let mut runs = Vec::with_capacity(self.spans.len() * 2 + 1);
+        let mut at = 0;
+        let plain = |len: usize| TextRun { len, ..base.clone() };
+        for (range, style) in &self.spans {
+            if range.start > at {
+                runs.push(plain(range.start - at));
+            }
+            let mut run = plain(range.len());
+            if style.bold {
+                run.font.weight = FontWeight::BOLD;
+            }
+            if style.italic {
+                run.font.style = FontStyle::Italic;
+            }
+            if style.code {
+                run.font.family = "monospace".into();
+                run.background_color = Some(rgb(theme::RAISED).into());
+            }
+            if style.link {
+                run.color = rgb(theme::ACCENT).into();
+                run.underline = Some(UnderlineStyle { thickness: px(1.), color: None, wavy: false });
+            }
+            runs.push(run);
+            at = range.end;
+        }
+        if at < self.text.len() || runs.is_empty() {
+            runs.push(plain(self.text.len() - at));
+        }
+        runs
+    }
+}
 
 struct Entry {
     item: usize,
     bounds: Bounds<Pixels>,
-    laid: SharedLaid,
+    shown: Rc<Shown>,
 }
 
 /// The message texts as last prepainted, for hit-testing. Cleared each
@@ -425,8 +496,8 @@ impl Registry {
     }
 
     /// Texts prepaint top to bottom, so entries stay in message order.
-    fn record(&self, item: usize, bounds: Bounds<Pixels>, laid: SharedLaid) {
-        self.0.borrow_mut().push(Entry { item, bounds, laid });
+    fn record(&self, item: usize, bounds: Bounds<Pixels>, shown: Rc<Shown>) {
+        self.0.borrow_mut().push(Entry { item, bounds, shown });
     }
 
     /// The conversation position under (or nearest) a window position, and
@@ -440,7 +511,7 @@ impl Registry {
             Spot::Inside(i) => (i, true),
         };
         let e = &entries[i];
-        let laid = e.laid.borrow();
+        let laid = e.shown.laid.borrow();
         let len = laid.as_ref().map(Laid::len).unwrap_or(0);
         let offset = match spot {
             Spot::Start(_) => 0,
@@ -457,23 +528,17 @@ impl Registry {
 
 // -------------------------------------------------------------- element
 
-/// A message's text, selectable. Draws exactly like a plain string child
-/// when nothing in it is selected.
+/// A message's text, selectable. Plain text wraps and sizes exactly like
+/// a string child.
 pub struct SelectableText {
     item: usize,
-    text: SharedString,
+    shown: Rc<Shown>,
     selected: Option<Range<usize>>,
     registry: Registry,
-    laid: SharedLaid,
 }
 
-pub fn selectable(
-    item: usize,
-    text: impl Into<SharedString>,
-    selected: Option<Range<usize>>,
-    registry: Registry,
-) -> SelectableText {
-    SelectableText { item, text: text.into(), selected, registry, laid: Default::default() }
+pub fn selectable(item: usize, shown: Rc<Shown>, selected: Option<Range<usize>>, registry: Registry) -> SelectableText {
+    SelectableText { item, shown, selected, registry }
 }
 
 impl IntoElement for SelectableText {
@@ -506,9 +571,8 @@ impl Element for SelectableText {
         let style = window.text_style();
         let font_size = style.font_size.to_pixels(window.rem_size());
         let line_height = style.line_height.to_pixels(font_size.into(), window.rem_size());
-        let runs = vec![style.to_run(self.text.len())];
-        let text = self.text.clone();
-        let laid = self.laid.clone();
+        let base = style.to_run(self.shown.text.len());
+        let shown = self.shown.clone();
         let id = window.request_measured_layout(Default::default(), move |known, available, window, _| {
             let wrap_width = if style.white_space == WhiteSpace::Normal {
                 known.width.or(match available.width {
@@ -518,12 +582,18 @@ impl Element for SelectableText {
             } else {
                 None
             };
-            if let Some(l) = laid.borrow().as_ref() && (wrap_width.is_none() || wrap_width == l.wrap_width) {
+            // Shaped before (this frame or an earlier one) and still right.
+            if let Some(l) = shown.laid.borrow().as_ref()
+                && (wrap_width.is_none() || wrap_width == l.wrap_width)
+                && l.font_size == font_size
+                && l.line_height == line_height
+                && l.base == base
+            {
                 return l.size;
             }
             let lines: Vec<WrappedLine> = window
                 .text_system()
-                .shape_text(text.clone(), font_size, &runs, wrap_width, None)
+                .shape_text(shown.text.clone(), font_size, &shown.runs(&base), wrap_width, None)
                 .map(|ls| ls.into_iter().collect())
                 .unwrap_or_default();
             let mut size = gpui::Size::<Pixels>::default();
@@ -532,7 +602,7 @@ impl Element for SelectableText {
                 size.height += s.height;
                 size.width = size.width.max(s.width).ceil();
             }
-            *laid.borrow_mut() = Some(Laid { lines, line_height, wrap_width, size });
+            *shown.laid.borrow_mut() = Some(Laid { lines, line_height, wrap_width, size, font_size, base: base.clone() });
             size
         });
         let _ = cx;
@@ -548,7 +618,7 @@ impl Element for SelectableText {
         _window: &mut Window,
         _cx: &mut App,
     ) {
-        self.registry.record(self.item, bounds, self.laid.clone());
+        self.registry.record(self.item, bounds, self.shown.clone());
     }
 
     fn paint(
@@ -561,7 +631,12 @@ impl Element for SelectableText {
         window: &mut Window,
         cx: &mut App,
     ) {
-        let laid = self.laid.borrow();
+        // A long chat is mostly out of view: none of that is painted.
+        let view = window.content_mask().bounds;
+        if !bounds.intersects(&view) {
+            return;
+        }
+        let laid = self.shown.laid.borrow();
         let Some(laid) = laid.as_ref() else { return };
         if let Some(range) = &self.selected {
             for quad in laid.selection_quads(range, bounds) {
@@ -572,9 +647,12 @@ impl Element for SelectableText {
         let align = window.text_style().text_align;
         let mut origin = bounds.origin;
         for line in &laid.lines {
-            line.paint_background(origin, lh, align, Some(bounds), window, cx).ok();
-            line.paint(origin, lh, align, Some(bounds), window, cx).ok();
-            origin.y += line.size(lh).height;
+            let height = line.size(lh).height;
+            if origin.y + height >= view.top() && origin.y <= view.bottom() {
+                line.paint_background(origin, lh, align, Some(bounds), window, cx).ok();
+                line.paint(origin, lh, align, Some(bounds), window, cx).ok();
+            }
+            origin.y += height;
         }
     }
 }
@@ -584,9 +662,9 @@ impl Element for SelectableText {
 impl Shell {
     pub(crate) fn chat_mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
         window.focus(&self.chat_focus);
-        let items = &self.items;
+        let items = &self.chat.items;
         self.chat_select.mouse_down(ev.position, ev.click_count, ev.modifiers.shift, |i| {
-            items.get(i).map(|x| x.text.as_str())
+            items.get(i).map(|x| x.display())
         });
         cx.notify();
     }
@@ -619,8 +697,8 @@ impl Shell {
                             this.chat_select.mouse_up();
                             return;
                         }
-                        let items = &this.items;
-                        if this.chat_select.drag_to(ev.position, |i| items.get(i).map(|x| x.text.as_str())) {
+                        let items = &this.chat.items;
+                        if this.chat_select.drag_to(ev.position, |i| items.get(i).map(|x| x.display())) {
                             cx.notify();
                         }
                     });
@@ -635,10 +713,18 @@ impl Shell {
                             return;
                         }
                         this.chat_select.mouse_up();
+                        // A click on a link in a reply opens it.
+                        if let Some(at) = this.chat_select.clicked()
+                            && let Some(url) = this.chat.items.get(at.item).and_then(|i| i.shown().link_at(at.offset))
+                        {
+                            let url = url.to_owned();
+                            this.open_url(url, cx);
+                            return;
+                        }
                         // Linux: a selection is also the primary selection
                         // (middle-click pastes it).
-                        let items = &this.items;
-                        if let Some(text) = this.chat_select.text(|i| items.get(i).map(|x| x.text.as_str())) {
+                        let items = &this.chat.items;
+                        if let Some(text) = this.chat_select.text(|i| items.get(i).map(|x| x.display())) {
                             cx.write_to_primary(ClipboardItem::new_string(text));
                         }
                     });
@@ -651,8 +737,8 @@ impl Shell {
 
     /// Copies the selected chat text; false if nothing is selected.
     pub(crate) fn copy_chat_text(&mut self, cx: &mut Context<Self>) -> bool {
-        let items = &self.items;
-        match self.chat_select.text(|i| items.get(i).map(|x| x.text.as_str())) {
+        let items = &self.chat.items;
+        match self.chat_select.text(|i| items.get(i).map(|x| x.display())) {
             Some(text) => {
                 cx.write_to_clipboard(ClipboardItem::new_string(text));
                 true
@@ -668,7 +754,7 @@ impl Shell {
     }
 
     pub(crate) fn select_all_chat(&mut self, _: &SelectAll, _: &mut Window, cx: &mut Context<Self>) {
-        let lens: Vec<usize> = self.items.iter().map(|i| i.text.len()).collect();
+        let lens: Vec<usize> = self.chat.items.iter().map(|i| i.display().len()).collect();
         self.chat_select.select_all(&lens);
         cx.notify();
     }
@@ -698,7 +784,7 @@ impl Shell {
 
     /// The Copy button / menu item: a message's whole text.
     pub(crate) fn copy_message(&mut self, ix: usize, cx: &mut Context<Self>) {
-        let Some(item) = self.items.get(ix) else { return };
+        let Some(item) = self.chat.items.get(ix) else { return };
         cx.write_to_clipboard(ClipboardItem::new_string(item.text.clone()));
         self.chat_select.copied = Some(ix);
         cx.notify();
@@ -722,7 +808,7 @@ impl Shell {
         cx: &mut Context<Self>,
     ) -> impl IntoElement {
         let has_selection = self.chat_select.has_selection();
-        let any = !self.items.is_empty();
+        let any = !self.chat.items.is_empty();
         let row = |id: &'static str, label: &'static str, keys: &'static str, enabled: bool| {
             div()
                 .id(id)

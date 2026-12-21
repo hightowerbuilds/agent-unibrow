@@ -104,8 +104,11 @@ impl GoogleAuth {
         Ok(Self { client, http: reqwest::Client::new(), access: Mutex::new(None) })
     }
 
+    /// Whether a refresh token is saved, as last seen: the keyring is read
+    /// the first time only, so starting an agent doesn't wait on it again.
     pub(crate) fn has_refresh_token(&self) -> bool {
-        load_refresh_token().is_some()
+        let seen = *SAVED.lock().unwrap_or_else(|e| e.into_inner());
+        seen.unwrap_or_else(|| load_refresh_token().is_some())
     }
 
     /// A valid access token, refreshing or running the consent flow as needed.
@@ -305,12 +308,24 @@ pub fn signed_in() -> bool {
     load_refresh_token().is_some()
 }
 
+/// Whether the keyring held a refresh token the last time it was read or
+/// written. `None` until then.
+static SAVED: std::sync::Mutex<Option<bool>> = std::sync::Mutex::new(None);
+
+fn remember(saved: bool) {
+    *SAVED.lock().unwrap_or_else(|e| e.into_inner()) = Some(saved);
+}
+
 fn load_refresh_token() -> Option<String> {
-    entry().ok()?.get_password().ok()
+    let token = entry().ok()?.get_password().ok();
+    remember(token.is_some());
+    token
 }
 
 fn store_refresh_token(token: &str) -> Result<(), String> {
-    entry()?.set_password(token).map_err(|e| format!("could not save the Google token to the keyring: {e}"))
+    entry()?.set_password(token).map_err(|e| format!("could not save the Google token to the keyring: {e}"))?;
+    remember(true);
+    Ok(())
 }
 
 #[cfg(test)]

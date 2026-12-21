@@ -64,7 +64,7 @@ impl OpenCode {
     pub(crate) async fn run_turn(&mut self, text: String) {
         self.mcp.begin_response();
         let message = if self.session_id.is_none() {
-            prompt::with_instructions(&prompt::stamp(&text))
+            prompt::with_instructions(&self.mcp.instructions, &prompt::stamp(&text))
         } else {
             prompt::stamp(&text)
         };

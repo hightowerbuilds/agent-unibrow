@@ -85,6 +85,7 @@ impl PageModel {
     pub fn render(&self, from_line: usize, max_chars: usize) -> String {
         let mut out = String::new();
         let mut shown = 0;
+        let mut cut = 0;
         for line in self.lines.iter().skip(from_line) {
             if out.len() + line.len() + 1 > max_chars && shown > 0 {
                 break;
@@ -92,6 +93,12 @@ impl PageModel {
             out.push_str(line);
             out.push('\n');
             shown += 1;
+            cut += usize::from(was_cut(line));
+        }
+        if cut > 0 {
+            out.push_str(&format!(
+                "({cut} of these lines end in … because long text is cut at {NAME_CHARS} characters. browser_extract with what=article returns the page's text in full.)\n"
+            ));
         }
         let end = from_line + shown;
         if end < self.lines.len() {
@@ -128,13 +135,23 @@ fn text_of(v: &Value) -> String {
     }
 }
 
+/// The longest name or value a line carries; longer text is cut and ends
+/// in "…".
+const NAME_CHARS: usize = 160;
+
 fn clean(s: &str) -> String {
     let collapsed: String = s.split_whitespace().collect::<Vec<_>>().join(" ");
-    if collapsed.chars().count() > 160 {
-        collapsed.chars().take(157).collect::<String>() + "…"
+    if collapsed.chars().count() > NAME_CHARS {
+        collapsed.chars().take(NAME_CHARS - 3).collect::<String>() + "…"
     } else {
         collapsed
     }
+}
+
+/// Whether `clean` cut this line's text. A page's own "…" ends a short
+/// name, so length tells the two apart.
+fn was_cut(line: &str) -> bool {
+    line.contains("…\"") && line.chars().count() >= NAME_CHARS - 2
 }
 
 fn quote(s: &str) -> String {
@@ -671,6 +688,19 @@ impl Changes {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn an_outline_says_when_long_text_was_cut() {
+        let long = "word ".repeat(60);
+        let cut = format!("text {}", quote(&clean(&long)));
+        assert!(was_cut(&cut));
+        let page = PageModel { lines: vec!["heading(1) \"Loading…\"".into(), cut, "button \"Go\"".into()], interactive: 1 };
+        let shown = page.render(0, 10_000);
+        assert!(shown.contains("(1 of these lines end in …"), "{shown}");
+        assert!(shown.contains("browser_extract"));
+        let short = PageModel { lines: vec!["heading(1) \"Loading…\"".into()], interactive: 0 };
+        assert!(!short.render(0, 10_000).contains("browser_extract"));
+    }
 
     fn node(id: &str, parent: Option<&str>, role: &str, name: &str, backend: i64, children: &[&str]) -> Value {
         let mut n = json!({

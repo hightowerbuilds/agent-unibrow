@@ -26,3 +26,7 @@ serde.workspace = true
 chrono.workspace = true
 libc = "0.2"
 xkbcommon = "0.8"
+
+[dev-dependencies]
+# Paused time, so tests of tools that wait on the page run at once.
+tokio = { workspace = true, features = ["test-util"] }

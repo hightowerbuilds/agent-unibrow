@@ -59,7 +59,8 @@ impl Tool for Tabs {
          focused and becomes yours. Use list to check positions, mute and playback, browser_view_tabs to \
          inspect the pages, unsplit to return to one. Open a new tab to look \
          something up without losing the current page. Popup windows a page opens (sign-in popups) are tabs \
-         too, marked with the tab that opened them; they close themselves when done."
+         too, marked with the tab that opened them; they close themselves when done. \
+         For simultaneous pages use browser_tabs with action split and an ordered panes array. Each pane is {url: ...} for a new page or {tab: ...} for an existing tab. Preserve the requested order. Choose layout grid for four in a square (top row first), columns for 2–4 across, rows for two stacked, left for an article on the left and two stacked feeds on the right, right for the reverse (large pane second). For quiet live news, put muted:true on each stream from the start, including any new tabs used to find live videos. Verify the channel and live status. Check browser_tabs list after loading. If playback was requested and a player is paused, use action use on its tab and the ordinary browser tools to press Play without changing the focused pane. Recheck playback and report any stream still waiting for the user. A muted tab alone doesn't prove the stream is playing."
     }
     fn input_schema(&self) -> Value {
         json!({

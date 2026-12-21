@@ -104,7 +104,7 @@ impl Shell {
     pub(super) fn observe_profile_pane(&mut self, browser: &Entity<BrowserPane>, cx: &mut Context<Self>) {
         self._subscriptions.push(
             cx.subscribe(browser, |this: &mut Self, pane, obs: &Observation, cx| {
-                if pane != this.browser { return; }
+                if pane != this.chat.browser { return; }
                 let db = &mut this.ad_profile.store;
                 if db.apply(Change::Visit(obs.0, obs.1), today()) || db.failed {
                     if db.failed {
@@ -117,7 +117,7 @@ impl Shell {
     }
 
     pub(super) fn sync_collection(&self, cx: &mut Context<Self>) {
-        self.browser
+        self.chat.browser
             .update(cx, |b, _| b.observe_manual_loads(self.ad_profile.store.collecting()));
     }
 
@@ -136,16 +136,16 @@ impl Shell {
     pub(super) fn open_ad_profile(&mut self, cx: &mut Context<Self>) {
         self.refresh_profile_date(cx);
         self.ad_profile.reset();
-        if self.history_sub != HistorySub::AdProfile || !self.popped_out {
-            self.ad_profile.restore_sidebar = !self.popped_out;
+        if self.history_sub != HistorySub::AdProfile || !self.sidebar.popped_out {
+            self.ad_profile.restore_sidebar = !self.sidebar.popped_out;
         }
         self.tab = SidebarTab::History;
         self.ad_profile.page = Page::Dashboard;
         self.ad_profile.clear_history = false;
         self.history_sub = HistorySub::AdProfile;
-        self.model_menu_open = false;
+        self.model_menu.open = false;
         self.set_popped_out(true, cx);
-        self.browser.update(cx, |b, cx| b.show_sidebar_tab(cx));
+        self.chat.browser.update(cx, |b, cx| b.show_sidebar_tab(cx));
         cx.notify();
     }
 
@@ -166,7 +166,7 @@ impl Shell {
         let d = &mut self.ad_profile;
         d.clear_failed = d.store.failed || self.store.try_clear_history().is_err();
         d.clear_history = d.clear_failed;
-        self.browser.read(cx).refresh_home();
+        self.chat.browser.read(cx).refresh_home();
         cx.notify();
     }
 

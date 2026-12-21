@@ -1,9 +1,9 @@
 //! Dark palette shared by the shell's views.
 
-pub const BG: u32 = 0x111a21;
-pub const PANE: u32 = 0x18232b;
-pub const RAISED: u32 = 0x1f2c36;
-pub const RULE: u32 = 0x2b3942;
+pub const BG: u32 = 0x242424;
+pub const PANE: u32 = 0x2b2b2b;
+pub const RAISED: u32 = 0x343434;
+pub const RULE: u32 = 0x454545;
 pub const FG: u32 = 0xe6ecf0;
 pub const MUTED: u32 = 0x9aa9b6;
 pub const ACCENT: u32 = 0x5fc8c0;

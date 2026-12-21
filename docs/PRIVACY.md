@@ -10,6 +10,25 @@ These controls apply to Unibrow. Visiting a site still contacts that site. A sig
 
 A review card covers app-added chat recaps, translation and learned-site requests before they are sent. It names the agent or routing service, indicates page and attachment scope, and describes the additional context. Cancel or Escape returns the draft without submitting the request. Ordinary agent sessions can retain earlier exchanges. In normal mode the agent can receive focus sites, task and undo reminders and tool results. A recap review does not inspect everything a provider already stores.
 
+### MCP tools
+
+The desktop app starts commands in `mcp-servers.json` with your user
+permissions and inherited environment. Only configure programs you trust.
+Strict reads excludes their tools from the agent's normal restricted session.
+The configured programs still start with the app. A server sees arguments
+sent to its tools and the agent can see the results. The server itself
+declares which tools are read-only. **Always allow this tool** covers
+future arguments to the same server and tool, including different destinations.
+
+The standalone `unibrow-mcp` server uses the client's approval interface.
+The client can read tool results and supply approval answers. Use a trusted
+client with the same care as an app connected to your accounts. The audit
+file at `~/.local/share/agent-unibrow/unibrow-mcp-audit.jsonl` can include
+arguments, approval text, decisions and result summaries. The app masks
+common secret fields, but ordinary text can contain personal information.
+The file is separate from chat retention. If the server cannot write the
+audit file, it warns on stderr and continues.
+
 ### Playlists, trial notes and commerce simulations
 
 Playlist pages contact each selected site. Spotify’s **Open in browser** action

@@ -52,7 +52,7 @@ impl Shell {
                         .child(
                             Self::small_button("save-repair".into(), "Save new version", true).on_click(cx.listener(
                                 |s, _, _, cx| {
-                                    if s.busy {
+                                    if s.chat.busy {
                                         s.notice("Wait for the current request to finish.".into());
                                         return;
                                     }
@@ -65,7 +65,7 @@ impl Shell {
                                         edit.target.read(cx).text(),
                                     ) {
                                         Ok(version) => {
-                                            s.trace.push(
+                                            s.chat.trace.push(
                                                 Kind::Info,
                                                 format!(
                                                     "Repaired step {} of {} on {} · v{version}",

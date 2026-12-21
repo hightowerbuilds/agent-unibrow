@@ -21,22 +21,22 @@ fn outcome(text: &str, site: &str) -> Option<String> {
 
 impl Shell {
     pub(super) fn trial_outcome(&mut self, text: &str, cx: &mut Context<Self>) {
-        let site = site_of(&self.browser.read(cx).location().0).unwrap_or_default();
+        let site = site_of(&self.chat.browser.read(cx).location().0).unwrap_or_default();
         let has_request = self
-            .trace
+            .chat.trace
             .entries()
             .iter()
             .rev()
             .take_while(|e| !(e.kind == Kind::Info && e.summary == "Trial outcome"))
             .any(|e| e.kind == Kind::User);
-        let message = if self.busy || self.jev_pending.is_some() {
+        let message = if self.chat.busy || self.jev.pending.is_some() {
             "Wait for the current task to finish before recording an outcome."
         } else if let Some(detail) = outcome(text, &site) {
             if !has_request {
                 "No new errand to record in this chat."
-            } else if self.trace.recording() {
-                self.trace.push(Kind::Info, "Trial outcome", Some(detail));
-                if self.trace.recording() {
+            } else if self.chat.trace.recording() {
+                self.chat.trace.push(Kind::Info, "Trial outcome", Some(detail));
+                if self.chat.trace.recording() {
                     "Trial outcome saved locally."
                 } else {
                     "Could not save the trial outcome."

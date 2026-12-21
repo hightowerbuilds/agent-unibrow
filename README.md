@@ -19,7 +19,8 @@ A four-week [real-site trial](docs/SITE_TRIAL.md) is planned but shelved.
 crates/
   shell/            GPUI app: conversation, content area, trace pane, approvals
   agent-core/       Claude session loop, tools, streaming
-  router/           Intent → rail selection (Rail trait); shared site keys,
+  headless/         unibrow-mcp, a standalone MCP server over stdio
+  router/           Tool and Rail traits, tool registry, shared site keys,
                     tool-input checks and the isolated-instance check
   policy/           Approval rules, always-allow list, site scope, spend limit, per-turn caps
   trace/            Append-only action log
@@ -32,6 +33,7 @@ crates/
     rail-commerce/   Shopping over UCP (Shopify stores): catalog, carts, checkout sessions
     rail-browser/    Embedded engine (CEF), last resort
     rail-files/      Files on the user's computer: read, search, write, edit, move, Trash
+    rail-mcp/        Tools from user-configured stdio MCP servers
 ```
 
 Microsoft Graph and Plaid are planned for `rail-api`.
@@ -247,6 +249,47 @@ The app only runs the `claude` command; it never reads or reuses Claude's
 sign-in. OpenCode can't use a Claude subscription (Anthropic doesn't allow
 subscription sign-ins in third-party tools), and its free models refuse
 requests that don't come from OpenCode's own app.
+
+### Use Unibrow tools from an MCP client
+
+Build the standalone server on Linux and inspect the tools available to your profile.
+
+```sh
+cargo build --locked -p headless
+./target/debug/unibrow-mcp --tools
+```
+
+Set the client's stdio command to the absolute path of that binary, without
+arguments. It offers the clock, configured Google accounts and shopping
+through checkout links. The user completes payment. Strict reads require
+a focus page, so the server offers no tools in that mode.
+
+Use a client you trust to present approval prompts and relay your answer.
+If a call needs approval and the client lacks elicitation support, the server
+refuses it. The desktop app and the server share saved policy settings.
+The server resets turn limits after 60 seconds idle. It keeps an audit file
+instead of a chat ledger. See [MCP privacy](docs/PRIVACY.md#mcp-tools).
+
+### Use an existing MCP server in the desktop app
+
+Save a file like this at `~/.config/agent-unibrow/mcp-servers.json`,
+substituting the path to a trusted local executable.
+
+```json
+{
+  "mcpServers": {
+    "notes": { "command": "/absolute/path/to/notes-mcp", "args": [] }
+  }
+}
+```
+
+Restart the app. Each configured command starts in the background and can
+receive an optional `env` object of string values. When discovery finishes,
+the next normal turn can use up to 30 tools per server, with names like
+`mcp_notes_find`. Check the trace for startup errors. Isolated profiles
+skip these commands. The app trusts the server's `readOnlyHint` to run
+reads without asking. Other calls require approval unless you have allowed
+that tool on that server.
 
 ### Setup
 

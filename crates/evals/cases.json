@@ -2020,7 +2020,7 @@
         "url=unibrow://home/",
         "title=\"Home\"",
         "js => Home",
-        "js => rgb(17, 26, 33)",
+        "js => rgb(36, 36, 36)",
         "js => ask|recent",
         "js => 0",
         "js => true",
@@ -2239,11 +2239,12 @@
     "page": "home",
     "secs": 21,
     "env": {
-      "UNIBROW_TEST_PANE": "wait;open:unibrow://home/settings;wait;wait;wait;wait;js:document.getElementById('where').textContent;js:document.title;clicksel:#where .buttons button:nth-child(3);wait"
+      "UNIBROW_TEST_PANE": "wait;open:unibrow://home/settings;wait;wait;wait;wait;js:document.getElementById('where').textContent;js:document.title;js:getComputedStyle(document.body).backgroundColor;clicksel:#where .buttons button:nth-child(3);wait"
     },
     "expect": {
       "log_contains": [
         "js => Settings",
+        "js => rgb(36, 36, 36)",
         "home-settings/traces",
         "browsing.sqlite3"
       ],

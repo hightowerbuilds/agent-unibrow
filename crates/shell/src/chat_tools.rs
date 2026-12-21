@@ -80,7 +80,7 @@ impl Shell {
     pub(crate) fn finish_rename(&mut self, title: Option<String>, cx: &mut Context<Self>) {
         let Some(id) = self.chat_tools.renaming.take() else { return };
         if let Some(title) = title && self.chats.rename(id, &title) {
-            self.trace.push(Kind::Info, "Renamed a chat", None);
+            self.chat.trace.push(Kind::Info, "Renamed a chat", None);
         }
         cx.notify();
     }
@@ -91,7 +91,7 @@ impl Shell {
         let text = match &r {
             Ok(path) => {
                 let name = path.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default();
-                self.trace.push(Kind::Info, "Exported a chat", None);
+                self.chat.trace.push(Kind::Info, "Exported a chat", None);
                 format!("Exported “{name}” to {}", path.parent().map(|p| p.display().to_string()).unwrap_or_default())
             }
             Err(e) => format!("Couldn't export the chat: {e}"),
@@ -184,7 +184,7 @@ impl Shell {
     fn chat_row(&self, hit: chats::SearchHit, today: chrono::NaiveDate, cx: &mut Context<Self>) -> AnyElement {
         let c = hit.chat;
         let id = c.id;
-        let active = id == self.chat_id;
+        let active = id == self.chat.chat_id;
         let confirming = self.confirm_delete == Some(id);
         let renaming = self.chat_tools.renaming == Some(id) && self.chat_tools.rename_in_list;
         let when = if c.updated.date_naive() == today {
@@ -273,7 +273,7 @@ impl Shell {
                 cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
                 // The first message is saved and its turn is over.
                 let ready = this.update(cx, |s, _| {
-                    desktop || !s.busy && s.items.iter().any(|i| i.kind == crate::ItemKind::User && i.db.is_some())
+                    desktop || !s.chat.busy && s.chat.items.iter().any(|i| i.kind == crate::ItemKind::User && i.db.is_some())
                 });
                 match ready {
                     Ok(true) => break,
@@ -299,7 +299,7 @@ impl Shell {
                 }
                 if step == "idle" {
                     for _ in 0..120 {
-                        if !this.update(cx, |s, _| s.busy).unwrap_or(false) {
+                        if !this.update(cx, |s, _| s.chat.busy).unwrap_or(false) {
                             break;
                         }
                         cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
@@ -332,7 +332,7 @@ impl Shell {
                 cx.background_executor().timer(std::time::Duration::from_millis(300)).await;
             }
             let _ = this.update(cx, |s, cx| {
-                s.trace.push(Kind::Info, "Shell test: done", None);
+                s.chat.trace.push(Kind::Info, "Shell test: done", None);
                 cx.notify();
             });
         })
@@ -341,7 +341,7 @@ impl Shell {
 
     fn run_chat_test_step(&mut self, step: &str, cx: &mut Context<Self>) {
         let (name, arg) = step.split_once(':').unwrap_or((step, ""));
-        let id = self.chat_id;
+        let id = self.chat.chat_id;
         let line = match name {
             "recovery" => {
                 self.toggle_recovery(cx);
@@ -354,17 +354,17 @@ impl Shell {
             "desktop" => "Desktop test".into(),
             "parallel-check" => {
                 let Some((&other, state)) = self.background.iter().next() else { return };
-                eprintln!("parallel locations: {:?} {:?}", state.browser.read(cx).location(), self.browser.read(cx).location());
-                let distinct = state.browser != self.browser
+                eprintln!("parallel locations: {:?} {:?}", state.browser.read(cx).location(), self.chat.browser.read(cx).location());
+                let distinct = state.browser != self.chat.browser
                     && state.browser.read(cx).location().0.ends_with("/one")
-                    && self.browser.read(cx).location().0.ends_with("/two");
+                    && self.chat.browser.read(cx).location().0.ends_with("/two");
                 let waiting = state.waiting(cx);
-                let foreground = self.chat_id;
+                let foreground = self.chat.chat_id;
                 self.switch_chat(other, cx);
-                format!("separate pages={distinct} waiting={waiting} switched={} approvals={}", self.chat_id != foreground, self.approvals.len())
+                format!("separate pages={distinct} waiting={waiting} switched={} approvals={}", self.chat.chat_id != foreground, self.chat.approvals.len())
             }
             "parallel-page" => {
-                self.browser.update(cx, |b,cx| b.navigate(arg,cx));
+                self.chat.browser.update(cx, |b,cx| b.navigate(arg,cx));
                 "Second page".into()
             }
 
@@ -381,19 +381,19 @@ impl Shell {
                     id: id.clone(), name: "browser_click".into(),
                     reason: "Purchase: place sample order for $13.98".into(),
                     description: "Test shop · Order UB-2041 · Total $13.98".into(),
-                    image: None, respond,
+                    image: None, kind: "", respond,
                 }, cx);
                 cx.spawn(async move |this,cx| {
                     let approval = answer.await.unwrap_or(agent_core::Approval::Deny);
                     let _ = this.update(cx, |s,cx| {
                         s.route_event(owner, agent_core::AgentEvent::ApprovalDecided {id, name:"browser_click".into(),approval},cx);
-                        if owner == s.chat_id { s.set_busy(false,"",cx); }
+                        if owner == s.chat.chat_id { s.set_busy(false,"",cx); }
                         cx.notify();
                     });
                 }).detach();
                 "Synthetic test approval".into()
             }
-            "check-draft" => format!("draft matches={} pending={}", self.input.read(cx).text() == arg, self.approvals.len()),
+            "check-draft" => format!("draft matches={} pending={}", self.input.read(cx).text() == arg, self.chat.approvals.len()),
             "draft" => {
                 self.input.update(cx, |i, cx| i.set_text(arg, cx));
                 "Draft entered".into()
@@ -426,7 +426,7 @@ impl Shell {
             }
             "page_warnings" => {
                 let viewport = self.conv_scroll.bounds();
-                let count = self.items.iter().enumerate().filter(|(ix, item)| {
+                let count = self.chat.items.iter().enumerate().filter(|(ix, item)| {
                     item.kind == crate::ItemKind::PageWarning && self.chat_select.registry.visible(*ix, viewport)
                 }).count();
                 format!("visible page warnings: {count}")
@@ -439,12 +439,12 @@ impl Shell {
                 self.interrupt(cx);
                 let done = agent_core::AgentEvent::Done { stop_reason: "end_turn".into(), model: None, usage: serde_json::Value::Null };
                 self.on_event(done, cx);
-                format!("interrupt race: busy={} queued={}", self.busy, self.queued_steering().len())
+                format!("interrupt race: busy={} queued={}", self.chat.busy, self.queued_steering().len())
             }
-            "idle" => format!("idle: busy={} queued={}", self.busy, self.queued_steering().len()),
+            "idle" => format!("idle: busy={} queued={}", self.chat.busy, self.queued_steering().len()),
             // tab:<chat|history|focus|workspace>: as a click on the sidebar tab.
             "tab" => {
-                self.sidebar_open = true;
+                self.sidebar.open = true;
                 self.tab = match arg {
                     "history" => crate::SidebarTab::History,
                     "focus" => crate::SidebarTab::Focus,
@@ -457,19 +457,19 @@ impl Shell {
             // settings:<models|credentials|preferences|explained>: opens that page of Settings.
             "settings" => match crate::settings_tab::SettingsSub::from_key(arg) {
                 Some(sub) => {
-                    self.sidebar_open = true;
+                    self.sidebar.open = true;
                     self.show_settings(sub, cx);
                     format!("settings: {}", sub.label())
                 }
                 None => format!("settings: no page {arg}"),
             },
             // What the empty chat box says.
-            "placeholder" => format!("placeholder: {}", crate::idle_placeholder(self.settings.backend)),
+            "placeholder" => format!("placeholder: {}", crate::idle_placeholder(self.chat.settings.backend)),
             "wait" => "waited".into(),
             // jev:<site>: what the store and the shell hold about learning it.
             "jev" => {
                 let saved = self.store.jev_site(arg).map(|j| j.status).unwrap_or_else(|| "none".into());
-                format!("jev {arg}: saved={saved} progress={:?}", self.jev_progress.get(arg))
+                format!("jev {arg}: saved={saved} progress={:?}", self.jev.progress.get(arg))
             }
             "pinvisit" | "unpinvisit" => {
                 let visits = self.store.history(&browsing::HistoryQuery {limit: 10, ..Default::default()});
@@ -482,21 +482,21 @@ impl Shell {
             // (openurl:<address>), which shows the page again.
             "popout" | "popin" => {
                 self.set_popped_out(name == "popout", cx);
-                let shown = self.browser.read(cx).sidebar_tab_shown();
-                format!("popped out: {}, sidebar tab shown: {shown}", self.popped_out)
+                let shown = self.chat.browser.read(cx).sidebar_tab_shown();
+                format!("popped out: {}, sidebar tab shown: {shown}", self.sidebar.popped_out)
             }
             // sidebarwidth:<px>: as the end of a drag of the sidebar's edge.
             "sidebarwidth" => {
                 if let Ok(w) = arg.parse::<f32>() {
-                    self.sidebar_width = crate::sidebar_width::clamp(w);
-                    crate::sidebar_width::save(self.sidebar_width);
+                    self.sidebar.width = crate::sidebar_width::clamp(w);
+                    crate::sidebar_width::save(self.sidebar.width);
                 }
-                format!("sidebar width: {}, saved: {}", self.sidebar_width, crate::sidebar_width::load())
+                format!("sidebar width: {}, saved: {}", self.sidebar.width, crate::sidebar_width::load())
             }
             "openurl" => {
                 self.open_url(arg.to_string(), cx);
-                let shown = self.browser.read(cx).sidebar_tab_shown();
-                format!("opened {arg}; popped out: {}, sidebar tab shown: {shown}", self.popped_out)
+                let shown = self.chat.browser.read(cx).sidebar_tab_shown();
+                format!("opened {arg}; popped out: {}, sidebar tab shown: {shown}", self.sidebar.popped_out)
             }
             "icons" => {
                 let mut sites: Vec<String> = Vec::new();
@@ -521,7 +521,7 @@ impl Shell {
 
     fn chat_test_line(&mut self, line: String, cx: &mut Context<Self>) {
         eprintln!("shell test: {line}");
-        self.trace.push(Kind::Info, format!("Shell test: {line}"), None);
+        self.chat.trace.push(Kind::Info, format!("Shell test: {line}"), None);
         cx.notify();
     }
 }

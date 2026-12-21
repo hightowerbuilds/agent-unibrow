@@ -109,7 +109,7 @@ impl Shell {
             .flex_wrap()
             .child(pill(HistorySub::Visits, "history-sub-visits", "History".into()))
             .child(pill(HistorySub::Bookmarks, "history-sub-bookmarks", count(marks, "Bookmarks")))
-            .child(pill(HistorySub::Trace, "history-sub-trace", count(self.trace.entries().len(), "Trace")))
+            .child(pill(HistorySub::Trace, "history-sub-trace", count(self.chat.trace.entries().len(), "Trace")))
             .child(pill(HistorySub::Changes, "history-sub-changes", "Changes".into()));
         let body = match sub {
             HistorySub::AdProfile => unreachable!(),
@@ -129,7 +129,7 @@ impl Shell {
         } else {
             self.store.unpin(url);
         }
-        self.browser.read(cx).refresh_home();
+        self.chat.browser.read(cx).refresh_home();
         cx.notify();
     }
 

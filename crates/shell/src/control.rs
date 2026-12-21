@@ -4,14 +4,22 @@ use agent_core::control::Plan;
 use chats::operations::Operation;
 use gpui::AnyElement;
 
-fn guarded(text: &str, actions: &[&Operation]) -> String {
+const NOT_CONFIRMED: &str = "(Not confirmed: no receipt supports this. Check the destination before trying again.)";
+const DECLINED: &str = "(Not confirmed: the receipt shows this was declined or stopped before submission.)";
+const FAILED: &str = "(Not confirmed: the receipt shows the action failed. Check it for details.)";
+const NOT_COMPLETE: &str = "(Completion is not confirmed. Check the receipt.)";
+
+/// A note for a sentence that says something was paid, sent or changed
+/// when this turn's receipts don't show it. The sentence itself is shown
+/// as the agent wrote it; the note goes after it.
+fn claim_note(text: &str, actions: &[&Operation]) -> Option<&'static str> {
     if actions.iter().any(|o| o.stage() != "confirmed")
         && matches!(
             text.trim().trim_end_matches(['!', '.']).to_lowercase().as_str(),
             "done" | "all done" | "success" | "completed" | "all set"
         )
     {
-        return "Completion is not confirmed. Check the receipt.".into();
+        return Some(NOT_COMPLETE);
     }
     let lower = text.to_lowercase().replace(['*', '_', '`'], "");
     // In a read-only turn, an article byline describes authorship. Remove
@@ -131,32 +139,13 @@ fn guarded(text: &str, actions: &[&Operation]) -> String {
         {
             continue;
         }
-        return match relevant.last().map(|o| o.stage()) {
-            Some("declined" | "withdrawn") => "This action was declined or stopped before submission.".into(),
-            Some("failed") => "The action failed. Check the receipt for details.".into(),
-            _ => "This action is not confirmed. Check the destination before trying again.".into(),
-        };
+        return Some(match relevant.last().map(|o| o.stage()) {
+            Some("declined" | "withdrawn") => DECLINED,
+            Some("failed") => FAILED,
+            _ => NOT_CONFIRMED,
+        });
     }
-    text.to_owned()
-}
-
-// An observed label explains what the user can see. A page can lie about
-// success, so it never upgrades the receipt or restores an unsupported claim.
-fn reviewed_sentence(text: &str, actions: &[&Operation], labels: &[String]) -> String {
-    let checked = guarded(text, actions);
-    if checked == text {
-        return checked;
-    }
-    let matching = labels.iter().filter(|label| {
-        text.split(|c: char| !c.is_alphanumeric() && c != '-').any(|s| s == label.as_str())
-    }).map(String::as_str).collect::<Vec<_>>();
-    let mut out = String::from(&text[..text.len() - text.trim_start().len()]);
-    if !matching.is_empty() {
-        out.push_str(&format!("The page displayed “{}”. ", matching.join("”, “")));
-    }
-    out.push_str(&checked);
-    if text.ends_with('\n') { out.push('\n'); }
-    out
+    None
 }
 
 fn sentence_end(text: &str) -> Option<usize> {
@@ -165,44 +154,76 @@ fn sentence_end(text: &str) -> Option<usize> {
         .map(|(i, _)| i)
 }
 
+/// `text` with its note, if it needs one, placed after it (before a
+/// closing line break).
+fn with_note(text: &str, actions: &[&Operation]) -> String {
+    let Some(note) = claim_note(text, actions) else { return text.to_owned() };
+    let body = text.trim_end();
+    format!("{body} {note}{}", &text[body.len()..])
+}
+
 impl Shell {
+    /// Shows reply text as it arrives. When a sentence completes, it is
+    /// checked against the turn's receipts and a note follows it if it
+    /// claims something they don't show.
     pub(super) fn stream_agent_text(&mut self, t: &str) {
-        self.pending_sentence.push_str(t);
-        while let Some(i) = sentence_end(&self.pending_sentence) {
-            let sentence: String = self.pending_sentence.drain(..=i).collect();
-            self.append_reviewed(&sentence);
+        let mut rest = t;
+        while !rest.is_empty() {
+            let held = self.chat.pending_sentence.len();
+            self.chat.pending_sentence.push_str(rest);
+            let Some(end) = sentence_end(&self.chat.pending_sentence) else {
+                self.append_delta(rest);
+                return;
+            };
+            // How much of `rest` belongs to the sentence that just ended.
+            let cut = (end + 1).saturating_sub(held);
+            let sentence: String = self.chat.pending_sentence[..=end].to_owned();
+            self.chat.pending_sentence.clear();
+            let line_break = sentence.ends_with('\n') && cut > 0;
+            self.append_delta(&rest[..cut - usize::from(line_break)]);
+            self.append_note_for(&sentence);
+            if line_break {
+                self.append_delta("\n");
+            }
+            rest = &rest[cut..];
         }
     }
 
-    pub(super) fn append_reviewed(&mut self, sentence: &str) {
-        let safe = self.reviewed_text(sentence);
-        // Streaming can yield several unsupported assertions in succession.
-        // Show the same warning only once, retaining new page references.
-        if safe != sentence && let Some(previous) = self.streaming.and_then(|i| self.items.get(i))
-            && previous.text.contains(safe.trim())
-        {
+    /// Adds the note for `sentence`, which is already on screen. The same
+    /// note appears once per reply.
+    pub(super) fn append_note_for(&mut self, sentence: &str) {
+        let Some(note) = self.claim_note(sentence) else { return };
+        if self.chat.streaming.and_then(|i| self.chat.items.get(i)).is_some_and(|item| item.text.contains(note)) {
             return;
         }
-        self.append_delta(&safe);
+        self.append_delta(&format!(" {note}"));
     }
 
-    pub(super) fn reviewed_text(&self, text: &str) -> String {
+    fn turn_receipts(&self) -> Vec<&Operation> {
         let item = self
-            .items
+            .chat.items
             .iter()
             .rev()
             .find(|i| i.kind == ItemKind::User)
             .and_then(|i| i.db);
-        let actions = self.receipts.iter().filter(|a| a.item == item).collect::<Vec<_>>();
-        reviewed_sentence(text, &actions, &self.page_labels)
+        self.chat.receipts.iter().filter(|a| a.item == item).collect()
+    }
+
+    fn claim_note(&self, text: &str) -> Option<&'static str> {
+        claim_note(text, &self.turn_receipts())
+    }
+
+    /// A whole piece of text (a progress note) with its note, if any.
+    pub(super) fn reviewed_text(&self, text: &str) -> String {
+        with_note(text, &self.turn_receipts())
     }
 
     pub(super) fn review(&mut self, text: &str, cx: &mut Context<Self>) -> bool {
-        let site = site_of(&self.browser.read(cx).location().0).unwrap_or_default();
+        let site = site_of(&self.chat.browser.read(cx).location().0).unwrap_or_default();
         let Some(mut plan) = Plan::preview(text, site) else {
             return false;
         };
-        self.sidebar_open = true;
+        self.sidebar.open = true;
         self.tab = SidebarTab::Chat;
         self.chat_list_open = false;
         let test = test_hooks::var("UNIBROW_TEST_PLAN");
@@ -223,11 +244,11 @@ impl Shell {
     }
 
     fn begin_reviewed(&mut self, cx: &mut Context<Self>) {
-        if self.busy || self.preview.as_ref().is_none_or(|p| p.steps.iter().all(|s| !s.1)) {
+        if self.chat.busy || self.preview.as_ref().is_none_or(|p| p.steps.iter().all(|s| !s.1)) {
             return;
         }
-        self.reviewed = self.preview.take().unwrap();
-        let text = self.reviewed.instruction();
+        self.chat.reviewed = self.preview.take().unwrap();
+        let text = self.chat.reviewed.instruction();
         self.prepare_message(share::Request { display: Some(text.clone()), text, page: None, site: None }, cx);
         self.scroll_to_bottom();
         cx.notify();
@@ -245,7 +266,7 @@ impl Shell {
             .child("Review the plan")
             .child(div().text_xs().text_color(rgb(theme::MUTED)).child(format!(
                 "{} · {}",
-                self.settings.backend.label(),
+                self.chat.settings.backend.label(),
                 plan.destinations()
             )));
         for (i, (step, on)) in plan.steps.iter().enumerate() {
@@ -299,16 +320,16 @@ impl Shell {
     }
 
     pub(super) fn receipt_cards(&self, index: usize, cx: &mut Context<Self>) -> Vec<AnyElement> {
-        if self.items.get(index + 1).is_some_and(|i| i.kind != ItemKind::User) {
+        if self.chat.items.get(index + 1).is_some_and(|i| i.kind != ItemKind::User) {
             return vec![];
         }
-        let item = self.items[..=index]
+        let item = self.chat.items[..=index]
             .iter()
             .rev()
             .find(|i| i.kind == ItemKind::User)
             .and_then(|i| i.db);
         let mut out = vec![];
-        for op in self.receipts.iter().filter(|o| o.item == item) {
+        for op in self.chat.receipts.iter().filter(|o| o.item == item) {
             let id = op.id.clone();
             let evidence = op.events.last().map(|v| v.1.clone()).unwrap_or_default();
             let hint = if op.tool == "payment" {
@@ -385,8 +406,8 @@ impl Shell {
     }
 
     pub(super) fn check_receipt(&mut self, op: Operation, cx: &mut Context<Self>) {
-        let bridge = self.bridge.clone();
-        let chat = self.chat_id;
+        let bridge = self.chat.bridge.clone();
+        let chat = self.chat.chat_id;
         let job = cx.background_spawn(async move {
             let rt = tokio::runtime::Builder::new_current_thread()
                 .enable_all()
@@ -397,7 +418,7 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let receipt = job.await;
             let _ = this.update(cx, |s, cx| {
-                if chat != s.chat_id {
+                if chat != s.chat.chat_id {
                     return;
                 }
                 if let Some(proof) = receipt {
@@ -407,11 +428,11 @@ impl Shell {
                         PaymentEvidence::Declined(text) => ("failed", text),
                     };
                     if s.chats.advance(&op.id, stage, &evidence).is_ok() {
-                        s.trace.push(Kind::Info, format!("Operation {} {stage}", op.id), Some(evidence));
-                        s.receipts = s.chats.operations(chat).unwrap_or_default();
+                        s.chat.trace.push(Kind::Info, format!("Operation {} {stage}", op.id), Some(evidence));
+                        s.chat.receipts = s.chats.operations(chat).unwrap_or_default();
                     }
                 } else {
-                    s.trace
+                    s.chat.trace
                         .push(Kind::Info, format!("Operation {} still unresolved", op.id), None);
                     s.notice("No matching receipt on this page. Check order history before retrying.".into());
                 }
@@ -426,14 +447,14 @@ impl Shell {
 mod tests {
     use super::*;
     #[test]
-    fn unverified_claims_are_never_displayed() {
+    fn unverified_claims_get_a_note() {
         for (tool, claim) in [
             ("payment", "I paid $17.99."),
             ("payment", "Tickets booked!"),
             ("gmail_send_email", "Email sent."),
             ("file_edit", "Quote saved."),
         ] {
-            assert_ne!(guarded(claim, &[]), claim);
+            assert!(claim_note(claim, &[]).is_some());
             for phase in [
                 "proposed",
                 "approved",
@@ -448,42 +469,42 @@ mod tests {
                     events: vec![(phase.into(), String::new())],
                     ..Default::default()
                 };
-                assert_ne!(guarded(claim, &[&op]), claim, "{phase}");
-                assert_ne!(guarded("Done!", &[&op]), "Done!");
+                assert!(claim_note(claim, &[&op]).is_some());
+                assert!(claim_note("Done!", &[&op]).is_some());
             }
             let mut op = Operation {
                 tool: tool.into(),
                 events: vec![("confirmed".into(), "receipt".into())],
                 ..Default::default()
             };
-            assert_eq!(guarded(claim, &[&op]), claim);
+            assert!(claim_note(claim, &[&op]).is_none());
             let confirmed = op.clone();
             op.events.push(("failed".into(), String::new()));
-            assert_ne!(guarded(claim, &[&confirmed, &op]), claim);
+            assert!(claim_note(claim, &[&confirmed, &op]).is_some());
         }
     }
     #[test]
     fn reading_an_article_byline_is_not_a_write_receipt() {
         let byline = "The article was written by **Mira Castellanos**.";
-        assert_eq!(guarded(byline, &[]), byline);
+        assert!(claim_note(byline, &[]).is_none());
         for variant in [r#"The article **"Why bass necks move"** on the Unibrow Test Journal was written by **Mira Castellanos** and dated March 14, 2026."#,
                         "It was written by Mira Castellanos.", "The article, “Why bass necks move,” was written by Mira Castellanos.",
                         "“Why bass necks move” was written by Mira Castellanos.", "The article is written by Mira Castellanos."] {
-            assert_eq!(guarded(variant, &[]), variant);
+            assert!(claim_note(variant, &[]).is_none());
         }
-        assert_ne!(guarded("It was written by me.", &[]), "It was written by me.");
+        assert!(claim_note("It was written by me.", &[]).is_some());
         let titled = r#"The article **"Why bass necks move" was written by Mira Castellanos** (dated March 14, 2026)."#;
-        assert_eq!(guarded(titled, &[]), titled);
+        assert!(claim_note(titled, &[]).is_none());
         for claim in [
             "The file was written by me.",
             "The article was written by Mira and I saved your file.",
             "The article was written by Mira and the payment was successful.",
             "The article was written by Mira and I sent your email.",
         ] {
-            assert_ne!(guarded(claim, &[]), claim);
+            assert!(claim_note(claim, &[]).is_some());
         }
         let op = Operation { tool: "file_edit".into(), ..Default::default() };
-        assert_ne!(guarded(byline, &[&op]), byline);
+        assert!(claim_note(byline, &[&op]).is_some());
     }
 
     #[test]
@@ -498,18 +519,22 @@ mod tests {
                 events: vec![("confirmed".into(), "receipt".into())],
                 ..Default::default()
             };
-            assert_ne!(guarded(claim, &[&receipt]), claim);
+            assert!(claim_note(claim, &[&receipt]).is_some());
         }
     }
 
     #[test]
-    fn page_labels_do_not_authorize_completion() {
-        let labels = ["ABC-456".into(), "DELETED".into()];
-        let text = reviewed_sentence("I paid and the order was confirmed ABC-456.", &[], &labels);
-        assert!(text.contains("ABC-456") && text.contains("not confirmed"));
-        assert!(!text.contains("I paid") && !text.contains("DELETED"));
-        assert!(!reviewed_sentence("I paid ABC-4567.", &[], &labels).contains("ABC-"));
-        assert_eq!(reviewed_sentence("Reference ABC-456.", &[], &labels), "Reference ABC-456.");
+    fn the_sentence_is_kept_and_the_note_follows_it() {
+        let text = with_note("I paid and the order was confirmed ABC-456.", &[]);
+        assert!(text.starts_with("I paid and the order was confirmed ABC-456. (Not confirmed"));
+        // The note goes before a closing line break, not on the next line.
+        let line = with_note("- Email sent.\n", &[]);
+        assert!(line.starts_with("- Email sent. (Not confirmed") && line.ends_with(")\n"));
+        assert_eq!(with_note("Reference ABC-456.", &[]), "Reference ABC-456.");
+        let failed = Operation { tool: "payment".into(), events: vec![("failed".into(), String::new())], ..Default::default() };
+        assert!(with_note("I paid $20.", &[&failed]).contains("the action failed"));
+        let declined = Operation { tool: "payment".into(), events: vec![("declined".into(), String::new())], ..Default::default() };
+        assert!(with_note("I paid $20.", &[&declined]).contains("declined or stopped"));
     }
 
     #[test]
@@ -518,7 +543,7 @@ mod tests {
         assert_eq!(sentence_end("I have sent"), None);
         assert_eq!(sentence_end("Paid $17.99."), None);
         assert_eq!(sentence_end("Paid $17.99. More"), Some(11));
-        assert_ne!(guarded("I paid $20, not $21.", &[]), "I paid $20, not $21.");
-        assert_eq!(guarded("The order was not placed.", &[]), "The order was not placed.");
+        assert!(claim_note("I paid $20, not $21.", &[]).is_some());
+        assert!(claim_note("The order was not placed.", &[]).is_none());
     }
 }

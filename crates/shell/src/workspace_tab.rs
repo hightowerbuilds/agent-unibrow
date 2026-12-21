@@ -98,7 +98,7 @@ impl WorkspaceTab {
         cx.spawn(async move |this, cx| {
             loop {
                 cx.background_executor().timer(POLL).await;
-                let Ok(dir) = this.update(cx, |s, _| (s.sidebar_open && s.tab == SidebarTab::Workspace).then(|| s.workspace.dir.clone()))
+                let Ok(dir) = this.update(cx, |s, _| (s.sidebar.open && s.tab == SidebarTab::Workspace).then(|| s.workspace.dir.clone()))
                 else {
                     break;
                 };
@@ -337,7 +337,7 @@ impl Shell {
             self.workspace.status = Some(match rename_entry(&path, &name) {
                 Ok(new) if new == path => return self.refresh_workspace(cx),
                 Ok(new) => {
-                    self.trace.push(Kind::Info, format!("Renamed {old} to {}", name.trim()), Some(new.display().to_string()));
+                    self.chat.trace.push(Kind::Info, format!("Renamed {old} to {}", name.trim()), Some(new.display().to_string()));
                     (format!("Renamed “{old}” to “{}”", name.trim()), false)
                 }
                 Err(e) => (e, true),
@@ -353,7 +353,7 @@ impl Shell {
         self.workspace.confirm_delete = None;
         self.workspace.status = Some(match rail_files::trash::trash(path, trash, *gio) {
             Ok(_) => {
-                self.trace.push(Kind::Info, format!("Moved {name} to the Trash"), Some(path.display().to_string()));
+                self.chat.trace.push(Kind::Info, format!("Moved {name} to the Trash"), Some(path.display().to_string()));
                 (format!("Moved “{name}” to the Trash"), false)
             }
             Err(e) => (e, true),

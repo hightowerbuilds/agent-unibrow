@@ -7,9 +7,9 @@ impl Shell {
     pub(super) fn render_chat(&self, cx: &mut Context<Self>) -> impl IntoElement {
         // Refilled as this frame's message texts prepaint.
         self.chat_select.registry.clear();
-        let approvals: Vec<_> = self.approvals.iter().map(|a| self.render_approval(a, cx).into_any_element()).collect();
+        let approvals: Vec<_> = self.chat.approvals.iter().map(|a| self.render_approval(a, cx).into_any_element()).collect();
         let mut items = Vec::new();
-        for (i, item) in self.items.iter().enumerate() {
+        for (i, item) in self.chat.items.iter().enumerate() {
             items.push(self.render_item(i, item, cx).into_any_element());
             // A turn that changed files ends with what it changed.
             items.extend(self.changes_after(i, cx));
@@ -22,7 +22,7 @@ impl Shell {
             .min_h(px(0.))
             .child(self.render_chat_strip(cx))
             .when(self.chat_list_open, |d| d.child(self.render_chat_list(cx)))
-            .when_some(self.task_plan.as_ref().filter(|_| !self.chat_list_open), |d, p| d.child(task_plan::render(p)))
+            .when_some(self.chat.task_plan.as_ref().filter(|_| !self.chat_list_open), |d, p| d.child(task_plan::render(p)))
             .when(!self.chat_list_open, |d| {
                 d.child(
                     div()
@@ -43,7 +43,7 @@ impl Shell {
                         .on_key_down(cx.listener(Self::chat_key_down))
                         .on_mouse_down(gpui::MouseButton::Left, cx.listener(Self::chat_mouse_down))
                         .on_mouse_down(gpui::MouseButton::Right, cx.listener(Self::chat_right_click))
-                        .when(self.items.iter().all(|i| i.kind == ItemKind::System), |d| {
+                        .when(self.chat.items.iter().all(|i| i.kind == ItemKind::System), |d| {
                             d.child(
                                 div()
                                     .id("explained-hint")
@@ -71,7 +71,7 @@ impl Shell {
                     .p_3()
                     .border_t_1()
                     .border_color(rgb(theme::RULE))
-                    .when(self.can_continue && !self.busy, |d| {
+                    .when(self.chat.can_continue && !self.chat.busy, |d| {
                         d.child(
                             div()
                                 .id("continue-agent")
@@ -87,7 +87,7 @@ impl Shell {
                                 .child("Continue: hand the page back to the agent"),
                         )
                     })
-                    .when(self.strict_reads() && !self.busy, |d| {
+                    .when(self.strict_reads() && !self.chat.busy, |d| {
                         d.child(div().text_xs().text_color(rgb(theme::WARN)).child(if self.read_exception {
                             "Next agent task · Normal reads enabled once"
                         } else {
@@ -95,7 +95,7 @@ impl Shell {
                         }))
                     })
                     .child(self.input.clone())
-                    .when(self.busy, |d| {
+                    .when(self.chat.busy, |d| {
                         d.child(
                             div()
                                 .flex()
@@ -115,7 +115,7 @@ impl Shell {
 
     pub(super) fn render_trace(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let rows: Vec<_> = self
-            .trace
+            .chat.trace
             .entries()
             .iter()
             .enumerate()
@@ -139,7 +139,7 @@ impl Shell {
                     }),
                 ))
             })
-            .when_some(self.operation_filter.as_ref().and_then(|id| self.receipts.iter().find(|o| &o.id == id)), |d, op| {
+            .when_some(self.operation_filter.as_ref().and_then(|id| self.chat.receipts.iter().find(|o| &o.id == id)), |d, op| {
                 // The synchronous journal survives a crash before the queued
                 // event could reach the trace pane.
                 d.child(div().p_2().text_sm().child(op.target.clone()))
@@ -150,9 +150,9 @@ impl Shell {
 
     /// The Model button: which agent and model, opening the model menu.
     pub(super) fn render_model_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let kind = self.settings.backend;
-        let status: Option<SharedString> = (!self.status.is_empty()).then(|| self.status.clone());
-        let open = self.model_menu_open;
+        let kind = self.chat.settings.backend;
+        let status: Option<SharedString> = (!self.chat.status.is_empty()).then(|| self.chat.status.clone());
+        let open = self.model_menu.open;
         div()
             .flex()
             .items_center()
@@ -193,11 +193,11 @@ impl Shell {
     /// The agents; clicking one shows its models, and picking a model
     /// switches to it.
     pub(super) fn render_model_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let current = (self.settings.backend, self.settings.model(self.settings.backend).to_string());
+        let current = (self.chat.settings.backend, self.chat.settings.model(self.chat.settings.backend).to_string());
         let mut rows: Vec<gpui::AnyElement> = vec![];
         // The API-key backend is left out of the menu for now.
         for kind in BackendKind::ALL.into_iter().filter(|k| *k != BackendKind::AnthropicApi) {
-            let expanded = self.model_menu_agent == Some(kind);
+            let expanded = self.model_menu.agent == Some(kind);
             let in_use = current.0 == kind;
             let plan = match kind {
                 BackendKind::ClaudeCode => "Your Claude plan",
@@ -220,7 +220,7 @@ impl Shell {
                     .when(expanded, |d| d.bg(rgb(theme::RAISED)))
                     .hover(|s| s.bg(rgb(theme::RAISED)))
                     .on_click(cx.listener(move |this, _, _, cx| {
-                        this.model_menu_agent = if this.model_menu_agent == Some(kind) { None } else { Some(kind) };
+                        this.model_menu.agent = if this.model_menu.agent == Some(kind) { None } else { Some(kind) };
                         cx.notify();
                     }))
                     .child(div().w(px(12.)).text_xs().text_color(rgb(theme::MUTED)).child(if expanded { "▾" } else { "▸" }))
@@ -233,7 +233,7 @@ impl Shell {
                 continue;
             }
             let models = match kind {
-                BackendKind::OpenCode => self.opencode_models.clone().unwrap_or_default(),
+                BackendKind::OpenCode => self.model_menu.opencode_models.clone().unwrap_or_default(),
                 _ => agent_core::models::known(kind),
             };
             if models.is_empty() {
@@ -291,12 +291,9 @@ impl Shell {
 
     pub(super) fn render_item(&self, ix: usize, item: &Item, cx: &mut Context<Self>) -> impl IntoElement {
         let base = div().text_sm().line_height(px(20.)).cursor_text();
-        let text = chat_text::selectable(
-            ix,
-            item.text.clone(),
-            self.chat_select.range_for(ix, &item.text),
-            self.chat_select.registry.clone(),
-        );
+        let shown = item.shown().clone();
+        let selected = self.chat_select.range_for(ix, &shown.text);
+        let text = chat_text::selectable(ix, shown, selected, self.chat_select.registry.clone());
         match item.kind {
             ItemKind::User => div().flex().justify_end().child(
                 base.max_w(px(360.))
@@ -389,7 +386,7 @@ impl Shell {
 
     /// Why the agent can't leave its chat right now, if it can't.
     pub(super) fn busy_guard(&mut self, cx: &mut Context<Self>) -> bool {
-        if self.busy {
+        if self.chat.busy {
             self.notice("The agent is working in this chat. Let it finish, or press Stop, before switching chats.".into());
             self.chat_list_open = false;
             self.scroll_to_bottom();
@@ -401,7 +398,7 @@ impl Shell {
 
     /// Shows chat `id` and points the agent at it (C2.3).
     pub(super) fn switch_chat(&mut self, id: chats::ChatId, cx: &mut Context<Self>) {
-        if id == self.chat_id {
+        if id == self.chat.chat_id {
             self.chat_list_open = false;
             cx.notify();
             return;
@@ -420,32 +417,32 @@ impl Shell {
         self.recap_preview = None;
         self.read_exception = false;
         self.save_draft(cx);
-        self.chat_id = id;
+        self.chat.chat_id = id;
         self.load_draft(cx);
-        self.jev_context.clear();
-        self.change_log.told_agent.clear();
-        self.trace = Trace::open_chat(id, self.chats.clone());
+        self.chat.jev_context.clear();
+        self.chat.change_log.told_agent.clear();
+        self.chat.trace = Trace::open_chat(id, self.chats.clone());
         self.expanded.clear();
         self.chats.mark_active(id);
-        self.items = load_items(&self.chats, id);
+        self.chat.items = load_items(&self.chats, id);
         self.reload_changes();
         self.chat_select.clear();
-        self.task_plan = self.chats.plan(id);
+        self.chat.task_plan = self.chats.plan(id);
         self.preview = None;
-        self.reviewed = Default::default();
-        self.receipts = self.chats.operations(id).unwrap_or_default();
+        self.chat.reviewed = Default::default();
+        self.chat.receipts = self.chats.operations(id).unwrap_or_default();
         self.operation_filter = None;
         self.chat_list_open = false;
         self.confirm_delete = None;
         self.set_can_continue(false, cx);
-        self.pending_recap = None;
-        self.last_sent = None;
+        self.chat.pending_recap = None;
+        self.chat.last_sent = None;
         // A fresh agent on this chat's saved conversation.
-        self.agent = None;
-        self._events = None;
-        self.approvals.clear();
+        self.chat.agent = None;
+        self.chat._events = None;
+        self.chat.approvals.clear();
         let title = self.chats.get(id).map(|c| c.title).unwrap_or_default();
-        self.trace.push(Kind::Info, format!("Opened chat “{title}”"), None);
+        self.chat.trace.push(Kind::Info, format!("Opened chat “{title}”"), None);
         self.start_backend(cx);
         self.scroll_to_bottom();
         self.publish_home(cx);
@@ -454,13 +451,13 @@ impl Shell {
 
     pub(super) fn new_chat(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         // An empty chat is already a new chat.
-        if !self.busy && self.items.iter().all(|i| i.db.is_none()) && self.input.read(cx).text().is_empty() {
+        if !self.chat.busy && self.chat.items.iter().all(|i| i.db.is_none()) && self.input.read(cx).text().is_empty() {
             self.chat_list_open = false;
             window.focus(&self.input.focus_handle(cx));
             cx.notify();
             return;
         }
-        if self.busy && !self.can_leave_running() && self.busy_guard(cx) { return; }
+        if self.chat.busy && !self.can_leave_running() && self.busy_guard(cx) { return; }
         let id = self.chats.create();
         self.switch_from_strip(id, window, cx);
         window.focus(&self.input.focus_handle(cx));
@@ -473,26 +470,26 @@ impl Shell {
             cx.notify();
             return;
         }
-        if id == self.chat_id && self.busy_guard(cx) {
+        if id == self.chat.chat_id && self.busy_guard(cx) {
             return;
         }
-        if id == self.chat_id {
+        if id == self.chat.chat_id {
             self.save_draft(cx);
         }
         let empty = self.chats.get(id).is_some_and(|c| c.items == 0) && self.chats.draft(id).is_empty()
             && !self.recovery.memory.contains_key(&id);
-        if id == self.chat_id {
+        if id == self.chat.chat_id {
             let open: Vec<chats::ChatId> = self.chats.open_chats().iter().map(|c| c.id).filter(|c| *c != id).collect();
             let next = open.last().copied().unwrap_or_else(|| self.chats.create());
             self.switch_chat(next, cx);
         }
-        if id == self.chat_id { return; }
+        if id == self.chat.chat_id { return; }
         self.background.remove(&id);
         if delete || empty {
             match self.chats.delete(id) {
                 Ok(()) => {
                     self.recovery.memory.remove(&id);
-                    self.trace.push(Kind::Info, "Deleted a chat and its evidence", None);
+                    self.chat.trace.push(Kind::Info, "Deleted a chat and its evidence", None);
                 }
                 Err(e) => self.notice(format!("Chat cleanup incomplete ({e})")),
             }
@@ -527,7 +524,7 @@ impl Shell {
                     .gap_1()
                     .overflow_x_scroll()
                     .children(open.iter().map(|c| {
-                        let active = c.id == self.chat_id;
+                        let active = c.id == self.chat.chat_id;
                         let id = c.id;
                         let title: String = if c.title.chars().count() > 22 {
                             c.title.chars().take(21).collect::<String>() + "…"
@@ -550,7 +547,7 @@ impl Shell {
                             }))
                             .when(self.background.get(&id).is_some_and(|chat| chat.waiting(cx)), |d|
                                 d.child(div().text_color(rgb(theme::WARN)).child("Your turn")))
-                            .when((active && self.busy) || self.background.get(&id).is_some_and(|chat| chat.busy), |d| d.child(div().text_color(rgb(theme::ACCENT)).child("●")))
+                            .when((active && self.chat.busy) || self.background.get(&id).is_some_and(|chat| chat.busy), |d| d.child(div().text_color(rgb(theme::ACCENT)).child("●")))
                             .child(self.strip_title(id, title, cx))
                             .child(
                                 self.icons.button(SharedString::from(format!("chat-close-{id}")), "Close chat", cx)
@@ -648,13 +645,23 @@ impl Shell {
                             && !a.reason.contains("unresolved")
                             && !a.reason.starts_with("Beyond the reviewed")
                             && a.name != "reorder_proposal"
+                            // Deleting, and anything with nothing to
+                            // remember the answer for, asks every time.
+                            && !router::kind::always_asks(a.kind)
                             && !a.name.starts_with("file_"),
                         |d| {
                             d.child(
                                 button(
                                     format!("always-{}", a.id),
-                                    if a.name.starts_with("browser_") {
+                                    // Says what it will cover from now on.
+                                    if a.kind == router::kind::SEND {
+                                        "Always allow sending on this site"
+                                    } else if a.kind == router::kind::CHANGE {
+                                        "Always allow changes on this site"
+                                    } else if a.name.starts_with("browser_") {
                                         "Always allow on this site"
+                                    } else if a.name.starts_with(rail_mcp::PREFIX) {
+                                        "Always allow this tool"
                                     } else {
                                         "Always allow these recipients"
                                     },

@@ -119,6 +119,7 @@ async fn rehearse(client: &Client, input: Value, ctx: ToolContext) -> ToolResult
             reason: "Use a one-time test payment token. No real money.".into(),
             counterparties: vec!["localhost".into()],
             image: None,
+            kind: "",
             purchase: Some(Purchase {
                 amount: Some(amount.amount as f64 / 100.),
                 shown: Some(shown),
@@ -207,6 +208,9 @@ async fn rehearse(client: &Client, input: Value, ctx: ToolContext) -> ToolResult
 }
 
 impl Tool for TestCheckout {
+    fn simulates_checkout(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "shop_test_checkout"
     }

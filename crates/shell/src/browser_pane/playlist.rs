@@ -109,7 +109,7 @@ impl router::Tool for Compile {
         "web_playlist"
     }
     fn description(&self) -> &'static str {
-        "Stage one ordered queue of up to 30 media titles and direct page URLs across sites including YouTube, Bandcamp and Spotify. The user reviews titles and sites, then presses Play. Some players need sign-in or a manual start."
+        "Stage one ordered queue of up to 30 media titles and direct page URLs across sites including YouTube, Bandcamp and Spotify. The user reviews titles and sites, then presses Play. Some players need sign-in or a manual start. For playlists, use web_playlist once for the whole ordered queue of songs, videos or other media. Mix sources such as YouTube, Bandcamp and Spotify as requested. Use the browser to verify titles and final HTTPS item pages, not search results, short links, albums or sign-in pages. Prefer www.youtube.com/watch?v=…, artist.bandcamp.com/track/… and open.spotify.com/track/… or /episode/…. Include the artist in each title when available. List the items and source sites in order. Tell the user to review the queue and press Play. Some players need sign-in or manual playback. Never sign up, pay, or claim playback has started just because the queue is ready."
     }
     fn input_schema(&self) -> Value {
         json!({"type":"object","required":["tracks"],"additionalProperties":false,

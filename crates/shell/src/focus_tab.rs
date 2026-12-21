@@ -3,6 +3,36 @@
 
 use super::*;
 
+pub(super) struct LoginForm {
+    open: bool,
+    site: Entity<TextInput>,
+    user: Entity<TextInput>,
+    password: Entity<TextInput>,
+    error: Option<String>,
+}
+
+impl LoginForm {
+    pub(super) fn new(cx: &mut Context<Shell>) -> Self {
+        Self {
+            open: false,
+            site: cx.new(|cx| TextInput::new("Site, e.g. sweetwater.com", cx)),
+            user: cx.new(|cx| TextInput::new("Username or email", cx)),
+            password: cx.new(|cx| {
+                let mut field = TextInput::new("Password", cx);
+                field.set_masked(true, cx);
+                field
+            }),
+            error: None,
+        }
+    }
+
+    fn close(&mut self, cx: &mut Context<Shell>) {
+        self.open = false;
+        self.error = None;
+        self.password.update(cx, |i, cx| i.set_text("", cx));
+    }
+}
+
 impl Shell {
     /// One earlier (or removed) version of a playbook, with Restore.
     pub(super) fn playbook_version_row(&self, v: browsing::playbook_versions::PlaybookVersion, cx: &mut Context<Self>) -> impl IntoElement {
@@ -25,7 +55,7 @@ impl Shell {
             .child(
                 Self::small_button(SharedString::from(format!("playbook-restore-{site}-{name}-{version}")), "Restore", false).on_click(
                     cx.listener(move |this, _, _, cx| {
-                        if this.busy {
+                        if this.chat.busy {
                             this.notice("Wait for the current request to finish.".into());
                             return;
                         }
@@ -33,7 +63,7 @@ impl Shell {
                             Ok(pb) => format!("Restored playbook “{}” on {site} from v{version} (now v{})", pb.name, pb.version),
                             Err(e) => format!("Couldn't restore “{name}”: {e}"),
                         };
-                        this.trace.push(Kind::Info, line.clone(), None);
+                        this.chat.trace.push(Kind::Info, line.clone(), None);
                         this.notice(line);
                         cx.notify();
                     }),
@@ -46,7 +76,7 @@ impl Shell {
             return self.render_site_view(&site, cx).into_any_element();
         }
         let sites = self.lists.focus_sites(&self.store);
-        let (current_url, current_title) = self.browser.read(cx).location();
+        let (current_url, current_title) = self.chat.browser.read(cx).location();
         let current_site = site_of(&current_url);
         let current_in_focus = current_site.as_deref().is_some_and(|s| sites.iter().any(|f| f.site == s));
 
@@ -58,10 +88,10 @@ impl Shell {
             let site = f.site.clone();
             let key = router::site::bare_host(&f.site);
             let learned = jev.get(&key).cloned();
-            let learning = self.jev_progress.contains_key(&key);
+            let learning = self.jev.progress.contains_key(&key);
             let ready = learned.as_ref().filter(|j| j.status == "ready").map(|j| j.enabled);
             // Learning that failed or was turned away can be tried again.
-            let stopped = self.jev_notes.contains_key(&key) || learned.as_ref().is_some_and(|j| j.status == "failed");
+            let stopped = self.jev.notes.contains_key(&key) || learned.as_ref().is_some_and(|j| j.status == "failed");
             let jev_line = self.jev_status_line(&key, learned.as_ref());
             let (jev_label, jev_on) = match (learning, ready) {
                 (true, _) => ("Learning…", true),
@@ -243,21 +273,21 @@ impl Shell {
                     )))
                     .child(div().flex_1().text_sm().text_color(rgb(theme::FG)).child(map.site.clone())),
             );
-        if self.routes.lines(site).next().is_some() {
+        if self.chat.routes.lines(site).next().is_some() {
             col = col
                 .child(heading("RECENT REQUESTS · THIS WINDOW"))
-                .children(self.routes.lines(site).map(|line| muted(line.into())));
+                .children(self.chat.routes.lines(site).map(|line| muted(line.into())));
         }
         col = col.child(heading("ORDERS")).child(muted("On order history, enter track order ID, watch order ID or reorder ID x 2 in chat. Reorders create a local proposal only.".into()));
 
 
         col = col.child(heading("JEV"));
         let key = router::site::bare_host(site);
-        if let Some(note) = self.jev_notes.get(&key).filter(|_| !self.jev_progress.contains_key(&key)) {
+        if let Some(note) = self.jev.notes.get(&key).filter(|_| !self.jev.progress.contains_key(&key)) {
             col = col.child(div().text_xs().text_color(rgb(theme::WARN)).child(note.clone()));
         }
         let jev_site = self.lists.jev_sites(&self.store).get(&key).cloned();
-        match (self.jev_progress.get(&key), jev_site.clone()) {
+        match (self.jev.progress.get(&key), jev_site.clone()) {
             (Some(p), _) => col = col.child(muted(format!("Learning… {p}"))),
             (None, None) => {
                 col = col.child(muted(
@@ -296,7 +326,7 @@ impl Shell {
                     .child(
                         Self::small_button("site-jev-learn".into(), if learned { "Relearn" } else { "Learn with Jev" }, false)
                             .on_click(cx.listener(move |this, _, _, cx| {
-                                if !this.jev_progress.contains_key(&k1) {
+                                if !this.jev.progress.contains_key(&k1) {
                                     this.learn_with_jev(k1.clone(), cx);
                                 }
                             })),
@@ -361,12 +391,12 @@ impl Shell {
                             })
                             .child(Self::small_button(SharedString::from(format!("playbook-remove-{id}")), "Remove", false).on_click(
                                 cx.listener(move |this, _, _, cx| {
-                                    if this.busy {
+                                    if this.chat.busy {
                                         this.notice("Wait for the current request to finish.".into());
                                         return;
                                     }
                                     this.store.remove_playbook(id);
-                                    this.trace.push(Kind::Info, format!("Removed playbook #{id}"), None);
+                                    this.chat.trace.push(Kind::Info, format!("Removed playbook #{id}"), None);
                                     cx.notify();
                                 }),
                             )),
@@ -451,19 +481,18 @@ impl Shell {
     }
 
     pub(super) fn save_login(&mut self, cx: &mut Context<Self>) {
-        let site = self.login_site.read(cx).text().to_string();
-        let user = self.login_user.read(cx).text().to_string();
-        let pass = self.login_pass.read(cx).text().to_string();
+        let site = self.login.site.read(cx).text().to_string();
+        let user = self.login.user.read(cx).text().to_string();
+        let pass = self.login.password.read(cx).text().to_string();
         match rail_browser::vault::save(&site, &user, &pass) {
             Ok(()) => {
-                self.login_error = None;
-                self.login_form_open = false;
-                for input in [&self.login_site, &self.login_user, &self.login_pass] {
+                self.login.close(cx);
+                for input in [&self.login.site, &self.login.user] {
                     input.update(cx, |i, cx| i.set_text("", cx));
                 }
-                self.trace.push(Kind::Info, format!("Saved a login for {}", router::site::normalize(&site)), None);
+                self.chat.trace.push(Kind::Info, format!("Saved a login for {}", router::site::normalize(&site)), None);
             }
-            Err(e) => self.login_error = Some(e),
+            Err(e) => self.login.error = Some(e),
         }
         cx.notify();
     }
@@ -472,15 +501,15 @@ impl Shell {
     /// browser_sign_in but never sees the passwords.
     pub(super) fn render_logins(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let logins = self.lists.logins();
-        let form = self.login_form_open.then(|| {
+        let form = self.login.open.then(|| {
             div()
                 .flex()
                 .flex_col()
                 .gap_2()
-                .child(self.login_site.clone())
-                .child(self.login_user.clone())
-                .child(self.login_pass.clone())
-                .children(self.login_error.clone().map(|e| div().text_xs().text_color(rgb(theme::ERROR)).child(e)))
+                .child(self.login.site.clone())
+                .child(self.login.user.clone())
+                .child(self.login.password.clone())
+                .children(self.login.error.clone().map(|e| div().text_xs().text_color(rgb(theme::ERROR)).child(e)))
                 .child(
                     div()
                         .flex()
@@ -491,9 +520,7 @@ impl Shell {
                         )
                         .child(Self::small_button("login-cancel".into(), "Cancel", false).on_click(cx.listener(
                             |this, _, _, cx| {
-                                this.login_form_open = false;
-                                this.login_error = None;
-                                this.login_pass.update(cx, |i, cx| i.set_text("", cx));
+                                this.login.close(cx);
                                 cx.notify();
                             },
                         ))),
@@ -514,20 +541,20 @@ impl Shell {
                     .flex()
                     .items_center()
                     .child(div().flex_1().text_xs().text_color(rgb(theme::ACCENT)).child("SAVED LOGINS"))
-                    .when(!self.login_form_open, |d| {
+                    .when(!self.login.open, |d| {
                         d.child(Self::small_button("login-add".into(), "Add login", false).on_click(cx.listener(
                             |this, _, window, cx| {
-                                let (url, _) = this.browser.read(cx).location();
+                                let (url, _) = this.chat.browser.read(cx).location();
                                 let site = site_of(&url).unwrap_or_default();
-                                this.login_site.update(cx, |i, cx| i.set_text(&site, cx));
-                                this.login_form_open = true;
-                                window.focus(&this.login_user.focus_handle(cx));
+                                this.login.site.update(cx, |i, cx| i.set_text(&site, cx));
+                                this.login.open = true;
+                                window.focus(&this.login.user.focus_handle(cx));
                                 cx.notify();
                             },
                         )))
                     }),
             )
-            .when(logins.is_empty() && !self.login_form_open, |d| {
+            .when(logins.is_empty() && !self.login.open, |d| {
                 d.child(div().text_xs().text_color(rgb(theme::MUTED)).child("None yet. Add one to let the agent sign in for you."))
             })
             .children(logins.iter().cloned().enumerate().map(|(i, l)| {
@@ -542,7 +569,7 @@ impl Shell {
                     .child(Self::small_button(SharedString::from(format!("login-remove-{i}")), "Remove", false).on_click(
                         cx.listener(move |this, _, _, cx| {
                             let _ = rail_browser::vault::remove(&site, &user);
-                            this.trace.push(Kind::Info, format!("Removed the saved login for {site}"), None);
+                            this.chat.trace.push(Kind::Info, format!("Removed the saved login for {site}"), None);
                             cx.notify();
                         }),
                     ))
@@ -609,7 +636,7 @@ impl Shell {
                     .child(Self::small_button(SharedString::from(format!("watch-remove-{id}")), "Stop", false).on_click(
                         cx.listener(move |this, _, _, cx| {
                             this.store.remove_watch(id);
-                            this.trace.push(Kind::Info, format!("Removed watch #{id}"), None);
+                            this.chat.trace.push(Kind::Info, format!("Removed watch #{id}"), None);
                             cx.notify();
                         }),
                     ))

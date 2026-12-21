@@ -318,10 +318,10 @@ fn step_for(tool: &str, input: &Value, lines: &[String]) -> Option<Step> {
 }
 
 impl Tool for Recorded {
-    fn name(&self) -> &'static str {
+    fn name(&self) -> &str {
         self.inner.name()
     }
-    fn description(&self) -> &'static str {
+    fn description(&self) -> &str {
         self.inner.description()
     }
     fn input_schema(&self) -> Value {

@@ -3,6 +3,7 @@ resolver = "3"
 members = [
     "crates/shell",
     "crates/agent-core",
+    "crates/headless",
     "crates/router",
     "crates/policy",
     "crates/trace",
@@ -14,6 +15,7 @@ members = [
     "crates/rails/rail-commerce",
     "crates/rails/rail-browser",
     "crates/rails/rail-files",
+    "crates/rails/rail-mcp",
 ]
 
 [workspace.package]
@@ -47,6 +49,7 @@ policy = { path = "crates/policy" }
 agent-core = { path = "crates/agent-core" }
 rail-api = { path = "crates/rails/rail-api" }
 rail-commerce = { path = "crates/rails/rail-commerce" }
+rail-mcp = { path = "crates/rails/rail-mcp" }
 browsing = { path = "crates/browsing" }
 chats = { path = "crates/chats" }
 page-model = { path = "crates/page-model" }

@@ -84,7 +84,7 @@ impl ClaudeCode {
             .args(["--setting-sources", "project"])
             .arg("--disable-slash-commands")
             .arg("--no-chrome")
-            .args(["--system-prompt", prompt::SYSTEM_PROMPT])
+            .args(["--system-prompt", &self.mcp.instructions])
             .args(["--model", &self.model])
             .args(["--effort", &self.effort])
             // Approval cards can sit open for a while; don't time the tool out.

@@ -179,7 +179,7 @@ impl Shell {
 
     /// Every agent with its models; picking one switches to it.
     fn render_settings_models(&self, cx: &mut Context<Self>) -> AnyElement {
-        let current = (self.settings.backend, self.settings.model(self.settings.backend).to_string());
+        let current = (self.chat.settings.backend, self.chat.settings.model(self.chat.settings.backend).to_string());
         let mut page = Self::settings_page("settings-models")
             .child(Self::settings_heading("AGENT AND MODEL"))
             .child(Self::settings_note(format!(
@@ -197,7 +197,7 @@ impl Shell {
                 BackendKind::AnthropicApi => "Billed to your API key",
             };
             let models = match kind {
-                BackendKind::OpenCode => self.opencode_models.clone().unwrap_or_default(),
+                BackendKind::OpenCode => self.model_menu.opencode_models.clone().unwrap_or_default(),
                 _ => agent_core::models::known(kind),
             };
             let mut group = div()
@@ -420,15 +420,15 @@ impl Shell {
             return;
         }
         self.home_layout = Some(layout);
-        for pane in std::iter::once(&self.browser).chain(self.background.values().map(|c| &c.browser)) {
+        for pane in std::iter::once(&self.chat.browser).chain(self.background.values().map(|c| &c.browser)) {
             pane.read(cx).refresh_home_theme();
         }
         cx.notify();
     }
 
     pub(crate) fn set_sidebar_width(&mut self, width: f32, cx: &mut Context<Self>) {
-        self.sidebar_width = sidebar_width::clamp(width);
-        sidebar_width::save(self.sidebar_width);
+        self.sidebar.width = sidebar_width::clamp(width);
+        sidebar_width::save(self.sidebar.width);
         cx.notify();
     }
 
@@ -436,7 +436,7 @@ impl Shell {
         let layout = self.home_layout.clone().unwrap_or_default();
         let theme_now = if home::THEMES.contains(&layout.theme.as_str()) { layout.theme.clone() } else { "dark".to_string() };
         let large = self.access.large;
-        let width = self.sidebar_width;
+        let width = self.sidebar.width;
         let choice = |id: String, label: &'static str, on: bool| Self::small_button(id.into(), label, on);
         let line = |name: &'static str, note: &'static str| {
             div()
@@ -503,18 +503,18 @@ impl Shell {
             .child(
                 setting()
                     .child(div().flex_1().text_sm().child("Position"))
-                    .child(choice("sidebar-left".into(), "Left", self.sidebar_side == SidebarSide::Left)
+                    .child(choice("sidebar-left".into(), "Left", self.sidebar.side == SidebarSide::Left)
                         .on_click(cx.listener(|this, _, _, cx| this.set_sidebar_side(SidebarSide::Left, cx))))
-                    .child(choice("sidebar-right".into(), "Right", self.sidebar_side == SidebarSide::Right)
+                    .child(choice("sidebar-right".into(), "Right", self.sidebar.side == SidebarSide::Right)
                         .on_click(cx.listener(|this, _, _, cx| this.set_sidebar_side(SidebarSide::Right, cx)))),
             )
             .child(
                 setting()
                     .child(line("Overlay sidebar", "Keep the page full width and lightly blur it behind the sidebar."))
-                    .child(choice("appearance-overlay".into(), if self.sidebar_overlay { "● On" } else { "Off" }, self.sidebar_overlay)
+                    .child(choice("appearance-overlay".into(), if self.sidebar.overlay { "● On" } else { "Off" }, self.sidebar.overlay)
                         .on_click(cx.listener(|this, _, _, cx| this.toggle_sidebar_overlay(cx)))),
             )
-            .when(self.sidebar_save_failed, |d| {
+            .when(self.sidebar.save_failed, |d| {
                 d.child(div().text_xs().text_color(rgb(theme::WARN)).child("Could not save the sidebar setting."))
             })
             .child(
@@ -523,11 +523,11 @@ impl Shell {
                     .child(div().text_xs().text_color(rgb(theme::FG)).child(format!("{width:.0} px")))
                     .child(
                         choice("appearance-narrower".into(), "Narrower", false)
-                            .on_click(cx.listener(move |this, _, _, cx| this.set_sidebar_width(this.sidebar_width - 40., cx))),
+                            .on_click(cx.listener(move |this, _, _, cx| this.set_sidebar_width(this.sidebar.width - 40., cx))),
                     )
                     .child(
                         choice("appearance-wider".into(), "Wider", false)
-                            .on_click(cx.listener(move |this, _, _, cx| this.set_sidebar_width(this.sidebar_width + 40., cx))),
+                            .on_click(cx.listener(move |this, _, _, cx| this.set_sidebar_width(this.sidebar.width + 40., cx))),
                     )
                     .child(
                         choice("appearance-width-reset".into(), "Reset", (width - sidebar_width::DEFAULT).abs() < 0.5)

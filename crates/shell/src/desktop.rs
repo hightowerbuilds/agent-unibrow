@@ -42,10 +42,10 @@ impl Shell {
     pub(super) fn prepare_exit(&mut self, cx: &mut Context<Self>) {
         self.checkpoint(true, cx);
         self.recovery.closing = true;
-        if let Some(agent) = &self.agent {
+        if let Some(agent) = &self.chat.agent {
             agent.cancel();
         }
-        self.approvals.clear();
+        self.chat.approvals.clear();
         for chat in self.background.values_mut() {
             if let Some(agent) = &chat.agent { agent.cancel(); }
             chat.approvals.clear();
@@ -86,12 +86,12 @@ impl Shell {
         let draft = self.input.read(cx).text();
         if draft != self.recovery.last_draft {
             if draft.is_empty() {
-                self.recovery.memory.remove(&self.chat_id);
+                self.recovery.memory.remove(&self.chat.chat_id);
             } else {
-                self.recovery.memory.insert(self.chat_id, draft.to_owned());
+                self.recovery.memory.insert(self.chat.chat_id, draft.to_owned());
             }
             if self.recovery.enabled
-                && let Err(e) = self.chats.save_draft(self.chat_id, draft)
+                && let Err(e) = self.chats.save_draft(self.chat.chat_id, draft)
             {
                 self.notice(format!("Draft could not be saved ({e})"));
                 return;
@@ -107,9 +107,9 @@ impl Shell {
         let text = self
             .recovery
             .memory
-            .get(&self.chat_id)
+            .get(&self.chat.chat_id)
             .cloned()
-            .unwrap_or_else(|| self.chats.draft(self.chat_id));
+            .unwrap_or_else(|| self.chats.draft(self.chat.chat_id));
         self.input.update(cx, |i, cx| i.set_text(&text, cx));
         self.recovery.last_draft = text;
     }
@@ -123,7 +123,7 @@ impl Shell {
             .recovery
             .pending
             .clone()
-            .unwrap_or_else(|| self.browser.read(cx).session());
+            .unwrap_or_else(|| self.chat.browser.read(cx).session());
         session.clean = clean;
         if session.urls.is_empty() || self.recovery.written.as_ref() == Some(&session) {
             return;
@@ -138,11 +138,11 @@ impl Shell {
     pub(super) fn answer_recovery(&mut self, open: bool, cx: &mut Context<Self>) {
         let Some(session) = &self.recovery.pending else { return };
         if open {
-            if self.busy || self.sharing() || self.preview.is_some() {
+            if self.chat.busy || self.sharing() || self.preview.is_some() {
                 self.notice("Finish the current request before reopening tabs.".into());
                 return;
             }
-            if let Err(error) = self.browser.update(cx, |b, cx| b.restore(session, cx)) {
+            if let Err(error) = self.chat.browser.update(cx, |b, cx| b.restore(session, cx)) {
                 self.notice(format!("Could not reopen tabs ({error})"));
                 return;
             }

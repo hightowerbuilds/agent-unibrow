@@ -69,7 +69,7 @@ impl Codex {
 
     pub(crate) async fn run_turn(&mut self, text: String) {
         let message = if self.thread_id.is_none() {
-            prompt::with_instructions(&prompt::stamp(&text))
+            prompt::with_instructions(&self.mcp.instructions, &prompt::stamp(&text))
         } else {
             prompt::stamp(&text)
         };

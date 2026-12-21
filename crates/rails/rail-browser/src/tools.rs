@@ -37,8 +37,13 @@ async fn visible_text(bridge: &BrowserBridge, limit: usize) -> Result<Value, Str
     isolated_page_read(bridge, &format!("({})({limit})", include_str!("tools/page_text.js"))).await
 }
 
-/// Characters of page outline returned after an action.
+/// Characters of page outline returned after an action that left a
+/// different page showing.
 const AFTER_ACTION_CHARS: usize = 6_000;
+/// Characters of outline returned around a change on the same page.
+const NEAR_CHANGE_CHARS: usize = 2_500;
+/// Outline lines shown ahead of the first changed one, for context.
+const LINES_BEFORE_CHANGE: usize = 8;
 /// Characters returned by `browser_read` unless asked otherwise.
 const READ_CHARS: usize = 15_000;
 /// Bounds on the "Changes:" section after an action.
@@ -52,13 +57,52 @@ const COMMIT_WORDS: &[&str] = &[
     "confirm order", "order now", "send", "submit", "post", "publish", "delete", "remove", "unsubscribe",
     "cancel subscription", "cancel order", "cancel membership", "confirm", "sign up", "register", "book",
     "reserve", "transfer", "donate", "subscribe", "authorize", "withdraw", "deposit",
+    // The same on sites in Spanish, French, German, Portuguese, Italian
+    // and Dutch. Not complete; Jev and the form rule cover what words miss.
+    "comprar", "pagar", "enviar", "eliminar", "borrar", "confirmar", "publicar", "reservar", "donar",
+    "realizar pedido", "finalizar compra", "suscribirse",
+    "acheter", "payer", "envoyer", "supprimer", "confirmer", "publier", "commander", "réserver", "valider",
+    "passer la commande", "s abonner",
+    "kaufen", "jetzt kaufen", "bezahlen", "senden", "absenden", "löschen", "entfernen", "bestätigen",
+    "bestellen", "zahlungspflichtig bestellen", "buchen", "veröffentlichen", "abonnieren", "überweisen",
+    "excluir", "apagar", "assinar", "acquista", "acquista ora", "paga", "invia", "elimina", "conferma",
+    "pubblica", "ordina", "prenota", "kopen", "betalen", "verzenden", "verwijderen", "bevestigen",
 ];
+
+/// Words for taking something away, for [`consequence`].
+const DELETE_WORDS: &[&str] = &[
+    "delete", "remove", "unsubscribe", "cancel subscription", "cancel order", "cancel membership", "withdraw",
+    "close account", "deactivate", "erase", "discard", "revoke", "trash",
+    "eliminar", "borrar", "supprimer", "löschen", "entfernen", "excluir", "apagar", "elimina", "verwijderen",
+];
+
+/// Words for sending something out, for [`consequence`].
+const SEND_WORDS: &[&str] = &[
+    "send", "post", "publish", "reply", "share", "submit", "comment", "email", "tweet",
+    "enviar", "publicar", "envoyer", "publier", "senden", "absenden", "veröffentlichen", "invia", "pubblica",
+    "verzenden",
+];
+
+/// What kind of thing an action the user is asked about would do, from
+/// its wording and Jev's answers. "Always allow" is remembered per kind:
+/// allowing a site's Send button doesn't allow its Delete button, and
+/// deleting asks every time.
+pub(super) fn consequence(action: &str, judged: Option<&gate::Assessment>) -> &'static str {
+    if has_word(action, DELETE_WORDS) {
+        router::kind::DELETE
+    } else if has_word(action, SEND_WORDS) || judged.is_some_and(|j| j.sends()) {
+        router::kind::SEND
+    } else {
+        router::kind::CHANGE
+    }
+}
 
 /// Links usually just navigate, so only clearly destructive or final
 /// wording on a link asks first.
 const LINK_COMMIT_WORDS: &[&str] = &[
     "delete", "remove", "unsubscribe", "cancel subscription", "cancel order", "cancel membership", "confirm",
     "place order", "pay now", "transfer", "withdraw",
+    "eliminar", "borrar", "supprimer", "löschen", "excluir", "apagar", "elimina", "verwijderen",
 ];
 
 /// Whether `text` contains any of `words` as whole words ("pay" matches
@@ -261,6 +305,8 @@ impl Probe {
 }
 
 mod act;
+#[cfg(test)]
+mod click_tests;
 mod app_pages_guard;
 mod downloads;
 mod extract;
@@ -408,6 +454,52 @@ struct Verify {
     judge: Option<(String, String, String)>,
 }
 
+/// How the note for a page that's mostly drawn starts.
+const DRAWN_PAGE_NOTE: &str = "Much of this page is drawn (a map, canvas or chart)";
+
+/// A page as just read: the lines above the outline, and the outline with
+/// its snapshot (None while a dialog is open or the page has crashed).
+struct PageRead {
+    head: String,
+    page: Option<(page_model::PageModel, Snapshot)>,
+}
+
+/// Outline lines `from_line..` within `max_chars`.
+fn outline_lines(model: &page_model::PageModel, from_line: usize, max_chars: usize) -> String {
+    if model.lines.is_empty() {
+        "(The page has no readable content yet. Try browser_wait or browser_screenshot.)\n".into()
+    } else {
+        model.render(from_line, max_chars)
+    }
+}
+
+/// The outline to send after an action. The agent has the page as it last
+/// read it and the "Changes" section, so on the same page it gets the part
+/// around the change, or nothing when nothing changed. A different page,
+/// or one that mostly changed, is sent from the top.
+fn outline_after(before: Option<&Snapshot>, after: &Snapshot, model: &page_model::PageModel) -> String {
+    let doc = |u: &str| u.split('#').next().unwrap_or("").to_string();
+    let Some(b) = before.filter(|b| doc(&b.url) == doc(&after.url)) else {
+        return outline_lines(model, 0, AFTER_ACTION_CHARS);
+    };
+    let diff = page_model::diff(&b.lines, &after.lines);
+    if diff.mostly_new() {
+        return outline_lines(model, 0, AFTER_ACTION_CHARS);
+    }
+    if diff.is_empty() {
+        return "(The outline is as you last read it, so it isn't repeated; its refs still work. browser_read shows it again.)\n".into();
+    }
+    let new = |line: &str| diff.added.iter().any(|a| a == line) || diff.changed.iter().any(|(_, now)| now == line);
+    let Some(first) = after.lines.iter().position(|l| new(l.trim())) else {
+        return "(Lines were only removed; the rest of the outline is as you last read it. browser_read shows it again.)\n".into();
+    };
+    let from = first.saturating_sub(LINES_BEFORE_CHANGE);
+    format!(
+        "The outline from line {from}, where it changed (browser_read shows all of it):\n{}",
+        outline_lines(model, from, NEAR_CHANGE_CHARS)
+    )
+}
+
 /// A page outline as the agent saw it.
 #[derive(Clone)]
 struct Snapshot {
@@ -485,11 +577,20 @@ impl Browser {
     /// The page outline, and the snapshot it was made from (None while a
     /// dialog is open). The snapshot becomes what the agent last saw.
     async fn outline_with_snapshot(&self, from_line: usize, max_chars: usize) -> Result<(String, Option<Snapshot>), String> {
+        let PageRead { mut head, page } = self.read_page().await?;
+        let Some((model, snap)) = page else { return Ok((head, None)) };
+        head.push_str(&outline_lines(&model, from_line, max_chars));
+        Ok((head, Some(snap)))
+    }
+
+    /// Reads the page: the lines above the outline (title, address, notes)
+    /// and the outline itself. What was read becomes what the agent last saw.
+    async fn read_page(&self) -> Result<PageRead, String> {
         // While a JavaScript dialog is open the page is frozen; asking it
         // anything would hang, and the dialog is what matters.
         let st = self.state().await?;
         if let Some(d) = st.dialog {
-            return Ok((dialog_notice(&d), None));
+            return Ok(PageRead { head: dialog_notice(&d), page: None });
         }
         // A crashed page has nothing to read, and while a site waits for an
         // HTTP sign-in the old page is still showing: say so plainly.
@@ -500,7 +601,7 @@ impl Browser {
                 st.url,
                 st.load_error.unwrap_or_default()
             );
-            return Ok((text, None));
+            return Ok(PageRead { head: text, page: None });
         }
         let model = self.page_model().await?;
         let st = self.state().await?;
@@ -521,7 +622,7 @@ impl Browser {
             st.tab_note.as_ref().map(|n| format!("{n}\n")).unwrap_or_default(),
             self.page_notes(&st.url, before.as_deref()).await
         );
-        let mut out = format!(
+        let head = format!(
             "Page: {}\nURL: {}\n{}{}{}{} actionable elements. Refs like [e123] can be passed to browser_click / browser_type.\n\n",
             if st.title.is_empty() { "(untitled)" } else { &st.title },
             st.url,
@@ -530,12 +631,7 @@ impl Browser {
             notes,
             model.interactive,
         );
-        if model.lines.is_empty() {
-            out.push_str("(The page has no readable content yet. Try browser_wait or browser_screenshot.)\n");
-        } else {
-            out.push_str(&model.render(from_line, max_chars));
-        }
-        Ok((out, Some(snap)))
+        Ok(PageRead { head, page: Some((model, snap)) })
     }
 
     fn compare(before: Option<&Snapshot>, after: Option<&Snapshot>) -> (String, Vec<String>, bool) {
@@ -702,11 +798,18 @@ impl Browser {
             lines.push(self.check_expect(e).await);
         }
         let before = self.last_seen.lock().ok().and_then(|l| l.clone());
-        let (page, after) = self
-            .outline_with_snapshot(0, AFTER_ACTION_CHARS)
-            .await
-            .unwrap_or_else(|e| (format!("(couldn't read the page: {e})"), None));
+        // Only as much outline as the change calls for: all of a new page,
+        // the part around a change, nothing when nothing changed.
+        let (page, after) = match self.read_page().await {
+            Ok(PageRead { mut head, page: Some((model, snap)) }) => {
+                head.push_str(&outline_after(before.as_ref(), &snap, &model));
+                (head, Some(snap))
+            }
+            Ok(PageRead { head, page: None }) => (head, None),
+            Err(e) => (format!("(couldn't read the page: {e})"), None),
+        };
         let (changes, page_labels, changed) = Self::compare(before.as_ref(), after.as_ref());
+        let judged = verify.judge.is_some();
         // Verify (6.9): Jev reads the page after an approved action and says
         // whether it took effect, failed, or can't be told yet.
         let mut verification = None;
@@ -738,8 +841,11 @@ impl Browser {
         }
         let what = if lines.is_empty() { what } else { format!("{what}\n{}", lines.join("\n")) };
         let dialog_open = self.state().await.map(|s| s.dialog.is_some()).unwrap_or(false);
-        // A frozen page can't produce a screenshot.
-        let evidence = if dialog_open { Vec::new() } else { self.screenshot(55, 0.5).await.into_iter().collect() };
+        // A frozen page can't produce a screenshot. A page whose outline is
+        // exactly as it was needs no new one, unless the action was one the
+        // user approved or the page is drawn rather than written.
+        let same = before.is_some() && after.is_some() && !changed && !judged && !page.contains(DRAWN_PAGE_NOTE);
+        let evidence = if dialog_open || same { Vec::new() } else { self.screenshot(55, 0.5).await.into_iter().collect() };
         let changes = if changes.is_empty() { String::new() } else { format!("\n\n{changes}") };
         Ok(ToolOutput { verification, page_labels, content: format!("{what}{changes}\n\n{page}"), summary, evidence, ..Default::default() })
     }
@@ -916,8 +1022,9 @@ impl Browser {
             notes.push_str("A cookie consent banner is showing. If it's in the way, prefer “Reject” or “Necessary only”; don't accept tracking for the user.\n");
         }
         if v["visual"].as_bool().unwrap_or(false) {
+            notes.push_str(DRAWN_PAGE_NOTE);
             notes.push_str(
-                "Much of this page is drawn (a map, canvas or chart), which this outline can't show. Use \
+                ", which this outline can't show. Use \
                  browser_screenshot to see it, browser_hover with x and y to hover, or browser_click_point to \
                  click. Check the screenshot afterwards.\n",
             );
@@ -1046,6 +1153,7 @@ impl Browser {
                 counterparties: vec![place],
                 image: shot,
                 purchase,
+                kind: consequence(&action, judged),
             })
             .await;
         if ok { Ok(terms) } else { Err(format!("The user declined: {action}.")) }
@@ -1168,6 +1276,81 @@ pub fn decode_image(img: &ToolImage) -> Option<Vec<u8>> {
 
 #[cfg(test)]
 mod tests {
+    fn page(url: &str, lines: &[String]) -> (super::Snapshot, page_model::PageModel) {
+        let lines = lines.to_vec();
+        (
+            super::Snapshot { url: url.into(), title: "Shop".into(), lines: lines.clone() },
+            page_model::PageModel { interactive: lines.len(), lines },
+        )
+    }
+
+    #[test]
+    fn approvals_are_sorted_by_what_they_would_do() {
+        use router::kind::{CHANGE, DELETE, SEND};
+        for (action, kind) in [
+            ("Click button \"Send\"", SEND),
+            ("Click button \"Post reply\"", SEND),
+            ("Click button \"Delete account\"", DELETE),
+            ("Click link \"Remove\"", DELETE),
+            ("Press OK on: Send and then delete the draft?", DELETE),
+            ("Click button \"Save settings\"", CHANGE),
+            ("Click button \"Confirm\"", CHANGE),
+            ("Click button \"Envoyer\"", SEND),
+            ("Click button \"Konto löschen\"", DELETE),
+        ] {
+            assert_eq!(super::consequence(action, None), kind, "{action}");
+        }
+        // The same site, different consequences: different "always allow" entries.
+        assert_ne!(router::kind::allow_key("browser_click", SEND), router::kind::allow_key("browser_click", CHANGE));
+        assert_eq!(router::kind::allow_key("gmail_send_email", ""), "gmail_send_email");
+    }
+
+    #[test]
+    fn buttons_in_other_languages_ask_too() {
+        for name in ["Comprar ahora", "Passer la commande", "Jetzt kaufen", "Zahlungspflichtig bestellen", "Acquista ora", "Eliminar", "S'abonner", "Betalen"] {
+            assert!(super::has_word(name, super::COMMIT_WORDS), "{name}");
+        }
+        for name in ["Jetzt kaufen", "Comprar", "Payer", "Acquista ora"] {
+            assert!(super::has_word(name, super::spend::PURCHASE_WORDS), "{name}");
+        }
+        // Ordinary navigation in those languages still doesn't ask.
+        for name in ["Weiter", "Suivant", "Ver detalles", "Mostra altro", "Zoeken"] {
+            assert!(!super::has_word(name, super::COMMIT_WORDS), "{name}");
+        }
+    }
+
+    #[test]
+    fn after_an_action_only_the_changed_part_of_the_outline_is_sent() {
+        let rows: Vec<String> = (0..60).map(|i| format!("  [e{i}] link \"Product {i}\"")).collect();
+        let (before, _) = page("https://shop.test/list", &rows);
+
+        // Nothing changed: the outline isn't sent again.
+        let (same, model) = page("https://shop.test/list#top", &rows);
+        let out = super::outline_after(Some(&before), &same, &model);
+        assert!(out.starts_with("(The outline is as you last read it") && !out.contains("Product"), "{out}");
+
+        // One line changed far down: the part around it, not the top.
+        let mut edited = rows.clone();
+        edited[40] = "  [e40] link \"Product 40 (in cart)\"".into();
+        edited.insert(41, "  text \"Added to cart\"".into());
+        let (after, model) = page("https://shop.test/list", &edited);
+        let out = super::outline_after(Some(&before), &after, &model);
+        assert!(out.starts_with("The outline from line 32, where it changed"), "{out}");
+        assert!(out.contains("Product 40 (in cart)") && out.contains("Added to cart") && out.contains("Product 32"));
+        assert!(!out.contains("\"Product 5\"") && out.len() < super::NEAR_CHANGE_CHARS + 200, "{out}");
+
+        // Lines only went away: the Changes section has them.
+        let (after, model) = page("https://shop.test/list", &rows[..58]);
+        assert!(super::outline_after(Some(&before), &after, &model).starts_with("(Lines were only removed"));
+
+        // Another page, a page that mostly changed, or a first look: from the top.
+        let other: Vec<String> = (0..60).map(|i| format!("  [e{}] button \"Option {i}\"", i + 100)).collect();
+        for (url, earlier) in [("https://shop.test/cart", Some(&before)), ("https://shop.test/list", Some(&before)), ("https://shop.test/list", None)] {
+            let (after, model) = page(url, &other);
+            let out = super::outline_after(earlier, &after, &model);
+            assert!(out.starts_with("  [e100] button \"Option 0\""), "{url}: {out}");
+        }
+    }
 
     #[test]
     fn app_pages_are_off_limits() {

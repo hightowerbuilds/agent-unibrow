@@ -62,7 +62,8 @@ impl Tool for Click {
 
             let worded = match el.role.as_str() {
                 "link" => has_word(&el.name, LINK_COMMIT_WORDS),
-                "button" | "menuitem" | "img" | "image" | "generic" | "" => has_word(&el.name, COMMIT_WORDS),
+                "button" | "menuitem" | "menuitemcheckbox" | "menuitemradio" | "tab" | "switch" | "option" | "img"
+                | "image" | "generic" | "" => has_word(&el.name, COMMIT_WORDS),
                 _ => false,
             };
             let probe = b.probe(&el).await;
@@ -657,13 +658,15 @@ impl Tool for Dialog {
                 let place = site(&st.url);
                 let ok = ctx
                     .approver
-                    .approve(
-                        "browser_click",
-                        format!("Press OK on: \"{}\"\n{}", d.message, st.url),
-                        format!("The page is asking to confirm something that may not be undoable on {place}"),
-                        vec![place],
-                        None,
-                    )
+                    .approve_request(router::ApprovalRequest {
+                        tool: "browser_click",
+                        description: format!("Press OK on: \"{}\"\n{}", d.message, st.url),
+                        reason: format!("The page is asking to confirm something that may not be undoable on {place}"),
+                        counterparties: vec![place],
+                        image: None,
+                        purchase: None,
+                        kind: super::consequence(&d.message, None),
+                    })
                     .await;
                 if !ok {
                     return Err("The user declined confirming this dialog. Answer it with accept=false.".into());

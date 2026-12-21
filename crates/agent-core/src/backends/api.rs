@@ -12,6 +12,9 @@ const MAX_STEPS: usize = 40;
 pub(crate) struct ApiBackend {
     client: Client,
     host: ToolHost,
+    /// The instructions for the tools on offer; the same for the whole
+    /// chat, so the request prefix stays cacheable.
+    system: String,
     tools: Vec<Value>,
     /// Append-only conversation history in wire format.
     messages: Vec<Value>,
@@ -50,6 +53,7 @@ impl ApiBackend {
         let messages: Vec<Value> = messages.into_iter().filter(|m| !is_empty_assistant(m)).collect();
         Self {
             client: Client::new(api_key, config),
+            system: prompt::system_prompt(host.registry()),
             tools: host.registry().definitions(true),
             host,
             in_turn: false,
@@ -110,7 +114,7 @@ impl ApiBackend {
             partial.lock().unwrap_or_else(|e| e.into_inner()).clear();
             let result = self
                 .client
-                .stream(prompt::SYSTEM_PROMPT, &self.tools, &self.messages, |live| {
+                .stream(&self.system, &self.tools, &self.messages, |live| {
                     let ev = match live {
                         Live::Text(t) => {
                             partial.lock().unwrap_or_else(|e| e.into_inner()).push_str(t);

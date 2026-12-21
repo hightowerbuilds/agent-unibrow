@@ -131,6 +131,9 @@ async fn submit(client: &reqwest::Client, key: &str, body: Value) -> ToolResult 
 }
 
 impl Tool for ZincSandbox {
+    fn simulates_checkout(&self) -> bool {
+        true
+    }
     fn name(&self) -> &'static str {
         "shop_amazon_sandbox"
     }
@@ -159,7 +162,7 @@ impl Tool for ZincSandbox {
             );
             let req = ApprovalRequest {tool:"shop_amazon_sandbox", description:label,
                 reason:"Send the ASIN, quantity, price ceiling and fictional address to Zinc. No real order.".into(),
-                counterparties:vec!["api.zinc.com".into()],image:None,
+                counterparties:vec!["api.zinc.com".into()],image:None,kind:"",
                 purchase:Some(Purchase {amount:Some(usd), shown:Some(format!("USD ${usd:.2} maximum · simulation"))})};
             if !ctx.approver.approve_request(req).await {
                 return Err("Simulation declined.".into());

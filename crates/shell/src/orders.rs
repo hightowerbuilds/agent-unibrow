@@ -12,7 +12,7 @@ impl Shell {
         terms: bool,
         cx: &mut Context<Self>,
     ) -> Task<Result<serde_json::Value, String>> {
-        let bridge = self.bridge.clone();
+        let bridge = self.chat.bridge.clone();
         let store = self.store.clone();
         cx.background_spawn(async move {
             let rt = tokio::runtime::Builder::new_current_thread()
@@ -28,14 +28,14 @@ impl Shell {
         if request.is_none() && self.order_task.is_none() {
             return false;
         }
-        if self.busy || self.preview.is_some() || self.order_task.is_some() {
+        if self.chat.busy || self.preview.is_some() || self.order_task.is_some() {
             self.input.update(cx, |i, cx| i.set_text(text, cx));
             self.notice("Finish or stop the current request first.".into());
             return true;
         }
-        self.can_continue = false;
+        self.chat.can_continue = false;
         self.chat_list_open = false;
-        self.trace.push(Kind::User, "Local order request", None);
+        self.chat.trace.push(Kind::User, "Local order request", None);
         self.push(ItemKind::User, text.to_owned());
         let (action, id) = match request.unwrap() {
             Ok(r) => r,
@@ -48,13 +48,13 @@ impl Shell {
             self.end_order("Strict reads allow order status only. No changes made.".into(), cx);
             return true;
         }
-        let url = self.browser.read(cx).location().0;
+        let url = self.chat.browser.read(cx).location().0;
         if !site_of(&url).is_some_and(|s| self.store.is_focused(&s)) {
             self.end_order("Open the order history on a Focus site first.".into(), cx);
             return true;
         }
         self.start_metrics("Order", cx);
-        self.routes.tool("order_read");
+        self.chat.routes.tool("order_read");
         self.set_busy(true, "Reading order history…", cx);
         let job = self.read_order(url.clone(), id.clone(), matches!(action, Request::Proposal(_)), cx);
         self.order_task = Some(cx.spawn(async move |this, cx| {
@@ -63,7 +63,7 @@ impl Shell {
                 let order = match snapshot {
                     Ok(v) if s.order_page(&url, cx) => v,
                     Err(e) => {
-                        s.routes.failed();
+                        s.chat.routes.failed();
                         s.end_order(e, cx);
                         return None;
                     }
@@ -91,7 +91,7 @@ impl Shell {
                 };
                 let description = router::privacy::redact(&format!("{proposal}\n{url}"));
                 let Ok(op) = s.chats.propose(
-                    s.chat_id,
+                    s.chat.chat_id,
                     &chats::operations::Operation {
                         tool: PROPOSAL.into(),
                         target: description.clone(),
@@ -110,6 +110,7 @@ impl Shell {
                         description: description.clone(),
                         reason: "Save this proposal in chat only? Review merchant, price and quantity.".into(),
                         image: None,
+                        kind: "",
                         respond,
                     },
                     cx,
@@ -141,7 +142,7 @@ impl Shell {
                     s.end_order("Review the order again. No proposal saved.".into(), cx);
                     return None;
                 }
-                s.routes.tool("order_read");
+                s.chat.routes.tool("order_read");
                 Some(s.read_order(url.clone(), id, true, cx))
             }) else {
                 return;
@@ -198,21 +199,21 @@ impl Shell {
     }
 
     fn order_page(&self, url: &str, cx: &Context<Self>) -> bool {
-        self.browser.read(cx).location().0 == url && site_of(url).is_some_and(|s| self.store.is_focused(&s))
+        self.chat.browser.read(cx).location().0 == url && site_of(url).is_some_and(|s| self.store.is_focused(&s))
     }
 
     pub(super) fn end_order(&mut self, message: String, cx: &mut Context<Self>) {
-        self.routes.local();
+        self.chat.routes.local();
         self.order_task = None;
         if let Some(op) = self.order_operation.take() {
-            self.approvals.retain(|a| a.id != op);
+            self.chat.approvals.retain(|a| a.id != op);
             if self.chats.advance(&op, "withdrawn", "No purchase").is_ok() {
-                self.trace.push(Kind::Info, "Approval withdrawn", None);
+                self.chat.trace.push(Kind::Info, "Approval withdrawn", None);
             }
-            self.receipts = self.chats.operations(self.chat_id).unwrap_or_default();
+            self.chat.receipts = self.chats.operations(self.chat.chat_id).unwrap_or_default();
         }
         let message = router::privacy::redact(&message);
-        self.trace
+        self.chat.trace
             .push(Kind::Assistant, "Turn finished (local order)", Some(message.clone()));
         self.push(ItemKind::Assistant, message);
         self.set_busy(false, "", cx);

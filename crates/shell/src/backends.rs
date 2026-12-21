@@ -4,6 +4,15 @@
 
 use super::*;
 
+#[derive(Default)]
+pub(super) struct ModelMenu {
+    pub(super) open: bool,
+    /// None shows just the list of agents.
+    pub(super) agent: Option<BackendKind>,
+    /// Loaded on first use and shared with Settings and Home.
+    pub(super) opencode_models: Option<Vec<ModelChoice>>,
+}
+
 impl Shell {
     pub(super) fn ask_for_key(&mut self, message: &str, cx: &mut Context<Self>) {
         self.save_draft(cx);
@@ -21,9 +30,9 @@ impl Shell {
     /// Whether the user holds a page they took from the agent. The bar
     /// above the tabs and the chat's Continue button both follow it.
     pub(super) fn set_can_continue(&mut self, on: bool, cx: &mut Context<Self>) {
-        if self.can_continue != on {
-            self.can_continue = on;
-            self.browser.update(cx, |b, cx| b.set_user_control(on, cx));
+        if self.chat.can_continue != on {
+            self.chat.can_continue = on;
+            self.chat.browser.update(cx, |b, cx| b.set_user_control(on, cx));
         }
     }
 
@@ -39,12 +48,12 @@ impl Shell {
         if self.needs_key {
             return;
         }
-        let text = if self.busy { BUSY_PLACEHOLDER } else { idle_placeholder(self.settings.backend) };
+        let text = if self.chat.busy { BUSY_PLACEHOLDER } else { idle_placeholder(self.chat.settings.backend) };
         self.input.update(cx, |i, cx| i.set_placeholder(text, cx));
     }
 
     pub(super) fn start_backend(&mut self, cx: &mut Context<Self>) {
-        let kind = self.settings.backend;
+        let kind = self.chat.settings.backend;
         if kind.needs_api_key() {
             match load_api_key() {
                 Some(key) => self.start_agent(Some(key), cx),
@@ -56,59 +65,59 @@ impl Shell {
     }
 
     pub(super) fn switch_backend(&mut self, kind: BackendKind, cx: &mut Context<Self>) {
-        if kind == self.settings.backend && self.agent.is_some() {
+        if kind == self.chat.settings.backend && self.chat.agent.is_some() {
             return;
         }
         self.end_agent(cx);
-        self.settings.backend = kind;
-        self.settings.save();
+        self.chat.settings.backend = kind;
+        self.chat.settings.save();
         self.refresh_placeholder(cx);
         // The chat stays; the new backend gets a recap with the next message.
-        self.pending_recap = self.chats.recap(self.chat_id, RECAP_CHARS);
+        self.chat.pending_recap = self.chats.recap(self.chat.chat_id, RECAP_CHARS);
         let model = self.model_label(kind);
         self.push(ItemKind::System, format!("Switched to {} · {model}. You can review any chat recap before sharing.", kind.label()));
-        self.trace.push(Kind::Info, format!("Switched agent to {} · {model}", kind.label()), None);
+        self.chat.trace.push(Kind::Info, format!("Switched agent to {} · {model}", kind.label()), None);
         self.start_backend(cx);
         cx.notify();
     }
 
     /// Picks a backend and model from the model menu.
     pub(super) fn select_model(&mut self, kind: BackendKind, id: String, cx: &mut Context<Self>) {
-        self.model_menu_open = false;
-        if kind != self.settings.backend {
-            self.settings.set_model(kind, id);
+        self.model_menu.open = false;
+        if kind != self.chat.settings.backend {
+            self.chat.settings.set_model(kind, id);
             self.switch_backend(kind, cx);
             return;
         }
-        if self.settings.model(kind) == id && self.agent.is_some() {
+        if self.chat.settings.model(kind) == id && self.chat.agent.is_some() {
             cx.notify();
             return;
         }
         self.end_agent(cx);
-        self.settings.set_model(kind, id);
-        self.settings.save();
+        self.chat.settings.set_model(kind, id);
+        self.chat.settings.save();
         let model = self.model_label(kind);
         if kind == BackendKind::AnthropicApi {
             // The API conversation is tied to the model that wrote it.
             self.skip_resume = true;
-            self.pending_recap = self.chats.recap(self.chat_id, RECAP_CHARS);
+            self.chat.pending_recap = self.chats.recap(self.chat.chat_id, RECAP_CHARS);
             self.push(ItemKind::System, format!("Switched to {model}. You can review any chat recap before sharing."));
         } else {
             self.push(ItemKind::System, format!("Switched to {model}. It carries on with this chat."));
         }
-        self.trace.push(Kind::Info, format!("Switched model to {} · {model}", kind.label()), None);
+        self.chat.trace.push(Kind::Info, format!("Switched model to {} · {model}", kind.label()), None);
         self.start_backend(cx);
         cx.notify();
     }
 
     pub(super) fn model_label(&self, kind: BackendKind) -> String {
-        agent_core::models::label(kind, self.settings.model(kind), self.opencode_models.as_deref().unwrap_or(&[]))
+        agent_core::models::label(kind, self.chat.settings.model(kind), self.model_menu.opencode_models.as_deref().unwrap_or(&[]))
     }
 
     pub(super) fn toggle_model_menu(&mut self, cx: &mut Context<Self>) {
-        self.model_menu_open = !self.model_menu_open;
-        self.model_menu_agent = None;
-        if self.model_menu_open {
+        self.model_menu.open = !self.model_menu.open;
+        self.model_menu.agent = None;
+        if self.model_menu.open {
             self.load_opencode_models(cx);
         }
         cx.notify();
@@ -116,13 +125,13 @@ impl Shell {
 
     /// Asks OpenCode for its models, once (the Model menu and Settings).
     pub(super) fn load_opencode_models(&mut self, cx: &mut Context<Self>) {
-        if self.opencode_models.is_none() {
-            self.opencode_models = Some(vec![]);
+        if self.model_menu.opencode_models.is_none() {
+            self.model_menu.opencode_models = Some(vec![]);
             let task = cx.background_spawn(async { agent_core::models::opencode_models() });
             cx.spawn(async move |this, cx| {
                 let models = task.await;
                 let _ = this.update(cx, |this, cx| {
-                    this.opencode_models = Some(models);
+                    this.model_menu.opencode_models = Some(models);
                     cx.notify();
                 });
             })
@@ -137,9 +146,9 @@ impl Shell {
         self.recap_preview = None;
         self.read_exception = false;
         self.drop_queued_steering();
-        self.agent = None;
-        self._events = None;
-        self.approvals.clear();
+        self.chat.agent = None;
+        self.chat._events = None;
+        self.chat.approvals.clear();
         self.end_stream();
         self.set_busy(false, "", cx);
         if self.needs_key {
@@ -178,15 +187,19 @@ impl Shell {
             }
             vec![if experiment() { "Gmail tools off in the experiment profile" } else { "Gmail tools off in this test instance" }.to_string()]
         } else {
-            let (rail, notes) = rail_api::ApiRail::from_config();
+            let (rail, mut notes) = rail_api::ApiRail::from_config();
             registry.add_rail(&rail);
             codes = rail.code_source();
+            // MCP servers the user added (mcp-servers.json).
+            registry.add_rail(&self.mcp);
+            notes.extend(self.mcp.notes());
             notes
         };
+        self.chat.mcp_offered = registry.count(rail_mcp::PREFIX);
         for tool in browsing::tools(self.store.clone()) {
             registry.add_tool(tool);
         }
-        for tool in rail_browser::tools::tools_for_chat(self.bridge.clone(), self.store.clone(), codes, self.trace.path()) {
+        for tool in rail_browser::tools::tools_for_chat(self.chat.bridge.clone(), self.store.clone(), codes, self.chat.trace.path()) {
             registry.add_tool(tool);
         }
         // Shopping over UCP (M3). Test instances get their stores from a
@@ -207,11 +220,11 @@ impl Shell {
         }
         // Files on the user's computer (a sandbox folder in test instances).
         registry.add_rail(&rail_files::FilesRail::new((*self.files_cfg).clone()));
-        registry.add_tool(chats::TaskProgress::new(self.chats.clone(), self.chat_id));
+        registry.add_tool(chats::TaskProgress::new(self.chats.clone(), self.chat.chat_id));
         registry.add_tool(Arc::new(home::Customize));
         registry.add_tool(Arc::new(browser_pane::playlist::Compile));
         for n in &notes {
-            self.trace.push(Kind::Info, n.clone(), None);
+            self.chat.trace.push(Kind::Info, n.clone(), None);
         }
         if !test_instance && notes.iter().any(|n| n.starts_with("Gmail tools off")) {
             let path = rail_api::client_secret_path().map(|p| p.display().to_string()).unwrap_or_default();
@@ -225,43 +238,43 @@ impl Shell {
         let mut registry = Registry::new();
         let strict = self.strict_reads();
         if strict && !self.read_exception {
-            registry.add_tool(Arc::new(rail_browser::tools::FocusRead(self.bridge.clone(), self.store.clone())));
+            registry.add_tool(Arc::new(rail_browser::tools::FocusRead(self.chat.bridge.clone(), self.store.clone())));
         } else {
             self.register_normal_tools(&mut registry);
         }
-        self.trace.push(Kind::Info, format!("Starting {}", self.settings.backend.label()), None);
+        self.chat.trace.push(Kind::Info, format!("Starting {}", self.chat.settings.backend.label()), None);
         // Pick the chat up where it left off (C1.2), or recap it for a
         // backend that has never seen it.
-        let backend_key = backend_key(self.settings.backend);
-        let chat = self.chats.get(self.chat_id);
+        let backend_key = backend_key(self.chat.settings.backend);
+        let chat = self.chats.get(self.chat.chat_id);
         // Resuming provider state can bring back a stale tool call from a
         // checkout interrupted before confirmation. Keep the local history
         // and receipt, but leave the earlier instructions out of recovery.
-        let recovering = self.receipts.iter().any(|op| op.unresolved());
+        let recovering = self.chat.receipts.iter().any(|op| op.unresolved());
         let fresh = std::mem::take(&mut self.skip_resume) || strict || recovering;
         if recovering {
-            self.trace.push(Kind::Info, "Fresh agent session for an unresolved action", None);
+            self.chat.trace.push(Kind::Info, "Fresh agent session for an unresolved action", None);
         }
         let resume = chat.as_ref().filter(|c| !fresh && c.backend.as_deref() == Some(backend_key.as_str())).and_then(|c| c.resume.clone());
         // A chat saved by an earlier version can end on an answer its agent
         // session never saw; the recap carries it over.
-        let unseen_answer = self.items.iter().rev().take_while(|i| i.kind != ItemKind::User).any(|i| i.kind == ItemKind::Source);
+        let unseen_answer = self.chat.items.iter().rev().take_while(|i| i.kind != ItemKind::User).any(|i| i.kind == ItemKind::Source);
         if strict || recovering {
-            self.pending_recap = None;
-        } else if self.pending_recap.is_none() && (resume.is_none() || unseen_answer) {
-            self.pending_recap = self.chats.recap(self.chat_id, RECAP_CHARS);
+            self.chat.pending_recap = None;
+        } else if self.chat.pending_recap.is_none() && (resume.is_none() || unseen_answer) {
+            self.chat.pending_recap = self.chats.recap(self.chat.chat_id, RECAP_CHARS);
         }
         let (handle, events) = agent_core::spawn_in_chat(
-            self.settings.clone(),
+            self.chat.settings.clone(),
             api_key,
             registry,
             self.policy.clone(),
             resume,
-            Some((self.chats.clone(), self.chat_id)),
+            Some((self.chats.clone(), self.chat.chat_id)),
         );
-        self.agent = Some(handle);
-        let owner = self.chat_id;
-        self._events = Some(cx.spawn(async move |this, cx| {
+        self.chat.agent = Some(handle);
+        let owner = self.chat.chat_id;
+        self.chat._events = Some(cx.spawn(async move |this, cx| {
             while let Ok(ev) = events.recv().await {
                 if this.update(cx, |shell, cx| shell.route_event(owner, ev, cx)).is_err() {
                     break;
@@ -269,12 +282,12 @@ impl Shell {
             }
         }));
         // On restart inspect only the open page, never navigate or resubmit.
-        for op in self.receipts.clone().into_iter().filter(|o| o.tool == "payment" && o.unresolved()) {
-            let chat = self.chat_id;
+        for op in self.chat.receipts.clone().into_iter().filter(|o| o.tool == "payment" && o.unresolved()) {
+            let chat = self.chat.chat_id;
             cx.spawn(async move |this, cx| {
                 cx.background_executor().timer(Duration::from_secs(3)).await;
                 let _ = this.update(cx, |s, cx| {
-                    if s.chat_id == chat {
+                    if s.chat.chat_id == chat {
                         s.check_receipt(op, cx)
                     }
                 });

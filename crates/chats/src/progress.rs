@@ -243,6 +243,10 @@ impl Tool for TaskProgress {
     fn name(&self) -> &'static str {
         "task_progress"
     }
+    fn counts_toward_cap(&self) -> bool {
+        // Usable after the cap, so the agent can note where it stopped (7.4).
+        false
+    }
     fn description(&self) -> &'static str {
         "Your checklist for a long task in this chat (many steps, pages or turns). It's saved with the chat, \
          survives restarts, and the user sees it above the conversation. action \"plan\": write the steps \

@@ -625,6 +625,12 @@ impl Tool for SendEmail {
     fn name(&self) -> &'static str {
         "gmail_send_email"
     }
+    fn plan_review_reason(&self) -> Option<&'static str> {
+        Some("Review recipients and message before sending")
+    }
+    fn operation_target(&self, input: &Value) -> Option<String> {
+        Some(format!("To {} · no attachments", self.counterparties(input).join(", ")))
+    }
     fn description(&self) -> &'static str {
         "Send an email immediately from the user's Gmail. Only call this when the user has explicitly asked \
          you to send (not draft). The user is asked to approve each send unless they've pre-approved the \

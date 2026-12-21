@@ -55,6 +55,12 @@ const READER_PREFIX: &str = "data:text/html;charset=utf-8;base64,";
 const HIGHLIGHT_FOR: Duration = Duration::from_millis(1600);
 /// How often CEF gets to run. 8 ms keeps input and video smooth.
 const PUMP_INTERVAL: Duration = Duration::from_millis(8);
+/// How often while the agent's tools are talking to the page. One action
+/// is dozens of requests, each answered a step or two after it's sent, so
+/// at 8 ms a step the waiting alone came to about a second.
+const WORKING_PUMP_INTERVAL: Duration = Duration::from_millis(2);
+/// How long after a tool's last request the faster steps go on.
+const WORKING_FOR: Duration = Duration::from_millis(40);
 /// Wheel "lines" to pixels. Chromium scrolls about this far per notch.
 const PIXELS_PER_LINE: f32 = 40.0;
 /// How soon a zoom level Chromium didn't take is applied again.
@@ -511,6 +517,8 @@ pub struct BrowserPane {
     store: Arc<Browsing>,
     /// Requests from agent tools (DevTools commands, navigation, highlights).
     requests: async_channel::Receiver<Request>,
+    /// When a tool last asked for something, to step faster while it works.
+    last_request: Option<Instant>,
     /// The element the agent is about to act on, in which tab.
     highlight: Option<(u32, Rect, String, Instant)>,
     /// An agent turn is running.
@@ -666,12 +674,17 @@ impl BrowserPane {
 
         let pump = if cef.is_ok() {
             cx.spawn(async move |this, cx| {
+                let mut wait = PUMP_INTERVAL;
                 loop {
-                    cx.background_executor().timer(PUMP_INTERVAL).await;
+                    cx.background_executor().timer(wait).await;
                     rail_browser::pump();
-                    if this.update(cx, |pane, cx| pane.tick(cx)).is_err() {
+                    let Ok(next) = this.update(cx, |pane, cx| {
+                        pane.tick(cx);
+                        pane.pump_interval()
+                    }) else {
                         break;
-                    }
+                    };
+                    wait = next;
                 }
             })
         } else {
@@ -685,6 +698,7 @@ impl BrowserPane {
             foreground: window.is_window_active(),
             store,
             requests,
+            last_request: None,
             highlight: None,
             preedit: 0,
             printing: false,
@@ -772,6 +786,14 @@ impl BrowserPane {
         self.manual_enabled && self.foreground && !self.agent_busy && !self.sidebar_tab_shown()
     }
 
+    /// How soon the next pump step should come.
+    fn pump_interval(&self) -> Duration {
+        match self.last_request {
+            Some(at) if at.elapsed() < WORKING_FOR => WORKING_PUMP_INTERVAL,
+            _ => PUMP_INTERVAL,
+        }
+    }
+
     /// One pump step: create/resize the view to fit, pick up new frames and
     /// toolbar state.
     fn tick(&mut self, cx: &mut Context<Self>) {
@@ -830,6 +852,12 @@ impl BrowserPane {
         // Asked for the user's attention (a handoff): show the agent's tab.
         let mut bring_forward = false;
         while let Ok(req) = self.requests.try_recv() {
+            // Left waiting past its tool's patience (a busy page, a stopped
+            // turn): a click or a navigation must not happen late.
+            if req.abandoned() {
+                continue;
+            }
+            self.last_request = Some(Instant::now());
             if self.manual_enabled && !req.is_background() { self.cancel_manual(); }
             if self.agent_busy && !req.is_background() {
                 if !self.agent_driving {

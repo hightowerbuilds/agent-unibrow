@@ -64,6 +64,11 @@ impl Assessment {
         self.spends.is_some_and(|p| p >= SPENDS)
     }
 
+    /// Whether the answers say something is sent, posted or published.
+    pub fn sends(&self) -> bool {
+        self.sends.is_some_and(|p| p >= SENDS)
+    }
+
     /// Why this action should ask the user first, if the answers say so.
     /// The most consequential reason wins.
     pub fn asks(&self) -> Option<String> {
@@ -132,6 +137,17 @@ pub(crate) struct Gate {
     pub(super) log: Option<Mutex<std::fs::File>>,
     jev: OnceLock<Option<Jev>>,
     cache: Mutex<HashMap<String, (Instant, Assessment)>>,
+}
+
+#[cfg(test)]
+impl Gate {
+    /// A gate with no decision model. Tests use it so they never read the
+    /// keyring or call the model.
+    pub(crate) fn off() -> Self {
+        let gate = Self::default();
+        let _ = gate.jev.set(None);
+        gate
+    }
 }
 
 impl Gate {

@@ -81,6 +81,10 @@ impl Tool for Wait {
     fn name(&self) -> &'static str {
         "browser_wait"
     }
+    fn interruptible(&self) -> bool {
+        // Waiting changes nothing: it can end the moment the user steers.
+        true
+    }
     fn description(&self) -> &'static str {
         "Wait for the current page: until it finishes loading, until some text appears or disappears, or for a \
          fixed number of seconds. Use after actions that start slow work (searches, checkouts, uploads)."
