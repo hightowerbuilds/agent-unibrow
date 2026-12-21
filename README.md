@@ -13,6 +13,11 @@ and 30 volunteer errands. See the [release review](docs/unibrow-release.html),
 and [qualification and rollback instructions](docs/RELEASE_CHECKS.md).
 A four-week [real-site trial](docs/SITE_TRIAL.md) is planned but shelved.
 
+## Elixir core prototype
+
+The [engineering roadmap](docs/BEAM_ROADMAP.md) tracks the isolated Linux trial,
+its acceptance tests and the migration from the current shell.
+
 ## Layout
 
 ```
