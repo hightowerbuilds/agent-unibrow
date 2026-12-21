@@ -385,9 +385,14 @@ wrap_load_handler! {
 
         /// A page started loading (Chromium doesn't call this for failed
         /// loads): earlier errors, crashes and sign-in requests are over.
-        fn on_load_start(&self, _browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition_type: TransitionType) {
+        fn on_load_start(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition_type: TransitionType) {
             if !frame.map(|f| f.is_main() == 1).unwrap_or(false) {
                 return;
+            }
+            if self.handler.state.borrow().mute_requested
+                && let Some(host) = browser.and_then(|b| b.host())
+            {
+                host.set_audio_muted(1);
             }
             let mut s = self.handler.state.borrow_mut();
             s.load_error = None;

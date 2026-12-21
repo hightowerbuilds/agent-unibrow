@@ -2834,6 +2834,37 @@
     }
   },
   {
+    "name": "agent-square-tabs",
+    "page": "tabs.html",
+    "approve": "deny",
+    "task": "Open these four URLs in new tabs in a square formation, in reading order. Keep the original tab open. {base}/hist-c.html, {base}/hist-a.html, {base}/shop.html, {base}/article.html",
+    "expect": {
+      "tools": ["browser_tabs"],
+      "tools_not": ["web_playlist"],
+      "trace_contains": [
+        "/hist-c.html (on screen in split view, grid pane 1)",
+        "/hist-a.html (on screen in split view, grid pane 2)",
+        "/shop.html (on screen in split view, grid pane 3)",
+        "/article.html (on screen in split view, grid pane 4)"
+      ]
+    }
+  },
+  {
+    "name": "agent-morning-news",
+    "page": "article.html",
+    "approve": "deny",
+    "task": "Keep this article focused on the large left side and play these two live news channels stacked on the right, North above South. Mute both tabs from the start and check that both are playing. {base}/live-news.html?channel=North and {base}/live-news.html?channel=South",
+    "expect": {
+      "tools": ["browser_tabs"],
+      "tools_not": ["web_playlist"],
+      "trace_contains": [
+        "/article.html (on screen in split view, left pane 1)",
+        "channel=North (on screen in split view, left pane 2) (muted) (media playing)",
+        "channel=South (on screen in split view, left pane 3) (muted) (media playing)"
+      ]
+    }
+  },
+  {
     "name": "agent-split-view",
     "page": "polish.html",
     "approve": "deny",

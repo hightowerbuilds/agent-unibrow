@@ -1,0 +1,15 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>Morning news</title>
+<h1></h1>
+<video width="260" loop playsinline src="media/vp9-opus.webm"></video>
+<p><button>Play live news</button></p>
+<script>
+const channel = new URLSearchParams(location.search).get('channel');
+document.title = document.querySelector('h1').textContent = channel + ' News · LIVE';
+const player = document.querySelector('video');
+const button = document.querySelector('button');
+button.onclick = () => player.paused ? player.play() : player.pause();
+player.onplaying = () => button.textContent = 'Pause live news';
+player.onpause = () => button.textContent = 'Play live news';
+</script>

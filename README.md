@@ -172,8 +172,20 @@ Right-click another tab and choose **Join tabs** to show up to four pages
 together. **Separate tab** leaves the page open. Ctrl+click and the toolbar
 split button also work. Choose **Layout** for columns, stacked rows, a large
 pane beside two stacked panes, or a 2×2 grid. Click a pane to focus it.
-The agent can set up a split and look at several open tabs at once
-(`browser_view_tabs`) without switching away from the one it's working in.
+The agent can use the same layouts. Try either request in chat.
+
+- “Open these four URLs in a square, in the order I give them.” Paste the
+  four links. The first two go across the top, the next two across the bottom.
+- “Keep this article on the left. Play BBC News and Sky News live on YouTube
+  stacked on the right, both muted.” The agent can check the players without
+  moving focus off the article. Some channels may be offline or require sign-in.
+
+`browser_tabs` accepts a split with ordered panes. Each pane can open a URL or
+reuse a tab ID. Setting `muted: true` silences that tab before loading the site.
+Use **Unmute** on the tab to hear it. The tab list reports pane positions,
+mute and detected media playback. `browser_view_tabs` shows several pages at once.
+With session recovery enabled, restoring tabs also restores the layout and mute
+settings. It does not replay the agent's clicks.
 
 ## Run
 

@@ -6,6 +6,7 @@ use serde::{Deserialize, Serialize};
 pub(crate) struct Session {
     pub urls: Vec<String>,
     active: usize,
+    muted: Vec<usize>,
     split: Vec<usize>,
     layouts: Option<[split::Layout; 3]>,
     pub clean: bool,
@@ -61,6 +62,7 @@ impl BrowserPane {
         let indices = saved_indices(self.tabs.len(), self.active, &split);
         Session {
             urls: indices.iter().map(|&i| restorable(&self.tabs[i].chrome.url)).collect(),
+            muted: indices.iter().enumerate().filter_map(|(pos, &i)| self.tabs[i].view.is_audio_muted().then_some(pos)).collect(),
             active: indices.binary_search(&self.active).unwrap_or(0),
             split: split.iter().filter_map(|i| indices.binary_search(i).ok()).collect(),
             layouts: Some(self.layouts),
@@ -74,9 +76,10 @@ impl BrowserPane {
         }
         let replace = self.tabs.len() == 1 && (self.chrome.url == HOME || self.chrome.url == crate::preferences::homepage());
         let mut ids = Vec::new();
-        for url in &state.urls {
-            match self.open_tab(&restorable(url), false, cx) {
-                Ok(id) => ids.push(id),
+        for (i, url) in state.urls.iter().enumerate() {
+            let url = restorable(url);
+            match self.create_tab_view(&url, state.muted.contains(&i)) {
+                Ok(view) => ids.push(self.add_tab(view, &url, false, None, cx)),
                 Err(e) => {
                     for id in ids.into_iter().rev() {
                         if let Some(i) = self.index_of(id) {

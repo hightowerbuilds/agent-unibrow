@@ -332,6 +332,8 @@ pub struct ViewState {
     pub(crate) auth_fetch: Option<handlers::AuthFetch>,
     /// The tab's page was closed to save memory; showing it reloads it.
     pub discarded: bool,
+    /// Tab-level mute survives site changes and a discarded Chromium host.
+    pub(crate) mute_requested: bool,
     /// An element of the page (usually a video) is fullscreen.
     pub fullscreen: bool,
     /// Logical (DIP) size the page is laid out at.
@@ -1080,10 +1082,16 @@ impl WebView {
             Visibility::Working => WORKING_FRAME_RATE,
             Visibility::Hidden => HIDDEN_FRAME_RATE,
         };
-        match Live::open(&url, &self.state, &self.cdp_pending, &self.cdp_events, rate) {
+        let muted = self.state.borrow().mute_requested;
+        let start = if muted { "about:blank" } else { &url };
+        match Live::open(start, &self.state, &self.cdp_pending, &self.cdp_events, rate) {
             Ok(live) => {
                 *self.live.borrow_mut() = Some(live);
                 self.observe_web_audio();
+                if muted {
+                    self.set_audio_muted(true);
+                    self.navigate(&url);
+                }
                 let mut s = self.state.borrow_mut();
                 s.discarded = false;
                 s.load_error = None;
@@ -1260,13 +1268,23 @@ impl WebView {
     }
 
     pub fn set_audio_muted(&self, muted: bool) {
+        self.state.borrow_mut().mute_requested = muted;
         if let Some(h) = self.host() {
             h.set_audio_muted(muted as i32);
         }
     }
 
     pub fn is_audio_muted(&self) -> bool {
-        self.host().map(|h| h.is_audio_muted() == 1).unwrap_or(false)
+        self.host().map(|h| h.is_audio_muted() == 1).unwrap_or_else(|| self.state.borrow().mute_requested)
+    }
+
+    /// Chromium can reset audio when replacing a renderer. Reconcile with
+    /// the tab setting on the UI tick as well as at navigation commit.
+    pub fn sync_audio_muted(&self) -> bool {
+        if self.state.borrow().mute_requested && !self.is_audio_muted() {
+            self.set_audio_muted(true);
+        }
+        self.is_audio_muted()
     }
 
     /// Evaluates `expression` in the page (DevTools `Runtime.evaluate`, by

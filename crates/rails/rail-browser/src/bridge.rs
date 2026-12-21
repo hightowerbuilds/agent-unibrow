@@ -57,6 +57,57 @@ pub struct Rect {
     pub height: f64,
 }
 
+pub const MAX_SPLIT: usize = 4;
+
+/// Shared by the layout picker, saved sessions and browser_tabs. Keep
+/// the original serde spellings for sessions written by older builds.
+#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+pub enum SplitLayout {
+    #[default]
+    Columns,
+    Rows,
+    Left,
+    Right,
+    Grid,
+}
+
+pub const DEFAULT_LAYOUTS: [SplitLayout; 3] = [SplitLayout::Columns, SplitLayout::Columns, SplitLayout::Grid];
+
+impl SplitLayout {
+    pub fn choices(n: usize) -> &'static [(Self, &'static str)] {
+        use SplitLayout::*;
+        match n {
+            2 => &[(Columns, "Two columns"), (Rows, "Stacked rows")],
+            3 => &[(Columns, "Three columns"), (Left, "Large left"), (Right, "Large right")],
+            4 => &[(Grid, "2 × 2 grid"), (Columns, "Four columns")],
+            _ => &[],
+        }
+    }
+
+    pub fn name(self) -> &'static str {
+        match self {
+            Self::Columns => "columns",
+            Self::Rows => "rows",
+            Self::Left => "left",
+            Self::Right => "right",
+            Self::Grid => "grid",
+        }
+    }
+}
+
+#[derive(Debug, PartialEq)]
+pub enum PaneSource {
+    Tab(u32),
+    Url(String),
+}
+
+#[derive(Debug, PartialEq)]
+pub struct SplitPane {
+    pub source: PaneSource,
+    /// False preserves the audio setting of an existing tab.
+    pub muted: bool,
+}
+
 /// One tab, as the agent sees it.
 #[derive(Clone, Debug)]
 pub struct TabInfo {
@@ -72,7 +123,9 @@ pub struct TabInfo {
     /// can talk back to (3.2).
     pub opener: Option<u32>,
     /// On screen in split view, next to the active tab.
-    pub split: bool,
+    pub pane: Option<(SplitLayout, usize)>,
+    pub muted: bool,
+    pub playing: bool,
 }
 
 pub enum TabOp {
@@ -80,7 +133,7 @@ pub enum TabOp {
     /// Open a tab (at `url`, or the home page). It becomes the active tab,
     /// or with `background` the agent's own tab: the agent works in it
     /// while the user keeps the tab they're on.
-    New { url: Option<String>, background: bool },
+    New { url: Option<String>, background: bool, muted: bool },
     /// Show a tab to the user; the agent then works in the active tab again.
     Switch { id: u32 },
     /// Work in this tab without showing it to the user.
@@ -88,7 +141,7 @@ pub enum TabOp {
     Close { id: u32 },
     /// Show these tabs side by side (2 to 4, the first is focused). The
     /// agent then works in the focused one, as after a switch.
-    Split { ids: Vec<u32> },
+    Split { panes: Vec<SplitPane>, layout: Option<SplitLayout> },
     /// Back to one tab on screen (the focused one).
     Unsplit,
 }

@@ -99,7 +99,7 @@ impl Tool for SavePage {
                 .map_err(|e| format!("couldn't save the page: {e}"))??;
             let address = url::Url::from_file_path(&path).map(String::from).unwrap_or_else(|_| format!("file://{}", path.display()));
             let shown = if input["open"].as_bool().unwrap_or(true) {
-                match b.bridge.tabs(TabOp::New { url: Some(address.clone()), background: false }).await {
+                match b.bridge.tabs(TabOp::New { url: Some(address.clone()), background: false, muted: false }).await {
                     Ok(_) => " It is open in a new tab.".to_string(),
                     Err(e) => format!(" It couldn't be opened in a tab ({e}); the user can open it from the Workspace tab."),
                 }

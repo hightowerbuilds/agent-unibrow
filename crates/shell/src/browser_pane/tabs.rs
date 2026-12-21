@@ -2,6 +2,7 @@
 //! kept in the background, sound, and the tab strip.
 
 use super::*;
+use rail_browser::bridge::{PaneSource, SplitPane, SplitLayout};
 
 impl BrowserPane {
     /// Picks up tab `i`'s new frame, if it painted one. The focused tab's
@@ -53,6 +54,7 @@ impl BrowserPane {
         let mut audio_checks = Vec::new();
         let mut icons_saved = false;
         let active_id = self.tabs.get(self.active).map(|t| t.id);
+        let split_visible = !self.split_shown().is_empty();
         for t in self.tabs.iter_mut() {
             // Zoom: the level the user chose for this site this session.
             // Re-applied when Chromium resets it (a navigation to another site).
@@ -92,7 +94,7 @@ impl BrowserPane {
                 changed = true;
             }
 
-            let muted = t.view.is_audio_muted();
+            let muted = t.view.sync_audio_muted();
             if muted != t.audio.muted {
                 t.audio.muted = muted;
                 changed = true;
@@ -108,7 +110,7 @@ impl BrowserPane {
                 t.audio.checking = false;
             }
             let due = t.audio.last_check.is_none_or(|at| now.duration_since(at) >= AUDIO_CHECK);
-            let visible_web = Some(t.id) == active_id
+            let visible_web = (Some(t.id) == active_id || (split_visible && self.split.contains(&t.id)))
                 && (t.chrome.url.starts_with("https://") || t.chrome.url.starts_with("http://"));
             if due && (t.audio.audible || t.audio.available || visible_web || self.playlist.tab == Some(t.id))
                 && !t.view.is_discarded() && !t.audio.checking && t.chrome.dialog.is_none() {
@@ -279,9 +281,24 @@ impl BrowserPane {
 
     /// Opens a tab at `url`. Background tabs start hidden.
     pub(super) fn open_tab(&mut self, url: &str, activate: bool, cx: &mut Context<Self>) -> Result<u32, String> {
-        let (w, h, scale) = self.size.ok_or("The browser isn't laid out yet.")?;
-        let view = WebView::create(url, w, h, scale)?;
+        let view = self.create_tab_view(url, false)?;
         Ok(self.add_tab(view, url, activate, None, cx))
+    }
+
+    // Mute the native tab before the first website request. This also
+    // covers redirects, cross-origin players and later navigations.
+    pub(super) fn create_tab_view(&self, url: &str, muted: bool) -> Result<WebView, String> {
+        let (w, h, scale) = self.size.ok_or("The browser isn't laid out yet.")?;
+        if !muted {
+            return WebView::create(url, w, h, scale);
+        }
+        let view = WebView::create("about:blank", w, h, scale)?;
+        view.set_audio_muted(true);
+        if !view.is_audio_muted() {
+            return Err("Could not mute the tab. The page was not opened.".into());
+        }
+        view.navigate(url);
+        Ok(view)
     }
 
     /// Adds a tab for `view`. `agent` makes it the agent's tab (with
@@ -292,6 +309,7 @@ impl BrowserPane {
             self.agent_tab = Some(AgentTab { id, chosen });
         }
         let chrome = Chrome { url: url.to_string(), ..Default::default() };
+        let muted = view.is_audio_muted();
         self.tabs.push(Tab {
             id,
             view,
@@ -301,7 +319,7 @@ impl BrowserPane {
             favicon_seq: 0,
             zoom: 0.0,
             zoom_asked: None,
-            audio: Audio::default(),
+            audio: Audio { muted, ..Default::default() },
             reader: None,
             recorded: false,
             loaded: false,
@@ -465,16 +483,62 @@ impl BrowserPane {
         self.tabs.iter().position(|t| t.id == id)
     }
 
+    fn arrange_tabs(&mut self, panes: Vec<SplitPane>, layout: Option<SplitLayout>, cx: &mut Context<Self>) -> Result<(), String> {
+        let choices = SplitLayout::choices(panes.len());
+        if choices.is_empty() || layout.is_some_and(|l| !choices.iter().any(|(kind, _)| *kind == l)) {
+            return Err("Invalid layout for this number of tabs.".into());
+        }
+        // Check every reference before creating pages or muting existing tabs.
+        let mut ids = Vec::new();
+        for pane in &panes {
+            if let PaneSource::Tab(id) = pane.source {
+                if self.index_of(id).is_none() {
+                    return Err(format!("No tab {id}."));
+                }
+                if ids.contains(&id) {
+                    return Err("Choose distinct tabs for each pane.".into());
+                }
+                ids.push(id);
+            }
+        }
+        // Hold new views here until creation succeeds for the whole group.
+        let mut views = Vec::new();
+        for pane in &panes {
+            if let PaneSource::Url(url) = &pane.source {
+                views.push(self.create_tab_view(url, pane.muted)?);
+            }
+        }
+        let mut views = views.into_iter();
+        ids.clear();
+        for pane in panes {
+            let id = match pane.source {
+                PaneSource::Tab(id) => {
+                    if pane.muted {
+                        let tab = &self.tabs[self.index_of(id).unwrap()];
+                        tab.view.set_audio_muted(true);
+                    }
+                    id
+                }
+                PaneSource::Url(url) => self.add_tab(views.next().unwrap(), &url, false, None, cx),
+            };
+            ids.push(id);
+        }
+        self.show_page(cx);
+        if let Some(layout) = layout {
+            self.layouts[ids.len() - 2] = layout;
+        }
+        self.set_split(ids, cx)
+    }
+
     pub(super) fn apply_tab_op(&mut self, op: TabOp, cx: &mut Context<Self>) -> Result<(), String> {
         // Any tab choice settles where the agent works.
         let picks = !matches!(op, TabOp::List | TabOp::Close { .. });
         let r = match op {
             TabOp::List => Ok(()),
-            TabOp::New { url, background } => {
+            TabOp::New { url, background, muted } => {
                 // The agent's own blank tab: it has nothing to do on home.
                 let url = url.map(|u| normalize_address(&u)).unwrap_or_else(|| "about:blank".to_string());
-                let (w, h, scale) = self.size.ok_or("The browser isn't laid out yet.")?;
-                let view = WebView::create(&url, w, h, scale)?;
+                let view = self.create_tab_view(&url, muted)?;
                 // A background tab is the agent's own; a shown one is
                 // simply the active tab, which the agent follows.
                 if !background {
@@ -494,8 +558,8 @@ impl BrowserPane {
                 self.agent_tab = Some(AgentTab { id, chosen: i != self.active });
                 Ok(())
             }
-            TabOp::Split { ids } => {
-                self.set_split(ids, cx)?;
+            TabOp::Split { panes, layout } => {
+                self.arrange_tabs(panes, layout, cx)?;
                 // Like a switch: the agent works in the focused pane.
                 self.agent_tab = None;
                 Ok(())
@@ -534,7 +598,9 @@ impl BrowserPane {
                 active: i == self.active,
                 agent: Some(i) == agent,
                 opener: t.opener,
-                split: self.split_shown().contains(&t.id),
+                pane: self.split_shown().iter().position(|id| *id == t.id).map(|index| (self.layout(), index)),
+                muted: t.view.is_audio_muted(),
+                playing: t.audio.playing,
             })
             .collect()
     }

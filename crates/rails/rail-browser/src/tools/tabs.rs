@@ -10,7 +10,7 @@
 //! that opened them.
 
 use super::{Browser, arg_str, check_keys};
-use crate::bridge::{PageState, TabInfo, TabOp};
+use crate::bridge::{MAX_SPLIT, PageState, PaneSource, SplitLayout, SplitPane, TabInfo, TabOp};
 use futures::future::BoxFuture;
 use router::{Effect, Tool, ToolImage, ToolOutput, ToolResult};
 use serde_json::{Value, json};
@@ -20,9 +20,6 @@ use std::time::Duration;
 pub struct Tabs(pub(super) Arc<Browser>);
 pub(crate) struct ViewTabs(pub(super) Arc<Browser>);
 
-/// Most tabs in split view, and looked at in one call.
-const MAX_SPLIT: usize = 4;
-
 /// What the list's marks mean, said once above it.
 const LEGEND: &str = "Tabs (→ = the tab the user is looking at, ★ = the tab your browser tools act on):";
 
@@ -31,9 +28,13 @@ pub(super) fn tab_list(tabs: &[TabInfo]) -> String {
         .map(|t| {
             let title = if t.title.is_empty() { "(untitled)" } else { &t.title };
             let popup = t.opener.map(|o| format!(" (popup window opened by tab {o})")).unwrap_or_default();
-            let split = if t.split && !t.active { " (on screen in split view)" } else { "" };
+            let split = t.pane.map(|(layout, index)| {
+                format!(" (on screen in split view, {} pane {})", layout.name(), index + 1)
+            }).unwrap_or_default();
+            let mute = if t.muted { " (muted)" } else { "" };
+            let media = if t.playing { " (media playing)" } else { "" };
             format!(
-                "{}{} tab {}: {title} — {}{popup}{split}",
+                "{}{} tab {}: {title} — {}{popup}{split}{mute}{media}",
                 if t.active { "→" } else { " " },
                 if t.agent { "★" } else { " " },
                 t.id,
@@ -53,9 +54,10 @@ impl Tool for Tabs {
          (★ in the list): normally the active tab, the one the user sees. To work without taking over the \
          user's screen, open a tab with background: true, or pick an existing tab with action use: the user \
          keeps browsing their own tab while you read, click and type in yours, and screenshots still work. \
-         switch shows a tab to the user and makes the active tab yours again. split shows 2 to 4 tabs to \
-         the user side by side (the first is focused and becomes yours; unsplit goes back to one); use \
-         browser_view_tabs to see several tabs at once. Open a new tab to look \
+         switch shows a tab to the user and makes the active tab yours again. split arranges 2 to 4 pages in one call. \
+         Supply ordered panes with a url or tab id each. Set muted:true on each silent pane. The first is \
+         focused and becomes yours. Use list to check positions, mute and playback, browser_view_tabs to \
+         inspect the pages, unsplit to return to one. Open a new tab to look \
          something up without losing the current page. Popup windows a page opens (sign-in popups) are tabs \
          too, marked with the tab that opened them; they close themselves when done."
     }
@@ -64,12 +66,22 @@ impl Tool for Tabs {
             "type": "object",
             "properties": {
                 "action": {"type": "string", "enum": ["list", "new", "switch", "use", "close", "split", "unsplit"],
-                           "description": "use: work in a tab without showing it to the user. split: show `tabs` side by side."},
-                "url": {"type": "string", "description": "For new: what to open (default: the home page)."},
+                           "description": "use: work in a tab without showing it to the user. split: provide panes or tabs, plus an optional layout."},
+                "url": {"type": "string", "description": "For new: what to open (default: blank)."},
                 "background": {"type": "boolean", "description": "For new: open it as your own tab in the background, leaving the user on theirs."},
+                "muted": {"type": "boolean", "description": "For new: mute this tab before loading the URL."},
+                "layout": {"type":"string", "enum":["columns","rows","left","right","grid"],
+                    "description":"For split. columns: 2–4 left to right. rows: 2 top to bottom. left: large left, upper right, lower right. right: upper left, large right, lower left. grid: 4 in a square, top row then bottom row. Omit for the saved layout."},
+                "panes": {"type":"array","minItems":2,"maxItems":MAX_SPLIT,
+                    "description":"For split: one entry per position. Give exactly one of url (new tab) or tab (existing id) in each.",
+                    "items":{"type":"object","additionalProperties":false,"properties":{
+                        "url":{"type":"string","description":"HTTP(S) URL to open."},
+                        "tab":{"type":"integer","description":"An open tab id."},
+                        "muted":{"type":"boolean","description":"Mute this tab before loading. Omit to preserve existing audio settings. Does not start playback."}
+                    }}},
                 "tab": {"type": "integer", "description": "For switch/use/close: the tab id from the list."},
                 "tabs": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": MAX_SPLIT,
-                         "description": "For split: 2 to 4 tab ids to show side by side; the first gets the focus."}
+                         "description": "For split with existing tabs only: ordered tab ids instead of panes."}
             },
             "required": ["action"],
             "additionalProperties": false
@@ -86,7 +98,8 @@ impl Tool for Tabs {
             "switch" => format!("Switch to tab {}", input["tab"]),
             "use" => format!("Work in tab {} in the background", input["tab"]),
             "close" => format!("Close tab {}", input["tab"]),
-            "split" => format!("Show tabs {} side by side", ids_text(&input["tabs"])),
+            "split" => format!("Split view ({}) {}", input["layout"].as_str().unwrap_or("saved layout"),
+                input.get("panes").unwrap_or(&input["tabs"])),
             "unsplit" => "Show one tab again".into(),
             _ => "List tabs".into(),
         }
@@ -94,17 +107,22 @@ impl Tool for Tabs {
     fn call(&self, input: Value) -> BoxFuture<'static, ToolResult> {
         let b = self.0.clone();
         Box::pin(async move {
-            check_keys(&input, &["action", "url", "tab", "tabs", "background"])?;
             let action = arg_str(&input, "action")?.to_string();
+            match action.as_str() {
+                "new" => check_keys(&input, &["action", "url", "background", "muted"])?,
+                "split" => check_keys(&input, &["action", "layout", "tabs", "panes"])?,
+                "list" | "unsplit" => check_keys(&input, &["action"])?,
+                _ => check_keys(&input, &["action", "tab"])?,
+            }
             let tab = || input["tab"].as_u64().map(|t| t as u32).ok_or("Invalid input: `tab` is required".to_string());
             let background = input["background"].as_bool().unwrap_or(false);
             let op = match action.as_str() {
                 "list" => TabOp::List,
-                "new" => TabOp::New { url: input["url"].as_str().map(str::to_string), background },
+                "new" => TabOp::New { url: input["url"].as_str().map(str::to_string), background, muted: mute_requested(&input)? },
                 "switch" => TabOp::Switch { id: tab()? },
                 "use" => TabOp::Use { id: tab()? },
                 "close" => TabOp::Close { id: tab()? },
-                "split" => TabOp::Split { ids: tab_ids(&input["tabs"], 2)? },
+                "split" => split_request(&input)?,
                 "unsplit" => TabOp::Unsplit,
                 other => return Err(format!("Unknown action `{other}`")),
             };
@@ -120,8 +138,8 @@ impl Tool for Tabs {
                      on it until you switch tabs.\n{LEGEND}\n{list}"
                 ),
                 ("split", _) => format!(
-                    "The user now sees these tabs side by side. Your browser tools act on the focused one (→); \
-                     browser_view_tabs shows you all of them at once.\n{LEGEND}\n{list}"
+                    "Split arranged. Your browser tools act on the focused pane (→); \
+                     browser_view_tabs shows all panes. Muting does not confirm playback. Check list again after loading.\n{LEGEND}\n{list}"
                 ),
                 _ => format!("{LEGEND}\n{list}"),
             };
@@ -130,9 +148,59 @@ impl Tool for Tabs {
     }
 }
 
-/// "3, 5": the ids in a `tabs` input, for a call's description.
-fn ids_text(v: &Value) -> String {
-    v.as_array().map(|a| a.iter().map(|x| x.to_string()).collect::<Vec<_>>().join(", ")).unwrap_or_default()
+fn mute_requested(input: &Value) -> Result<bool, String> {
+    match input.get("muted") {
+        None => Ok(false),
+        Some(Value::Bool(value)) => Ok(*value),
+        _ => Err("Invalid input: muted must be a boolean".into()),
+    }
+}
+
+fn split_request(input: &Value) -> Result<TabOp, String> {
+    let panes: Vec<SplitPane> = match (input.get("tabs"), input.get("panes")) {
+        (Some(Value::Array(tabs)), None) => {
+            let ids = tab_ids(&input["tabs"], 2)?;
+            if ids.len() != tabs.len() {
+                return Err("Choose distinct tabs for each pane.".into());
+            }
+            ids.into_iter().map(|id| SplitPane { source: PaneSource::Tab(id), muted: false }).collect()
+        }
+        (None, Some(Value::Array(items))) if (2..=MAX_SPLIT).contains(&items.len()) => {
+            let mut panes = Vec::new();
+            for item in items {
+                check_keys(item, &["tab", "url", "muted"])?;
+                let source = match (item.get("tab"), item.get("url")) {
+                    (Some(tab), None) => {
+                        let id = tab.as_u64().and_then(|i| u32::try_from(i).ok()).ok_or("Invalid tab id.")?;
+                        if panes.iter().any(|p: &SplitPane| p.source == PaneSource::Tab(id)) {
+                            return Err("Choose distinct tabs for each pane.".into());
+                        }
+                        PaneSource::Tab(id)
+                    }
+                    (None, Some(Value::String(raw))) => {
+                        let url = url::Url::parse(raw.trim()).map_err(|_| "Expected an HTTP(S) URL.")?;
+                        if !matches!(url.scheme(), "http" | "https") || !url.username().is_empty() || url.password().is_some() {
+                            return Err("Use an HTTP(S) URL without credentials.".into());
+                        }
+                        PaneSource::Url(url.into())
+                    }
+                    _ => return Err("Give exactly one url or tab per pane.".into()),
+                };
+                panes.push(SplitPane { source, muted: mute_requested(item)? });
+            }
+            panes
+        }
+        _ => return Err("For split, provide either panes or tabs with 2 to 4 entries.".into()),
+    };
+    let choices = SplitLayout::choices(panes.len());
+    let layout = match input.get("layout") {
+        None => None,
+        Some(name) => Some(choices.iter().map(|(l, _)| *l).find(|l| name == l.name()).ok_or_else(|| {
+            let valid = choices.iter().map(|(l, _)| l.name()).collect::<Vec<_>>().join(", ");
+            format!("For {} panes choose {valid}.", panes.len())
+        })?),
+    };
+    Ok(TabOp::Split { panes, layout })
 }
 
 /// The `tabs` input: `min` to [`MAX_SPLIT`] different tab ids.
@@ -199,7 +267,7 @@ impl Tool for ViewTabs {
         Effect::Read
     }
     fn describe_call(&self, input: &Value) -> String {
-        format!("Look at tabs {}", ids_text(&input["tabs"]))
+        format!("Look at tabs {}", input["tabs"])
     }
     fn call(&self, input: Value) -> BoxFuture<'static, ToolResult> {
         let b = self.0.clone();
@@ -229,7 +297,7 @@ impl Tool for ViewTabs {
                         continue;
                     }
                 };
-                let marks = match (info.active, info.split, info.agent) {
+                let marks = match (info.active, info.pane.is_some(), info.agent) {
                     (true, _, _) => " (the tab the user is looking at)",
                     (false, true, _) => " (on screen in split view)",
                     (false, false, true) => " (your tab, in the background)",
@@ -281,7 +349,9 @@ mod tests {
             active,
             agent,
             opener,
-            split,
+            pane: if split { Some((SplitLayout::Columns, usize::from(!active))) } else { None },
+            muted: split && !active,
+            playing: split && !active,
         };
         let got = tab_list(&[
             tab(1, true, false, None, true),
@@ -291,8 +361,51 @@ mod tests {
         ]);
         assert_eq!(
             got,
-            "→  tab 1: T1 — http://x/1\n ★ tab 2: T2 — http://x/2\n   tab 3: T3 — http://x/3 (popup window opened by tab 2)\n   tab 4: T4 — http://x/4 (on screen in split view)"
+            "→  tab 1: T1 — http://x/1 (on screen in split view, columns pane 1)\n ★ tab 2: T2 — http://x/2\n   tab 3: T3 — http://x/3 (popup window opened by tab 2)\n   tab 4: T4 — http://x/4 (on screen in split view, columns pane 2) (muted) (media playing)"
         );
+    }
+
+    #[test]
+    fn split_accepts_exactly_the_picker_layouts_in_order() {
+        for n in 2..=4 {
+            let ids: Vec<_> = (1..=n).rev().collect();
+            for name in ["rows", "columns", "left", "right", "grid", "unknown"] {
+                let result = split_request(&json!({"tabs":ids, "layout":name}));
+                let valid = SplitLayout::choices(n).iter().any(|(l, _)| l.name() == name);
+                assert_eq!(result.is_ok(), valid, "{n} {name}");
+                if let Ok(TabOp::Split { panes, layout }) = result {
+                    assert_eq!(layout.unwrap().name(), name);
+                    for (pane, id) in panes.iter().zip(&ids) {
+                        assert_eq!(pane.source, PaneSource::Tab(*id as u32));
+                    }
+                }
+            }
+        }
+        assert!(matches!(split_request(&json!({"tabs":[2,1]})), Ok(TabOp::Split { layout: None, .. })));
+    }
+
+    #[test]
+    fn split_can_keep_the_article_and_open_two_silent_streams() {
+        let request = json!({"layout":"left","panes":[{"tab":9},
+            {"url":"https://example.com/a","muted":true},{"url":"https://example.com/b","muted":true}]});
+        let TabOp::Split { panes, layout } = split_request(&request).unwrap() else { panic!() };
+        assert_eq!(layout, Some(SplitLayout::Left));
+        assert_eq!(panes[0], SplitPane { source: PaneSource::Tab(9), muted: false });
+        assert_eq!(panes[1], SplitPane { source: PaneSource::Url("https://example.com/a".into()), muted: true });
+        assert!(panes[2].muted);
+    }
+
+    #[test]
+    fn invalid_split_is_rejected_before_opening_any_pages() {
+        for bad in [
+            json!({"tab":1}), json!({"url":"file:///tmp/a"}), json!({"url":"unibrow://home/"}),
+            json!({"url":"https://user:pw@example.com"}), json!({"tab":2,"url":"https://example.com"}),
+            json!({"tab":2,"muted":"true"}), json!({"tab":2,"mute":true}), json!({}),
+        ] {
+            assert!(split_request(&json!({"panes":[{"tab":1},bad]})).is_err());
+        }
+        assert!(split_request(&json!({"tabs":[1,2,2]})).is_err());
+        assert!(split_request(&json!({"tabs":[1,2],"panes":[]})).is_err());
     }
 
     #[test]

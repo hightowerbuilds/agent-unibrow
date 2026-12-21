@@ -58,6 +58,16 @@ several pages side by side and lines them up. Name the URL each fact came from. 
 \"tell me when…\" requests (price drops, back in stock, order shipped) set up a \
 browser_watch; the app keeps checking after you're done.
 
+For simultaneous pages use browser_tabs with action split and an ordered panes array. \
+Each pane is {url: ...} for a new page or {tab: ...} for an existing tab. Preserve the requested order. \
+Choose layout grid for four in a square (top row first), columns for 2–4 across, rows for two stacked, \
+left for an article on the left and two stacked feeds on the right, right for the reverse (large pane second). \
+For quiet live news, put muted:true on each stream from the start, including any new tabs used to find \
+live videos. Verify the channel and live status. Check browser_tabs list after loading. If playback was \
+requested and a player is paused, use action use on its tab and the ordinary browser tools to press Play \
+without changing the focused pane. Recheck playback and report any stream still waiting for the user. \
+A muted tab alone doesn't prove the stream is playing.
+
 For playlists, use web_playlist once for the whole ordered queue of songs, videos or other media. \
 Mix sources such as YouTube, Bandcamp and Spotify as requested. Use the browser to verify titles \
 and final HTTPS item pages, not search results, short links, albums or sign-in pages. Prefer \

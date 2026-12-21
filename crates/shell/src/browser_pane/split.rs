@@ -12,8 +12,7 @@
 use super::*;
 use gpui::AnyElement;
 
-/// Most tabs in a split.
-pub(super) const MAX_SPLIT: usize = 4;
+use rail_browser::bridge::MAX_SPLIT;
 /// Height of a pane's header, logical px.
 const HEADER: f32 = 24.0;
 /// Space between panes.
@@ -35,29 +34,13 @@ impl Cell {
     }
 }
 
-#[derive(Clone, Copy, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
-pub(super) enum Layout {
-    #[default]
-    Columns,
-    Rows,
-    Left,
-    Right,
-    Grid,
+pub(super) use rail_browser::bridge::{SplitLayout as Layout, DEFAULT_LAYOUTS};
+
+trait PaneGeometry {
+    fn cells(self, n: usize, w: f32, h: f32, gap: f32, header: f32) -> Vec<Cell>;
 }
 
-pub(super) const DEFAULT_LAYOUTS: [Layout; 3] = [Layout::Columns, Layout::Columns, Layout::Grid];
-
-impl Layout {
-    pub(super) fn choices(n: usize) -> &'static [(Self, &'static str)] {
-        use Layout::*;
-        match n {
-            2 => &[(Columns, "Two columns"), (Rows, "Stacked rows")],
-            3 => &[(Columns, "Three columns"), (Left, "Large left"), (Right, "Large right")],
-            4 => &[(Grid, "2 × 2 grid"), (Columns, "Four columns")],
-            _ => &[],
-        }
-    }
-
+impl PaneGeometry for Layout {
     fn cells(self, n: usize, w: f32, h: f32, gap: f32, header: f32) -> Vec<Cell> {
         let (cols, rows) = match self {
             Self::Columns => (n, 1),
