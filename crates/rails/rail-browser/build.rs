@@ -2,6 +2,14 @@
 use std::path::PathBuf;
 
 fn main() {
+    #[cfg(feature = "gpu-probe")]
+    {
+        println!("cargo::rerun-if-changed=gpu/interop.hpp");
+        println!("cargo::rerun-if-changed=gpu/copy.cpp");
+        cc::Build::new().cpp(true).std("c++17").file("gpu/copy.cpp")
+            .flag_if_supported("-Wno-missing-field-initializers").compile("gpu_probe");
+        println!("cargo::rustc-link-lib=vulkan");
+    }
     let dir = PathBuf::from(std::env::var_os("DEP_CEF_DLL_WRAPPER_CEF_DIR").expect("Missing CEF build metadata"));
     println!("cargo::rerun-if-env-changed=CEF_PATH");
     for asset in [

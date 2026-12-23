@@ -4,6 +4,8 @@
 
 **Goal** — Keep video and a live chart responsive while a person types in a third pane and an agent works in the background. Eliminate the full-frame CPU round trip in the normal display path. The installed app stays on buffered or ordinary software painting until a separate rollout decision.
 
+**Progress** — [G1 frame sources](#reproducing-g1) and [G2 pixel checks](#reproducing-g2) passed on this host. G3 is next. G4–G7 remain open.
+
 ## Architecture
 
 | Stage | Today | Proposed |
@@ -87,3 +89,27 @@ The first two commands allocate 1280×720 ARGB8888 buffers with GBM on each sele
 | Same CEF views resized to 800×600 | Five observations per path. Linear BGRA, one plane, stride 3,328 bytes including 128 bytes of padding. |
 
 The hardware test negotiates modifiers with GBM. The application cannot choose the layout that Chromium hands to it. G2 must verify those actual buffers. These runs measure availability only.
+
+## Reproducing G2
+
+Run these separately for the available Vulkan consumers. The first two commands require a desktop session and the same prerequisites as G1.
+
+```sh
+scripts/gpu-probe --copy NVIDIA
+scripts/gpu-probe --copy Intel
+cargo test --locked -p rail-browser --features gpu-probe --lib
+cargo test --locked --workspace
+```
+
+The [fixture](../crates/rails/rail-browser/src/gpu_probe.rs) displays a red left half and alternates the right half between CSS green and blue. The [Vulkan copy](../crates/rails/rail-browser/gpu/copy.cpp) waits for the producer, borrows the image through a duplicate descriptor, transfers the whole image into device-local memory, and returns ownership before the callback finishes. The test reads back just eight bytes from the owned texture. It checks two different rows, opaque alpha, channel order and both animation states at each size. It rejects unknown adapters, unsupported layouts, bad strides, truncated planes and missing color transitions.
+
+### G2 results · 22 December
+
+| Vulkan consumer | Runs | Verified copies at 1280×720 | Verified copies at 800×600 | Color transitions |
+| --- | ---: | ---: | ---: | --- |
+| NVIDIA GeForce GTX 1080 | 3 | 15 | 15 | Both states in all runs |
+| Intel UHD Graphics 630 | 3 | 15 | 15 | Both states in all runs |
+
+The missing-adapter test exited unsuccessfully as intended. The feature-enabled browser library passed 119 tests with one ignored. The regular workspace passed 416 tests with three ignored. The two suites overlap.
+
+**Limits** — These tests select the Vulkan consumer. Chromium chooses its own producer. Only single-plane linear BGRA at offset zero has passed the real copy test. The renderer still displays CPU images. The diagnostic creates an owned texture for each frame, waits for a private queue and discards the texture after checking pixels. Never use this blocking diagnostic in the UI. G3 replaces this allocation pattern with bounded reuse and completion signals. No performance improvement has been measured yet.

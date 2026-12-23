@@ -10,7 +10,9 @@ import tempfile
 
 root = Path(__file__).resolve().parents[1]
 parser = argparse.ArgumentParser(description=__doc__)
-parser.add_argument("--adapter", help="test GBM import on one Vulkan adapter matching NAME")
+mode = parser.add_mutually_exclusive_group()
+mode.add_argument("--copy", help="copy and verify real CEF frames on GPU matching NAME")
+mode.add_argument("--adapter", help="test GBM import on one Vulkan adapter matching NAME")
 args = parser.parse_args()
 (root / "target").mkdir(exist_ok=True)
 with tempfile.TemporaryDirectory(prefix="gpu-probe-", dir=root / "target") as scratch:
@@ -32,6 +34,8 @@ with tempfile.TemporaryDirectory(prefix="gpu-probe-", dir=root / "target") as sc
         (tmp / "unibrow-cef").symlink_to(cef)
         shutil.copy(binary, exe)
         env.update(UNIBROW_DATA_DIR=str(tmp / "profile"), LD_LIBRARY_PATH=cef)
+        if args.copy:
+            env["UNIBROW_PROBE_COPY"] = args.copy
         command = [exe]
     result = subprocess.run(command, env=env, cwd=tmp, timeout=35)
     if result.returncode and (tmp / "profile/cef.log").exists():

@@ -31,8 +31,11 @@ xkbcommon = "0.8"
 # Paused time, so tests of tools that wait on the page run at once.
 tokio = { workspace = true, features = ["test-util"] }
 
+[build-dependencies]
+cc = { version = "1", optional = true }
+
 [features]
-gpu-probe = []
+gpu-probe = ["dep:cc"]
 
 [[example]]
 name = "gpu_probe"
