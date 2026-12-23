@@ -41,6 +41,10 @@ def run(args, rows):
            if args.host != 'chrome' else ['node', 'scripts/beam-chrome.mjs', str(args.seconds)])
     if args.host == 'buffered':
         cmd.append('--buffered')
+    if args.host == 'gpu':
+        cmd.append('--gpu')
+    if args.workload:
+        cmd.append('--workload')
     samples, ticks = [], {}
     with subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True) as proc:
         try:
@@ -51,6 +55,15 @@ def run(args, rows):
                 sample = json.loads(line)
                 if sample['viewport'][2] != args.scale * 100:
                     raise RuntimeError('unexpected display scale')
+                if args.workload:
+                    if sample['dpr'] != args.scale or sample['sizes'][0] != [v*args.scale for v in sample['viewport'][:2]]:
+                        raise RuntimeError('unexpected CEF resolution')
+                    if len(sample['tabs']) != 3 or len(sample['meters']) != 3:
+                        raise RuntimeError('incomplete workload')
+                    if args.host == 'gpu' and not all(t and t['copies'] for t in sample['textures']):
+                        raise RuntimeError('missing GPU copies')
+                    if args.host != 'gpu' and any(sample['textures'] or []):
+                        raise RuntimeError('unexpected GPU paint')
                 now = time.monotonic()
                 if not samples:
                     start = now
@@ -79,11 +92,14 @@ def run(args, rows):
 
 if __name__ == '__main__':
     parser = argparse.ArgumentParser()
-    parser.add_argument('host', choices=['beam', 'buffered', 'chrome'])
+    parser.add_argument('host', choices=['beam', 'buffered', 'chrome', 'gpu'])
     parser.add_argument('scale', choices=[1, 2], type=int)
     parser.add_argument('output', type=Path)
     parser.add_argument('--seconds', type=int, default=600)
+    parser.add_argument('--workload', action='store_true')
     args = parser.parse_args()
+    if args.host == 'chrome' and args.workload:
+        parser.error('three-pane workload requires the native shell')
     if not 1 <= args.seconds <= 3600:
         parser.error('expected 1 to 3600 seconds')
     with args.output.open('x') as rows:

@@ -10,6 +10,10 @@ defmodule Mix.Tasks.Unibrow.Trial do
           probe: :boolean,
           resize_window: :boolean,
           buffered: :boolean,
+          gpu: :boolean,
+          synthetic: :boolean,
+          fault: :string,
+          workload: :boolean,
           demo: :boolean,
           recovery: :boolean
         ]
@@ -22,7 +26,18 @@ defmodule Mix.Tasks.Unibrow.Trial do
     if opts[:resize_window] && (!opts[:probe] || opts[:demo] || seconds < 8),
       do: Mix.raise("--resize-window requires a two-pane --probe lasting at least 8 seconds")
 
-    executable = Path.expand("../target/debug/agent-unibrow")
+    if opts[:fault] && (!opts[:gpu] || opts[:fault] not in ~w(layout device missing lost)),
+      do: Mix.raise("Use --gpu --fault with layout, device, missing or lost")
+
+    if opts[:workload] && (!opts[:probe] || opts[:demo]),
+      do: Mix.raise("Use --workload with --probe only")
+
+    if opts[:synthetic] && (opts[:gpu] || opts[:probe] || opts[:demo]),
+      do: Mix.raise("Run --synthetic alone")
+
+    if opts[:buffered] && (opts[:gpu] || opts[:synthetic]), do: Mix.raise("Choose one renderer")
+    profile = if opts[:gpu] || opts[:synthetic] || opts[:workload], do: "gpu", else: "debug"
+    executable = Path.expand("../target/#{profile}/agent-unibrow")
     unless File.regular?(executable), do: Mix.raise("Build the debug shell first")
 
     {dir, 0} = System.cmd("mktemp", ["-d", "/tmp/unibrow-beam.XXXXXXXX"])
@@ -56,6 +71,17 @@ defmodule Mix.Tasks.Unibrow.Trial do
             :append
           ])
         end
+      end
+
+      if opts[:workload] do
+        file = Path.join(root, "quote.html")
+        File.cp!(Application.app_dir(:unibrow, "priv/quote.html"), file)
+
+        File.write!(
+          file,
+          ~s(<label>Draft<input autocomplete="off"></label><script src="probe.js"></script>),
+          [:append]
+        )
       end
 
       if probe do

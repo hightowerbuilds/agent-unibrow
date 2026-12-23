@@ -78,7 +78,17 @@ pub(super) fn paint_frame(
     let s = window.scale_factor().max(0.01);
     let fs = img.size(0);
     let logical = size(px(fs.width.0 as f32 / s), px(fs.height.0 as f32 / s));
-    let painted = window.paint_image(Bounds::new(bounds.origin, logical), Corners::default(), img, 0, false).is_ok();
+    let paint = |window: &mut Window| {
+        window.paint_image(Bounds::new(bounds.origin, logical), Corners::default(), img, 0, false).is_ok()
+    };
+    #[cfg(unibrow_gpu)]
+    let painted = {
+        let mut clip = bounds;
+        if gpu::synthetic() { clip.size.width -= px(32.); }
+        window.with_content_mask(Some(gpui::ContentMask { bounds: clip }), paint)
+    };
+    #[cfg(not(unibrow_gpu))]
+    let painted = paint(window);
     if let Some((px_, py_, pimg)) = popup {
         let ps = pimg.size(0);
         let psize = size(px(ps.width.0 as f32 / s), px(ps.height.0 as f32 / s));
@@ -450,6 +460,10 @@ impl BrowserPane {
                                 .size_full(),
                         ),
                     )
+                    .when(cfg!(unibrow_gpu) && crate::test_hooks::var("UNIBROW_TEXTURE_TRIAL").as_deref() == Some("synthetic"), |pane| {
+                        pane.child(div().absolute().top(px(80.)).left(px(40.)).bg(rgb(0x000080))
+                            .text_color(rgb(0xffffff)).p_2().child("GPU texture"))
+                    })
                     .into_any_element()
             })
             .collect()

@@ -65,6 +65,11 @@ impl BrowserPane {
                 let _ = self.open_tab(&format!("view-source:{}", chrome.url), true, cx);
             }
             MenuCmd::SaveScreenshot => {
+                #[cfg(unibrow_gpu)]
+                if self.tabs[i].image.as_ref().is_some_and(|img| img.as_bytes(0).is_none()) && i == self.active {
+                    self.take_screenshot(cx);
+                    return;
+                }
                 let title = if chrome.title.is_empty() { site_of(&chrome.url).unwrap_or_default() } else { chrome.title };
                 let stem = pdf_path(std::path::Path::new(""), &title);
                 let stem = stem.file_stem().map(|s| s.to_string_lossy().into_owned()).unwrap_or_default();

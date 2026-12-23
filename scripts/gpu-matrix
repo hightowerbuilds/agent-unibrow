@@ -1,0 +1,54 @@
+#!/usr/bin/env python3
+"""Run matched headless trials sequentially, alternating the order each round."""
+import argparse
+import json
+import os
+from pathlib import Path
+import subprocess
+import sys
+
+parser = argparse.ArgumentParser()
+parser.add_argument("out", type=Path)
+parser.add_argument("--adapters", nargs="+", required=True, help="four-digit PCI device IDs")
+parser.add_argument("--seconds", type=int, default=600)
+parser.add_argument("--rounds", type=int, default=2)
+parser.add_argument("--weston", default="weston", help="Weston executable or configured headless wrapper")
+args = parser.parse_args()
+if not 1 <= args.seconds <= 3600 or not 1 <= args.rounds <= 10:
+    parser.error("invalid duration or rounds")
+if any(len(a) != 4 or not all(c in "0123456789abcdef" for c in a) for a in args.adapters):
+    parser.error("expected four lowercase hex digits per device")
+args.out.mkdir(parents=True, exist_ok=False)
+config = args.out / "desktop.ini"
+config.write_text("[input-method]\npath=\n[shell]\nlocking=false\npanel-position=none\n")
+failed = []
+for iteration in range(args.rounds):
+    for adapter in args.adapters:
+        for scale in [1, 2]:
+            for host in (["gpu", "buffered"] if iteration % 2 == 0 else ["buffered", "gpu"]):
+                name = f"{adapter}-{scale}-{iteration+1}-{host}"
+                print("Starting", name, flush=True)
+                base = args.out / name
+                cmd = [args.weston]
+                if Path(args.weston).name == "weston":
+                    cmd += ["-Bheadless", "--renderer=gl", "--refresh-rate=120000", "--fake-seat",
+                            f"--config={config.resolve()}", "--idle-time=0", "--width=1600", "--height=1000",
+                            "--shell=desktop"]
+                cmd += [f"--log={base}.weston", "-S", f"ub-{os.getpid()}-{name}", f"--scale={scale}", "--",
+                        "env", "-u", "LD_LIBRARY_PATH", "-u", "__EGL_VENDOR_LIBRARY_FILENAMES",
+                        f"ZED_DEVICE_ID={adapter}", "scripts/beam-benchmark", host, str(scale),
+                        f"{base}.jsonl", "--workload", "--seconds", str(args.seconds)]
+                with base.with_suffix(".log").open("x") as out:
+                    result = subprocess.run(cmd, stdout=out, stderr=subprocess.STDOUT, timeout=args.seconds+90)
+                log = base.with_suffix(".log").read_text()
+                rows = base.with_suffix(".jsonl")
+                if (result.returncode or "Local trial completed" not in log or "Trial renderer:" not in log
+                        or not rows.exists() or len(rows.read_text().splitlines()) != args.seconds+1
+                        or f'"host": "{host}"' not in log):
+                    failed.append(name)
+                    print("FAILED", name, flush=True)
+                else:
+                    print(*[line for line in log.splitlines() if line.startswith(("Trial renderer:",
+                          "Local trial completed", '{"host":'))], sep="\n", flush=True)
+if failed:
+    sys.exit("Incomplete trials: "+", ".join(failed))

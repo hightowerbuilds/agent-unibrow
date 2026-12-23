@@ -6,7 +6,25 @@ defmodule Unibrow.Trial do
 
   def run(executable, root, seconds, opts) do
     port = open(executable, root, opts)
-    result = with_shell(port, root, seconds, opts)
+
+    result =
+      try do
+        with_shell(port, root, seconds, opts)
+      catch
+        :throw, :texture_failed ->
+          # Only reopen the disposable, fixed split. No command is retried.
+          software = Path.expand("../debug/agent-unibrow", Path.dirname(executable))
+          flags = [buffered: true, workload: opts[:workload], probe: opts[:probe]]
+          fallback = open(software, root, flags)
+
+          try do
+            ready(fallback, "split")
+            ready(fallback, "sample")
+            %{renderer: "software", pending: "review", replayed: 0}
+          after
+            if Port.info(fallback), do: shutdown(fallback)
+          end
+      end
 
     case result do
       {:disconnected, started} ->
@@ -42,8 +60,8 @@ defmodule Unibrow.Trial do
 
     try do
       %{"video" => video, "chart" => chart} = ready(port, "split")
-      ids = [video, chart]
       first = ready(port, "sample")
+      ids = if opts[:workload], do: first["tabs"], else: [video, chart]
 
       first =
         if probe do
@@ -73,6 +91,10 @@ defmodule Unibrow.Trial do
       error ->
         if Port.info(port), do: shutdown(port)
         reraise error, __STACKTRACE__
+    catch
+      :throw, :texture_failed ->
+        if Port.info(port), do: shutdown(port)
+        throw(:texture_failed)
     else
       _ when recovery ->
         {:disconnected, Unibrow.Recovery.disconnect(port)}
@@ -133,9 +155,11 @@ defmodule Unibrow.Trial do
 
   @doc false
   def validate_input!(ids, current, n) do
-    pane = rem(n - 1, 2)
+    size = length(ids)
+    pane = rem(n - 1, size)
+    expected = for i <- 0..(size - 1), do: div(n + size - i - 1, size)
 
-    if current["counts"] != [div(n + 1, 2), div(n, 2)] or current["active"] != Enum.at(ids, pane) do
+    if current["counts"] != expected or current["active"] != Enum.at(ids, pane) do
       raise "incorrect text or focus after input #{n}"
     end
 
@@ -169,6 +193,15 @@ defmodule Unibrow.Trial do
         {~c"UNIBROW_APP_ID", ~c"agent-unibrow-beam"},
         {~c"UNIBROW_START_URL", ~c"about:blank"},
         {~c"UNIBROW_BEAM_TRIAL", ~c"1"},
+        {~c"UNIBROW_WORKLOAD", if(opts[:workload], do: ~c"1", else: ~c"0")},
+        {~c"UNIBROW_TEXTURE_TRIAL",
+         cond do
+           opts[:gpu] -> ~c"gpu"
+           opts[:synthetic] -> ~c"synthetic"
+           true -> false
+         end},
+        {~c"UNIBROW_TEXTURE_FAULT",
+         if(opts[:fault], do: String.to_charlist(opts[:fault]), else: false)},
         {~c"UNIBROW_RESIZE_WINDOW", if(opts[:resize_window], do: ~c"1", else: ~c"0")},
         {~c"UNIBROW_TRIAL_RECOVERY", if(opts[:recovery], do: ~c"1", else: ~c"0")},
         {~c"UNIBROW_INPUT_PROBE", if(opts[:probe], do: ~c"1", else: ~c"0")},
@@ -223,6 +256,7 @@ defmodule Unibrow.Trial do
     receive do
       {^port, {:data, packet}} ->
         result = decode!(packet, id)
+        if result == "texture_failed", do: throw(:texture_failed)
 
         if System.get_env("UNIBROW_TRIAL_TRACE") == "1" do
           elapsed = System.monotonic_time(:microsecond) - start
@@ -259,14 +293,15 @@ defmodule Unibrow.Trial do
   end
 
   @doc false
-  def check!([video, chart] = ids, before, current) do
-    unless is_integer(video) and is_integer(chart) and video != chart and
+  def check!([video, chart | _] = ids, before, current) do
+    unless is_integer(video) and is_integer(chart) and length(ids) in [2, 3] and
+             Enum.uniq(ids) == ids and
              valid?(before, ids) and valid?(current, ids) do
       raise "lost the expected split or received an invalid sample"
     end
 
-    [v1, c1] = before["images"]
-    [v2, c2] = current["images"]
+    [v1, c1 | _] = before["images"]
+    [v2, c2 | _] = current["images"]
     if v1 == v2 or c1 == c2, do: raise("a pane did not receive a new GPUI image")
     if current["chart_frames"] <= before["chart_frames"], do: raise("chart stopped")
     total = current["total"] - before["total"]
@@ -279,15 +314,16 @@ defmodule Unibrow.Trial do
          %{
            "tabs" => tabs,
            "active" => active,
-           "images" => [a, b],
+           "images" => images,
            "total" => total,
            "dropped" => drops,
            "chart_frames" => frames
          },
          ids
        ) do
-    tabs == ids and active in ids and
-      Enum.all?([a, b, total, drops, frames], &(is_integer(&1) and &1 >= 0)) and drops <= total
+    tabs == ids and active in ids and is_list(images) and length(images) == length(ids) and
+      Enum.all?(images ++ [total, drops, frames], &(is_integer(&1) and &1 >= 0)) and
+      drops <= total
   end
 
   defp valid?(_, _), do: false

@@ -2,6 +2,12 @@
 //! kept in the background, sound, and the tab strip.
 
 use super::*;
+#[cfg(unibrow_gpu)]
+use super::gpu::create as open_browser;
+#[cfg(not(unibrow_gpu))]
+fn open_browser(url: &str, w: i32, h: i32, scale: f32) -> Result<WebView, String> {
+    WebView::create(url, w, h, scale)
+}
 use rail_browser::bridge::{PaneSource, SplitPane, SplitLayout};
 
 impl BrowserPane {
@@ -23,6 +29,8 @@ impl BrowserPane {
             t.painted = false;
             changed = true;
         }
+        #[cfg(unibrow_gpu)]
+        let pending = pending || gpu::pending(&t.view);
         if seq == t.last_seq && !pending {
             return changed;
         }
@@ -30,6 +38,11 @@ impl BrowserPane {
         if !loading && !t.painted {
             t.painted = true;
             changed = true;
+        }
+        #[cfg(unibrow_gpu)]
+        if let Some(image) = gpu::take(&t.view, t.meter.as_ref()) {
+            if let Some(old) = t.image.replace(image) { self.retired.push(old); }
+            return true;
         }
         #[cfg(debug_assertions)]
         let frame = match &t.meter {
@@ -302,9 +315,9 @@ impl BrowserPane {
     pub(super) fn create_tab_view(&self, url: &str, muted: bool) -> Result<WebView, String> {
         let (w, h, scale) = self.size.ok_or("The browser isn't laid out yet.")?;
         if !muted {
-            return WebView::create(url, w, h, scale);
+            return open_browser(url, w, h, scale);
         }
-        let view = WebView::create("about:blank", w, h, scale)?;
+        let view = open_browser("about:blank", w, h, scale)?;
         view.set_audio_muted(true);
         if !view.is_audio_muted() {
             return Err("Could not mute the tab. The page was not opened.".into());
@@ -362,7 +375,7 @@ impl BrowserPane {
     pub(super) fn open_tab_from(&mut self, from: u32, url: &str, foreground: bool, cx: &mut Context<Self>) -> Result<u32, String> {
         let (show, follow) = self.placement_for(from, foreground);
         let (w, h, scale) = self.size.ok_or("The browser isn't laid out yet.")?;
-        let view = WebView::create(url, w, h, scale)?;
+        let view = open_browser(url, w, h, scale)?;
         let agent = self.agent_tab.filter(|_| follow).map(|a| a.chosen);
         let id = self.add_tab(view, url, show, agent, cx);
         debug(|| format!("tab {id} opened from tab {from} ({url}) shown {show} agent's {follow}"));

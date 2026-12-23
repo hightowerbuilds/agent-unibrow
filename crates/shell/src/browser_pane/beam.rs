@@ -122,6 +122,10 @@ pub(crate) fn listen(window: &mut Window, cx: &mut Context<Shell>) {
     .detach();
 }
 
+fn workload() -> bool {
+    crate::test_hooks::var("UNIBROW_WORKLOAD").as_deref() == Some("1")
+}
+
 fn fixture(name: &str) -> String {
     let root = router::instance::data_dir().expect("isolated trial");
     url::Url::from_file_path(root.join(name))
@@ -146,11 +150,18 @@ impl BrowserPane {
         let Ok(second) = self.open_tab(&fixture("chart.html"), false, cx) else {
             return json!("open_failed");
         };
-        if self.set_split(vec![first, second], cx).is_err() {
+        let mut ids = vec![first, second];
+        if workload() {
+            let Ok(third) = self.open_tab(&fixture("quote.html"), false, cx) else {
+                return json!("open_failed");
+            };
+            ids.push(third);
+        }
+        if self.set_split(ids.clone(), cx).is_err() {
             return json!("split_failed");
         }
         let buffered = crate::test_hooks::var("UNIBROW_BUFFER_PAINTS").as_deref() == Some("1");
-        self.resize_guard.enabled = buffered;
+        self.resize_guard.enabled = buffered || workload();
         for tab in &mut self.tabs {
             if buffered {
                 tab.view.buffer_trial_paints(true);
@@ -160,20 +171,27 @@ impl BrowserPane {
                 ..Default::default()
             });
         }
-        json!({"video": first, "chart": second})
+        json!({"video": first, "chart": second, "tabs": ids})
     }
 
     fn sample_trial(&self, send: mpsc::Sender<Value>, cx: &mut Context<Self>) {
-        let [video, chart] = self.tabs.as_slice() else {
+        let [video, chart, rest @ ..] = self.tabs.as_slice() else {
             let _ = send.send(json!("split_lost"));
             return;
         };
-        if self.split_shown() != [video.id, chart.id] || self.split_cells().len() != 2 {
+        #[cfg(unibrow_gpu)]
+        if self.tabs.iter().any(|t| gpu::failed(&t.view)) {
+            let _ = send.send(json!("texture_failed"));
+            return;
+        }
+        let ids: Vec<_> = self.tabs.iter().map(|tab| tab.id).collect();
+        if rest.len() != usize::from(workload()) || self.split_shown() != ids || self.split_cells().len() != ids.len() {
             let _ = send.send(json!("split_lost"));
             return;
         }
         let mut images = Vec::new();
-        for (tab, name) in [(video, "video.html"), (chart, "chart.html")] {
+        let mut sizes = Vec::new();
+        for (tab, name) in self.tabs.iter().zip(["video.html", "chart.html", "quote.html"]) {
             let state = tab.view.state();
             if state.crashed.is_some() || state.load_error.is_some() {
                 let _ = send.send(json!("load_failed"));
@@ -188,10 +206,11 @@ impl BrowserPane {
                 return;
             };
             images.push(image.id.0);
+            sizes.push((image.size(0).width.0, image.size(0).height.0));
         }
         let video_metrics = video
             .view
-            .evaluate("[window.videoMetrics(),window.inputCount?.() ?? 0]");
+            .evaluate("[window.videoMetrics(),window.inputCount?.() ?? 0,innerWidth,devicePixelRatio]");
         let chart_metrics = chart
             .view
             .evaluate("[window.chartFrames,window.inputCount?.() ?? 0]");
@@ -200,9 +219,17 @@ impl BrowserPane {
             .iter()
             .filter_map(|t| t.meter.as_ref().map(Meter::report))
             .collect();
+        #[cfg(unibrow_gpu)]
+        let textures: Vec<_> = self.tabs.iter().map(|t|gpu::stats(&t.view)).collect();
+        #[cfg(not(unibrow_gpu))]
+        let textures = Value::Null;
         let viewport = video.applied;
         let active = self.tabs[self.active].id;
-        let ids = [video.id, chart.id];
+        // A fixed, read-only agent observation alongside typing and playback.
+        let observation = rest.first().map(|quote| (
+            quote.view.evaluate("window.inputCount()"),
+            quote.view.cdp_call("Accessibility.getFullAXTree", json!({})),
+        ));
         cx.spawn(async move |_, _| {
             let (Ok(Ok(v)), Ok(Ok(c))) = futures::join!(video_metrics, chart_metrics) else {
                 let _ = send.send(json!("probe_failed"));
@@ -210,17 +237,29 @@ impl BrowserPane {
             };
             // Forward only counters, even if a document changed during the probe.
             let metrics = &v["result"]["value"][0];
-            let counts = [
+            let mut counts = vec![
                 v["result"]["value"][1].as_u64(),
                 c["result"]["value"][1].as_u64(),
             ];
+            if let Some((input, tree)) = observation {
+                let (Ok(Ok(input)), Ok(Ok(tree))) = futures::join!(input, tree) else {
+                    let _ = send.send(json!("probe_failed"));
+                    return;
+                };
+                if !tree["nodes"].as_array().is_some_and(|nodes| nodes.iter().any(|n| n["name"]["value"] == "Quote lookup")) {
+                    let _ = send.send(json!("probe_failed"));
+                    return;
+                }
+                counts.push(input["result"]["value"].as_u64());
+            }
             let result = match (
                 metrics["total"].as_u64(),
                 metrics["dropped"].as_u64(),
                 c["result"]["value"][0].as_u64(),
             ) {
                 (Some(total), Some(dropped), Some(frames)) => json!({
-                    "meters": meters, "counts": counts, "viewport": viewport,
+                    "sizes": sizes, "css_width": v["result"]["value"][2].as_u64(), "dpr": v["result"]["value"][3].as_f64(),
+                    "textures": textures, "meters": meters, "counts": counts, "viewport": viewport,
                     "tabs": ids, "active": active, "images": images,
                     "total": total, "dropped": dropped, "chart_frames": frames
                 }),
@@ -290,6 +329,8 @@ impl BrowserPane {
 pub(super) struct Meter {
     buffered: bool,
     received: Cell<u64>,
+    #[cfg(unibrow_gpu)]
+    marker: Cell<Option<[u8; 4]>>,
     paints: Rc<std::cell::RefCell<Paints>>,
 }
 
@@ -323,6 +364,22 @@ impl Paints {
 }
 
 impl Meter {
+    #[cfg(unibrow_gpu)]
+    pub(super) fn texture_received(&self, seq: u64, marker: Option<[u8; 4]>) {
+        self.received.set(seq);
+        self.marker.set(marker);
+    }
+
+    #[cfg(unibrow_gpu)]
+    pub(super) fn measuring(&self) -> bool {
+        self.paints.borrow().pending.is_some()
+    }
+
+    #[cfg(unibrow_gpu)]
+    pub(super) fn outstanding(&self) -> bool {
+        self.paints.borrow().last < self.received.get()
+    }
+
     pub(super) fn buffered() -> Self {
         Self {
             buffered: true,
@@ -342,6 +399,8 @@ impl Meter {
     // Capture the sequence and BGRA marker belonging to this GPUI image.
     pub(super) fn snapshot(&self, img: &RenderImage) -> impl FnOnce() + use<> {
         let pixel = img.as_bytes(0).and_then(|b| b.get(..4)?.try_into().ok());
+        #[cfg(unibrow_gpu)]
+        let pixel = pixel.or(self.marker.get());
         let seq = self.received.get();
         let paints = self.paints.clone();
         move || paints.borrow_mut().draw(seq, pixel)
@@ -361,17 +420,19 @@ impl BrowserPane {
         }
         let demo = crate::test_hooks::var("UNIBROW_LOCAL_DEMO").as_deref() == Some("1");
         let step = if demo { step * 2 } else { step };
-        let i = step % 2;
+        let panes = if workload() { 3 } else { 2 };
+        let i = step % panes;
         let cells = self.split_cells();
         if step >= 7204
             || (demo && self.demo_snapshot().is_none())
-            || cells.len() != if demo { 3 } else { 2 }
+            || cells.len() != if demo { 3 } else { panes }
             || self.tabs.len() != cells.len()
             || cells[i].0 != i
             || self
                 .tabs
                 .iter()
-                .zip(["video.html", "chart.html"])
+                .take(panes)
+                .zip(["video.html", "chart.html", "quote.html"])
                 .any(|(t, file)| t.meter.is_none() || t.view.state().url != fixture(file))
         {
             return json!("invalid_target");
@@ -405,10 +466,12 @@ impl BrowserPane {
         }
         {
             let mut paints = self.tabs[i].meter.as_ref().unwrap().paints.borrow_mut();
-            paints.pending = Some((Instant::now(), (step / 2 + 1) as u16));
+            paints.pending = Some((Instant::now(), (step / panes + 1) as u16));
             paints.latency_us = None;
         }
-        let text = ["a", "b", "山", "海"][step % 4];
+        #[cfg(unibrow_gpu)]
+        gpu::measure(&self.tabs[i].view);
+        let text = [["a", "山"], ["b", "海"], ["b", "海"]][i][step / panes % 2];
         if text.is_ascii() {
             let keystroke = gpui::Keystroke {
                 key: text.into(),

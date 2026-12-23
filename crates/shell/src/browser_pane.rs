@@ -10,6 +10,8 @@
 //! `split`, `sidebar_tab`, `printing`, `file_drop`, `ime` and `session`.
 
 mod cards;
+#[cfg(unibrow_gpu)]
+mod gpu;
 pub(crate) mod playlist;
 mod control_bar;
 mod input;
@@ -1151,6 +1153,11 @@ impl BrowserPane {
         let view = &self.tabs[self.active].view;
 
         // Open dropdown list (painted separately by Chromium).
+        #[cfg(unibrow_gpu)]
+        if !self.parked && let Some(layer) = gpu::popup(view) {
+            if let Some((_, _, old)) = self.popup.replace(layer) { self.retired.push(old); }
+            changed = true;
+        }
         if !self.parked && let Some((x, y, _w, _h, frame)) = view.take_popup_frame() {
             if let Some(buf) = image::RgbaImage::from_raw(frame.width, frame.height, frame.bgra) {
                 let img = Arc::new(RenderImage::new(vec![image::Frame::new(buf)]));
