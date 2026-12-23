@@ -11,19 +11,8 @@ defmodule Unibrow.Trial do
       try do
         with_shell(port, root, seconds, opts)
       catch
-        :throw, :texture_failed ->
-          # Only reopen the disposable, fixed split. No command is retried.
-          software = Path.expand("../debug/agent-unibrow", Path.dirname(executable))
-          flags = [buffered: true, workload: opts[:workload], probe: opts[:probe]]
-          fallback = open(software, root, flags)
-
-          try do
-            ready(fallback, "split")
-            ready(fallback, "sample")
-            %{renderer: "software", pending: "review", replayed: 0}
-          after
-            if Port.info(fallback), do: shutdown(fallback)
-          end
+        :throw, {:texture_failed, confirmed} ->
+          software_fallback(executable, root, opts, confirmed)
       end
 
     case result do
@@ -45,6 +34,39 @@ defmodule Unibrow.Trial do
     end
   end
 
+  # Only the fixed, local fixtures can be reopened. Restore the last verified
+  # synthetic drafts as initial field values, without sending input or submit events.
+  defp software_fallback(executable, root, opts, confirmed) do
+    unless opts[:gpu] || opts[:synthetic], do: raise("unexpected texture failure")
+    software = Path.expand("../debug/agent-unibrow", Path.dirname(executable))
+    flags = [buffered: true, workload: opts[:workload], probe: opts[:probe]]
+    count = if opts[:workload], do: 3, else: 2
+    drafts = if confirmed, do: confirmed, else: List.duplicate(0, count)
+
+    if opts[:probe] do
+      for {file, n} <- Enum.zip(~w(video chart quote), drafts) do
+        pattern = if file == "video", do: "a山", else: "b海"
+        value = String.slice(String.duplicate(pattern, div(n + 1, 2)), 0, n)
+
+        File.write!(
+          Path.join(root, file <> ".html"),
+          ~s(<script>field.value = "#{value}"</script>),
+          [:append]
+        )
+      end
+    end
+
+    fallback = open(software, root, flags)
+
+    try do
+      ready(fallback, "split")
+      %{"counts" => ^drafts} = ready(fallback, "sample")
+      %{renderer: "software", pending: "review", restored_characters: Enum.sum(drafts)}
+    after
+      if Port.info(fallback), do: shutdown(fallback)
+    end
+  end
+
   defp open(executable, root, opts) do
     Port.open({:spawn_executable, executable}, [
       :binary,
@@ -61,6 +83,10 @@ defmodule Unibrow.Trial do
     try do
       %{"video" => video, "chart" => chart} = ready(port, "split")
       first = ready(port, "sample")
+
+      if (opts[:gpu] || opts[:synthetic]) && !texture_sample?(first),
+        do: throw({:texture_failed, nil})
+
       ids = if opts[:workload], do: first["tabs"], else: [video, chart]
 
       first =
@@ -72,6 +98,18 @@ defmodule Unibrow.Trial do
         end
 
       IO.puts("Split ready · video tab #{video} · chart tab #{chart}")
+
+      if opts[:verify] do
+        %{"solo" => true} = request(port, %{check: "solo"})
+        Process.sleep(400)
+        %{"masked" => true} = ready(port, %{check: "capture"})
+        %{"opened" => true} = request(port, %{check: "open"})
+        %{"visible" => true, "takeover" => true} = ready(port, %{check: "popup"})
+        %{"clicked" => true} = request(port, %{check: "close"})
+        %{"split" => true} = ready(port, %{check: "restore"})
+        ready(port, "sample")
+        IO.puts("Selection, masked capture, takeover, popup and split restoration passed")
+      end
 
       if opts[:demo] do
         press = if probe, do: fn -> request(port, "input") end
@@ -92,9 +130,12 @@ defmodule Unibrow.Trial do
         if Port.info(port), do: shutdown(port)
         reraise error, __STACKTRACE__
     catch
-      :throw, :texture_failed ->
+      :throw, {:texture_failed, _} = failure ->
         if Port.info(port), do: shutdown(port)
-        throw(:texture_failed)
+        throw(failure)
+
+      :throw, :shell_lost ->
+        if opts[:gpu], do: throw({:texture_failed, nil}), else: raise("trial shell exited")
     else
       _ when recovery ->
         {:disconnected, Unibrow.Recovery.disconnect(port)}
@@ -113,10 +154,20 @@ defmodule Unibrow.Trial do
 
     {last, latencies} =
       Enum.reduce(1..seconds, {first, []}, fn n, {previous, times} ->
-        if probe, do: "sent" = request(port, "input")
-        if opts[:resize_window] && n in [2, 7], do: "requested" = request(port, "resize")
-        Process.sleep(max(0, started + n * 1000 - System.monotonic_time(:millisecond)))
-        current = request(port, "sample")
+        current =
+          try do
+            if probe, do: "sent" = request(port, "input")
+            if opts[:resize_window] && n in [2, 7], do: "requested" = request(port, "resize")
+            Process.sleep(max(0, started + n * 1000 - System.monotonic_time(:millisecond)))
+            request(port, "sample")
+          catch
+            :throw, reason when reason in [{:texture_failed, nil}, :shell_lost] ->
+              if !opts[:gpu], do: raise("trial renderer exited")
+              # previous passed validate_input! or is the empty startup sample.
+              confirmed = if probe && n > 1, do: previous["counts"]
+              throw({:texture_failed, confirmed})
+          end
+
         check!(ids, previous, current)
 
         if opts[:resize_window] && n in [2, 7] && current["viewport"] == previous["viewport"],
@@ -150,6 +201,18 @@ defmodule Unibrow.Trial do
       chart_frames: last["chart_frames"] - first["chart_frames"]
     }
   end
+
+  @doc false
+  def texture_sample?(%{"tabs" => ids, "textures" => entries})
+      when is_list(ids) and is_list(entries) and length(ids) in [2, 3] and
+             length(ids) == length(entries) do
+    Enum.all?(entries, fn
+      %{"copies" => n} when is_integer(n) and n > 0 -> true
+      _ -> false
+    end)
+  end
+
+  def texture_sample?(_), do: false
 
   def p95(us), do: Enum.at(Enum.sort(us), div(95 * length(us) + 99, 100) - 1)
 
@@ -193,6 +256,7 @@ defmodule Unibrow.Trial do
         {~c"UNIBROW_APP_ID", ~c"agent-unibrow-beam"},
         {~c"UNIBROW_START_URL", ~c"about:blank"},
         {~c"UNIBROW_BEAM_TRIAL", ~c"1"},
+        {~c"UNIBROW_VERIFY_TEXTURES", if(opts[:verify], do: ~c"1", else: ~c"0")},
         {~c"UNIBROW_WORKLOAD", if(opts[:workload], do: ~c"1", else: ~c"0")},
         {~c"UNIBROW_TEXTURE_TRIAL",
          cond do
@@ -211,7 +275,7 @@ defmodule Unibrow.Trial do
   end
 
   defp ready(port, op, tries \\ 100)
-  defp ready(_, op, 0), do: raise("timed out waiting for #{op}")
+  defp ready(_, op, 0), do: raise("timed out waiting for #{inspect(op)}")
 
   defp ready(port, op, tries) do
     case request(port, op) do
@@ -231,10 +295,10 @@ defmodule Unibrow.Trial do
              "unexpected_tabs",
              "split_failed"
            ] ->
-        raise "shell could not complete #{op} (#{error})"
+        raise "shell could not complete #{inspect(op)} (#{error})"
 
       _ ->
-        raise "unexpected reply to #{op}"
+        raise "unexpected reply to #{inspect(op)}"
     end
   end
 
@@ -243,11 +307,12 @@ defmodule Unibrow.Trial do
     packet = JSON.encode!(%{v: 1, id: id, op: op})
     if byte_size(packet) > 256, do: raise("oversized command")
     start = System.monotonic_time(:microsecond)
-    if Port.info(port) == nil, do: raise("the browser process has exited")
+    if Port.info(port) == nil, do: throw(:shell_lost)
     true = Port.command(port, packet)
 
     label =
       case op do
+        %{check: step} -> step
         %{demo: name} when is_binary(name) -> name
         %{demo: command} -> hd(Map.keys(command))
         name -> name
@@ -256,7 +321,7 @@ defmodule Unibrow.Trial do
     receive do
       {^port, {:data, packet}} ->
         result = decode!(packet, id)
-        if result == "texture_failed", do: throw(:texture_failed)
+        if result == "texture_failed", do: throw({:texture_failed, nil})
 
         if System.get_env("UNIBROW_TRIAL_TRACE") == "1" do
           elapsed = System.monotonic_time(:microsecond) - start
@@ -267,7 +332,8 @@ defmodule Unibrow.Trial do
         result
 
       {^port, {:exit_status, code}} ->
-        raise "shell exited during #{label} with status #{code}"
+        IO.puts(:stderr, "shell exited during #{label} with status #{code}")
+        throw(:shell_lost)
     after
       15_000 -> raise "no reply to #{label}"
     end

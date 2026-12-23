@@ -18,7 +18,7 @@ impl BrowserPane {
         let t = &mut self.tabs[i];
         let (seq, loading, pending) = {
             let st = t.view.state();
-            // Only the buffered trial can retain a paint across pump ticks.
+            // Buffered software can retain a paint across pump ticks.
             #[cfg(debug_assertions)]
             let pending = t.meter.is_some() && st.frame.is_some();
             #[cfg(not(debug_assertions))]

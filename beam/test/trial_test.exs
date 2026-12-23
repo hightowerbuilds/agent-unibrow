@@ -62,6 +62,38 @@ defmodule Unibrow.TrialTest do
     end
   end
 
+  test "rotation checks text, matching tab and paint across all three panes" do
+    ids = [4, 9, 11]
+    first = Map.merge(@first, %{"tabs" => ids, "images" => [7, 8, 11]})
+
+    last =
+      Map.merge(@last, %{
+        "tabs" => ids,
+        "images" => [9, 10, 12],
+        "active" => 11,
+        "counts" => [2, 2, 2],
+        "meters" => [%{}, %{}, %{"latency_us" => 9000}]
+      })
+
+    assert Trial.check!(ids, first, last) == :ok
+    assert Trial.validate_input!(ids, last, 6) == 9000
+
+    assert_raise RuntimeError, fn ->
+      Trial.validate_input!(ids, %{last | "counts" => [3, 2, 1]}, 6)
+    end
+
+    assert_raise RuntimeError, fn -> Trial.check!(ids, first, %{last | "tabs" => [4, 11, 9]}) end
+  end
+
+  test "a requested GPU run requires positive texture counters on every pane" do
+    counters = %{"copies" => 3}
+    assert Trial.texture_sample?(Map.put(@first, "textures", [counters, counters]))
+
+    for invalid <- [nil, [], [counters], [counters, nil], [counters, %{"copies" => 0}]] do
+      refute Trial.texture_sample?(Map.put(@first, "textures", invalid))
+    end
+  end
+
   test "p95 uses the nearest rank and includes slow samples" do
     assert Trial.p95([10]) == 10
     assert Trial.p95(Enum.to_list(20..1//-1)) == 19

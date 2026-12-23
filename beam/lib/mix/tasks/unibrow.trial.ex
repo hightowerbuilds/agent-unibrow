@@ -12,6 +12,7 @@ defmodule Mix.Tasks.Unibrow.Trial do
           buffered: :boolean,
           gpu: :boolean,
           synthetic: :boolean,
+          verify: :boolean,
           fault: :string,
           workload: :boolean,
           demo: :boolean,
@@ -29,8 +30,14 @@ defmodule Mix.Tasks.Unibrow.Trial do
     if opts[:fault] && (!opts[:gpu] || opts[:fault] not in ~w(layout device missing lost)),
       do: Mix.raise("Use --gpu --fault with layout, device, missing or lost")
 
+    if opts[:fault] == "lost" && (!opts[:probe] || seconds < 4 || opts[:demo]),
+      do: Mix.raise("Use --fault lost with --probe for at least four seconds")
+
     if opts[:workload] && (!opts[:probe] || opts[:demo]),
       do: Mix.raise("Use --workload with --probe only")
+
+    if opts[:verify] && (opts[:workload] || opts[:probe] || opts[:demo] || opts[:synthetic]),
+      do: Mix.raise("Use --verify with --gpu or --buffered alone")
 
     if opts[:synthetic] && (opts[:gpu] || opts[:probe] || opts[:demo]),
       do: Mix.raise("Run --synthetic alone")
@@ -38,7 +45,15 @@ defmodule Mix.Tasks.Unibrow.Trial do
     if opts[:buffered] && (opts[:gpu] || opts[:synthetic]), do: Mix.raise("Choose one renderer")
     profile = if opts[:gpu] || opts[:synthetic] || opts[:workload], do: "gpu", else: "debug"
     executable = Path.expand("../target/#{profile}/agent-unibrow")
-    unless File.regular?(executable), do: Mix.raise("Build the debug shell first")
+
+    unless File.regular?(executable) do
+      if profile == "gpu", do: Mix.raise("Run scripts/gpu-build from the repository root first")
+      Mix.raise("Build the debug shell first")
+    end
+
+    if (opts[:gpu] || opts[:synthetic]) &&
+         !File.regular?(Path.expand("../target/debug/agent-unibrow")),
+       do: Mix.raise("Build the ordinary debug shell for software recovery")
 
     {dir, 0} = System.cmd("mktemp", ["-d", "/tmp/unibrow-beam.XXXXXXXX"])
     root = String.trim(dir)
@@ -71,6 +86,11 @@ defmodule Mix.Tasks.Unibrow.Trial do
             :append
           ])
         end
+      end
+
+      if opts[:verify] do
+        check = File.read!(Application.app_dir(:unibrow, "priv/check.html"))
+        File.write!(Path.join(root, "video.html"), check, [:append])
       end
 
       if opts[:workload] do

@@ -163,7 +163,7 @@ impl BrowserPane {
         let cells = self.split_cells();
         for (i, t) in self.tabs.iter_mut().enumerate() {
             let cell = cells.iter().find(|(j, _)| *j == i);
-            // Only split rendering acknowledges buffered paints. Release the
+            // Only desktop splits use the buffered meter here. Release the
             // extra frame as soon as a tab goes offscreen or becomes solo.
             #[cfg(debug_assertions)]
             if self.desktop_port && cell.is_some() != t.meter.is_some() {
@@ -190,6 +190,9 @@ impl BrowserPane {
             if let Some(old) = t.image.take() {
                 self.retired.push(old);
             }
+            // An image discarded before drawing can never be acknowledged.
+            #[cfg(debug_assertions)]
+            if let Some(meter) = &t.meter { meter.discard_pending(); }
             t.last_seq = u64::MAX;
         }
         // Panes change size: lay the tabs out again on the next tick.

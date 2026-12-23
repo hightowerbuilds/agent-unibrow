@@ -3,7 +3,7 @@
 @@ -17,6 +17,12 @@
          unsafe { CStr::from_bytes_with_nul_unchecked(b"VK_LAYER_MESA_overlay\0") };
  }
- 
+
 +const DMA_EXTENSIONS: &[&ffi::CStr] = &[
 +    vk::EXT_EXTERNAL_MEMORY_DMA_BUF_NAME,
 +    vk::EXT_IMAGE_DRM_FORMAT_MODIFIER_NAME,
@@ -32,7 +32,7 @@
 @@ -500,6 +508,9 @@
                  });
              }
- 
+
 +            if capabilities.dma_buf {
 +                device_extensions.extend_from_slice(DMA_EXTENSIONS);
 +            }
@@ -41,7 +41,7 @@
                  .map(|&s| s.as_ptr())
 @@ -740,6 +751,7 @@
          };
- 
+
          Ok(super::Context {
 +            dma_buf: capabilities.dma_buf,
              memory: Mutex::new(memory_manager),
@@ -51,7 +51,7 @@
 +++ b/src/vulkan/mod.rs
 @@ -149,6 +149,7 @@
  }
- 
+
  pub struct Context {
 +    dma_buf: bool,
      memory: Mutex<MemoryManager>,

@@ -1,0 +1,15 @@
+<!-- A deterministic foreground swatch hides the cyan background during a normal capture.
+     The production agent mask must reveal cyan and then restore the private swatch. -->
+<div style="position:fixed;top:80px;left:20px;width:100px;height:60px;background:#00ffff;z-index:10">
+  <div data-private style="background:#ff00ff;width:100%;height:100%"></div>
+</div>
+<select id="picker" style="position:fixed;top:160px;left:20px;width:160px;height:40px;z-index:10">
+  <option>One</option>
+  <option>Two</option>
+</select>
+<script>
+  const draft = document.querySelector("input");
+  draft.value = "local draft";
+  draft.focus();
+  draft.setSelectionRange(1, 5);
+</script>

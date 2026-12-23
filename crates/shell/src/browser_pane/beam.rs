@@ -1,4 +1,5 @@
 //! Debug-only, isolated browser trials. The Port cannot supply URLs or scripts.
+mod check;
 mod demo;
 use super::*;
 use crate::Shell;
@@ -22,6 +23,7 @@ enum Op {
     Input,
     Resize,
     Demo(demo::Command),
+    Check(check::Step),
     Sample,
     Stop,
 }
@@ -105,6 +107,7 @@ pub(crate) fn listen(window: &mut Window, cx: &mut Context<Shell>) {
             }
             let Ok(()) = this.update(cx, |s, cx| {
                 s.chat.browser.update(cx, |pane, cx| match op {
+                    Op::Check(step) => pane.check_fixture(step, s.chat.bridge.clone(), send, cx),
                     Op::Demo(command) => pane.demo(command, send, cx),
                     Op::Split => {
                         let _ = send.send(pane.start_trial(cx));
@@ -378,6 +381,10 @@ impl Meter {
     #[cfg(unibrow_gpu)]
     pub(super) fn outstanding(&self) -> bool {
         self.paints.borrow().last < self.received.get()
+    }
+
+    pub(super) fn discard_pending(&self) {
+        self.received.set(self.paints.borrow().last);
     }
 
     pub(super) fn buffered() -> Self {

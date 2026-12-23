@@ -1458,3 +1458,20 @@ mod tests {
         assert!(link("Delete account"));
     }
 }
+
+/// Run the normal agent capture against a single bound tab in the disposable trial.
+/// Pixels stay in the native process. The caller checks the synthetic swatch.
+#[cfg(debug_assertions)]
+pub async fn trial_capture(bridge: BrowserBridge, tab: u32, masked: bool) -> Result<String, String> {
+    if !router::instance::test() || std::env::var("UNIBROW_VERIFY_TEXTURES").as_deref() != Ok("1") {
+        return Err("capture check disabled".into());
+    }
+    let bridge = bridge.for_tab(tab);
+    let params = json!({"format":"png","captureBeyondViewport":false});
+    if masked {
+        Browser::new(bridge).capture_masked(params).await
+    } else {
+        bridge.cdp("Page.captureScreenshot", params).await?["data"]
+            .as_str().map(str::to_owned).ok_or("no screenshot".into())
+    }
+}

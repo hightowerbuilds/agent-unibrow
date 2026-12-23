@@ -1332,10 +1332,10 @@ impl BrowserPane {
         }
         let geometry = self.geometry.clone();
         let split = !self.split_shown().is_empty();
-        // Keep requesting presentation for the continuous two-pane workload.
+        // Keep requesting presentation for the continuous trial, including solo transitions.
         // Headless Weston can stop frame callbacks after an idle surface commit.
         #[cfg(debug_assertions)]
-        if !self.desktop_port && split && self.tabs.iter().any(|t| t.meter.is_some()) {
+        if !self.desktop_port && self.tabs.iter().any(|t| t.meter.is_some()) {
             window.request_animation_frame();
         }
         // The app's own pages: the app's background until a real frame of
@@ -1344,6 +1344,10 @@ impl BrowserPane {
         let cover = !split && rail_browser::app_pages::is_app_page(&self.chrome.url) && !painted;
         // In split view each pane paints its own tab (split.rs).
         let image = if cover || split { None } else { self.tabs.get(self.active).and_then(|t| t.image.clone()) };
+        #[cfg(debug_assertions)]
+        let solo_probe = image.as_ref().and_then(|img| {
+            self.tabs.get(self.active)?.meter.as_ref().map(|m| m.snapshot(img))
+        });
         let popup = if split { None } else { self.popup.clone() };
         let cursor = match self.chrome.cursor {
             Cursor::Arrow => CursorStyle::Arrow,
@@ -1425,7 +1429,10 @@ impl BrowserPane {
                     // Frames are device pixels, drawn at logical size.
                     move |bounds, _, window, cx| {
                         window.handle_input(&page_focus, gpui::ElementInputHandler::new(bounds, input), cx);
-                        split::paint_frame(bounds, image, popup, window);
+                        if split::paint_frame(bounds, image, popup, window) {
+                            #[cfg(debug_assertions)]
+                            if let Some(mark) = solo_probe { mark(); }
+                        }
                     },
                 )
                 .size_full(),

@@ -19,6 +19,7 @@ struct Surface {
     latest_sequence: u64,
     started: Option<Instant>,
     sampling: bool,
+    probes: u32,
     copied: u64,
     busy: u64,
     micros: u64,
@@ -100,7 +101,7 @@ impl Surface {
         let synthetic = match self.fault.as_deref() {
             Some("layout") => return Err("layout"),
             Some("missing") => return Ok(false),
-            Some("lost") if self.copied >= 3 => return Err("lost"),
+            Some("lost") if self.probes >= 2 => return Err("lost"),
             Some("synthetic") => true,
             _ => false,
         };
@@ -171,7 +172,10 @@ pub(super) fn synthetic() -> bool {
 }
 
 pub(super) fn measure(view: &WebView) {
-    view.with_sink::<Surface, _>(|s| s.sampling = true);
+    view.with_sink::<Surface, _>(|s| {
+        s.probes += 1;
+        s.sampling = true;
+    });
 }
 
 pub(super) fn popup(view: &WebView) -> Option<(f32, f32, Arc<RenderImage>)> {
