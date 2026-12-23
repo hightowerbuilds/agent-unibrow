@@ -1,7 +1,6 @@
 #!/usr/bin/env python3
 """Run matched headless trials sequentially, alternating the order each round."""
 import argparse
-import json
 import os
 from pathlib import Path
 import subprocess
@@ -10,6 +9,7 @@ import sys
 parser = argparse.ArgumentParser()
 parser.add_argument("out", type=Path)
 parser.add_argument("--adapters", nargs="+", required=True, help="four-digit PCI device IDs")
+parser.add_argument("--only", nargs="+", help="rerun these named cases in a new output directory")
 parser.add_argument("--seconds", type=int, default=600)
 parser.add_argument("--rounds", type=int, default=2)
 parser.add_argument("--weston", default="weston", help="Weston executable or configured headless wrapper")
@@ -18,6 +18,11 @@ if not 1 <= args.seconds <= 3600 or not 1 <= args.rounds <= 10:
     parser.error("invalid duration or rounds")
 if any(len(a) != 4 or not all(c in "0123456789abcdef" for c in a) for a in args.adapters):
     parser.error("expected four lowercase hex digits per device")
+names = {f"{adapter}-{scale}-{iteration+1}-{host}"
+         for iteration in range(args.rounds) for adapter in args.adapters
+         for scale in [1, 2] for host in ["gpu", "buffered"]}
+if args.only and not set(args.only) <= names:
+    parser.error("unknown matrix case")
 args.out.mkdir(parents=True, exist_ok=False)
 config = args.out / "desktop.ini"
 config.write_text("[input-method]\npath=\n[shell]\nlocking=false\npanel-position=none\n")
@@ -27,6 +32,8 @@ for iteration in range(args.rounds):
         for scale in [1, 2]:
             for host in (["gpu", "buffered"] if iteration % 2 == 0 else ["buffered", "gpu"]):
                 name = f"{adapter}-{scale}-{iteration+1}-{host}"
+                if args.only and name not in args.only:
+                    continue
                 print("Starting", name, flush=True)
                 base = args.out / name
                 cmd = [args.weston]

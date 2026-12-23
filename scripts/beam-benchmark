@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Run one isolated two-pane benchmark and retain the counter samples."""
+"""Run an isolated two- or three-pane benchmark and retain the counter samples."""
 import argparse
 import json
 import os

@@ -4,7 +4,7 @@
 
 **Goal** — Keep video and a live chart responsive while a person types in a third pane and an agent works in the background. Eliminate the full-frame CPU round trip in the normal display path. The installed app stays on buffered or ordinary software painting until a separate rollout decision.
 
-**Progress** — [G1 frame sources](#reproducing-g1) and [G2 pixel checks](#reproducing-g2) passed on this host. G3 is next. G4–G7 remain open.
+**Progress** — [G1 frame sources](#reproducing-g1) and [G2 pixel checks](#reproducing-g2) passed on this host. G3–G6 passed the isolated functional checks. Fifteen ten-minute measurements completed. The second Intel 2× GPU measurement failed four times. [G7 results and release decision](GPU_TEXTURE_RESULTS.md) keep software painting as the default.
 
 ## Architecture
 
@@ -112,4 +112,65 @@ The [fixture](../crates/rails/rail-browser/src/gpu_probe.rs) displays a red left
 
 The missing-adapter test exited unsuccessfully as intended. The feature-enabled browser library passed 119 tests with one ignored. The regular workspace passed 416 tests with three ignored. The two suites overlap.
 
-**Limits** — These tests select the Vulkan consumer. Chromium chooses its own producer. Only single-plane linear BGRA at offset zero has passed the real copy test. The renderer still displays CPU images. The diagnostic creates an owned texture for each frame, waits for a private queue and discards the texture after checking pixels. Never use this blocking diagnostic in the UI. G3 replaces this allocation pattern with bounded reuse and completion signals. No performance improvement has been measured yet.
+**Limits** — These tests select the Vulkan consumer. Chromium chooses its own producer. Only single-plane linear BGRA at offset zero has passed the real copy test. The standalone diagnostic allocates and discards an owned texture per frame. The trial uses the bounded path below.
+
+## G3 · Frame ownership
+
+The [CEF callback](../crates/rails/rail-browser/src/handlers.rs) rejects unexpected extents and discards deliveries after renderer loss. A validated source lives only as long as its borrowed descriptor. The [copy](../crates/rails/rail-browser/gpu/copy.cpp) waits up to 100 ms for producer access, imports a duplicate, acquires ownership from the foreign queue family and returns ownership after the transfer. It waits for the submission's own Vulkan fence before returning to Chromium. An unfinished transfer cannot safely be abandoned on timeout. A wedged driver can still stall the process.
+
+The [pool](../crates/rails/rail-browser/src/texture.rs) has four slots per layer, including retired sizes. The view and open dropdown have independent pools. Each image is at most 4096×4096 BGRA8, giving an upper bound of 256 MiB of pixel payload per layer before allocator overhead. A borrowed slot cannot be overwritten. If all four slots are held, the incoming paint is skipped. Resize drops queued frames. The next allocation removes obsolete unreferenced sizes. A draw in another scene can finish later without making its image eligible early.
+
+The copy is synchronous, so a copy reply cannot arrive out of order. The draw can. GPUI retains each texture through scene replay and Blade retains the submitted images through its existing sync point. The unit tests exercise held frames, out-of-order draw release, saturation, resize, failed writes, invalid dimensions and destruction with a live reader. Run `cargo test --locked -p rail-browser --features gpu-probe --lib texture::tests`.
+
+## G4 · Building and checking the renderer
+
+Run these commands from the repository root. Build the ordinary debug shell for the software recovery check.
+
+```sh
+cargo build --locked -p shell
+scripts/gpu-build
+scripts/beam unibrow.trial --synthetic --seconds 8
+```
+
+[The builder](../scripts/gpu-build) applies [two patches](../gpu/) with zero fuzz to disposable copies under `target/gpu-vendor`. Cargo path overrides apply only to that invocation. The build uses a separate `gpu` profile with debug assertions and a shell-only configuration flag. Normal Cargo builds use the original registry sources and lockfile.
+
+Blade already checks for KHR external memory and external memory FD support. The patch also requires `VK_EXT_external_memory_dma_buf`, `VK_EXT_image_drm_format_modifier` and `VK_EXT_queue_family_foreign` before enabling imports. Blade serializes the producer and draw submissions on the same Vulkan queue. The renderer samples the completed BGRA view in GENERAL layout using its existing polychrome sprite shader. The sprite uses GPUI's normal scaled geometry, clip mask, opacity and draw ordering.
+
+At 2× on the private Weston display, a captured synthetic frame showed opaque red GPU clears in two panes, a white strip of 32 logical pixels on the right of each pane and legible white “GPU texture” text on navy above each image. This test covers rendering independently of the Chromium pixel values. It still needs a functioning CEF callback to drive the fixture.
+
+## G5 · Browser checks
+
+```sh
+scripts/beam unibrow.trial --gpu --probe --seconds 12
+scripts/beam unibrow.trial --gpu --demo --probe --seconds 8
+scripts/beam unibrow.trial --gpu --verify --seconds 3
+scripts/beam unibrow.trial --buffered --verify --seconds 3
+```
+
+[The shell](../crates/shell/src/browser_pane/gpu.rs) publishes a fresh GPUI image ID for each completed frame. The CEF pump, input routing and agent bridge keep their existing responsibilities. Only isolated Elixir trial views request shared textures. Independent background browser jobs and new script-created windows retain their software paths. GPUI's CPU thumbnail blur skips external images. Normal GPU paints perform no readback. An explicit input probe reads one BGRA pixel on measured frames to recognize the keystroke. Explicit screenshots continue through Chromium. The verification fixture uses a magenta private element on cyan and checks ordinary, agent-masked and restored captures inside the native process. It binds a local test turn, exercises the normal takeover handler when clicking the dropdown, checks the shell returned control and restores the split. No live model is involved.
+
+## G6 · Recovery drills
+
+```sh
+for fault in layout device missing lost; do
+  scripts/beam unibrow.trial --gpu --probe --fault "$fault" --seconds 5
+done
+scripts/beam unibrow.trial --gpu --demo --probe --recovery --seconds 5
+scripts/beam unibrow.trial --buffered --probe --seconds 8
+```
+
+The fault switches exercise rejection, startup with no suitable renderer, missing frames and a simulated lost device. The demo separately terminates a disposable Chromium renderer. The supervision boundary permits one software restart into known local fixtures. Only confirmed synthetic draft characters are restored. Uncertain operations stay pending review. No replay of an action sequence is allowed. To roll back, omit `--gpu` and use the regular shell. The installed app, profiles and launcher are outside this experiment.
+
+## G7 · Reproducing the comparison
+
+The local setup used Weston 15 with a headless GL output at 1600×1000 logical pixels and 120 Hz. The Mesa EGL vendor gave CEF usable DMA-BUFs and true 1× and 2× output. The NVIDIA headless compositor produced SkSurface errors in Chromium. The matrix clears the EGL override in the client and selects the GPUI adapter independently. Chromium chooses its own producer.
+
+```sh
+env __EGL_VENDOR_LIBRARY_FILENAMES=/usr/share/glvnd/egl_vendor.d/50_mesa.json \
+  scripts/gpu-matrix target/texture-comparison --adapters 1b80 3e92
+python3 beam/gpu_report.py target/texture-comparison/*.jsonl
+```
+
+Choose a fresh output directory and substitute local PCI device IDs. Both paths use the same trial binary and the same fixture. Each round measures 600 inputs per configuration. The second round reverses the order. The trial alternates ASCII and IME composition in each pane, changes the layout, plays a local VP8 clip, animates the chart and reads the quote's accessibility tree once per sample. It checks focus, exact text in every field, marker acceptance, frame progress, actual buffer size and device pixel ratio. A software fallback invalidates the GPU run. A successful Weston exit alone is insufficient.
+
+Latency ends at GPUI paint acceptance. Headless runs provide no physical display timing. CPU counts process-tree time per elapsed second, with 100% equal to one core. Summed RSS includes shared pages and excludes device-local allocations. Descriptor counts cover the browser host process. The four-slot cap bounds reusable image payload independently of the RSS measurement.

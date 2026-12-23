@@ -47,6 +47,10 @@ To test whole-window resizing separately, run `scripts/beam unibrow.trial --prob
 
 Set `UNIBROW_TRIAL_TRACE=1` to write command IDs, operation names, elapsed microseconds and numeric tab and document IDs to stderr. Other browser diagnostics share this stream. Keep only the trace records when saving a replay. The [workspace tests](test/workspace_test.exs) replay [a local demo trace](test/fixtures/demo.jsonl) through a fresh supervisor.
 
+### Linux GPU texture experiment
+
+The [build and rollback guide](../docs/GPU_TEXTURE_ROADMAP.md) covers the isolated GPU renderer, privacy checks and three-pane workload. See the [qualification results](../docs/GPU_TEXTURE_RESULTS.md) for the decision to keep software rendering as the default. The two-pane comparison below is a separate baseline.
+
 ### Reproduce the comparison
 
 Use Weston 15 with a working GL renderer, Python 3, Node 22+ and Chromium. Set CHROMIUM to a Chromium binary if needed. Run from the repository root. Choose fresh output filenames for each run. The Chromium driver connects through a private debugging pipe. It reuses the fixtures in two same-origin frames and drives equivalent clicks, keyboard events, composition and split resizing.
