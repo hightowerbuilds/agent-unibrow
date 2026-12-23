@@ -3,6 +3,7 @@
 use std::{env, fs, path::PathBuf};
 
 fn main() {
+    println!("cargo::rustc-check-cfg=cfg(unibrow_gpu)");
     let out = PathBuf::from(env::var_os("OUT_DIR").unwrap());
     let profile = out
         .ancestors()

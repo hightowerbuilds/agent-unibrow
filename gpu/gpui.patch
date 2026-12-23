@@ -1,0 +1,257 @@
+--- a/src/assets.rs
++++ b/src/assets.rs
+@@ -45,6 +45,7 @@
+     /// The scale factor of this image on render.
+     pub(crate) scale_factor: f32,
+     data: SmallVec<[Frame; 1]>,
++    pub(crate) external: Option<Arc<ExternalTexture>>,
+ }
+ 
+ impl PartialEq for RenderImage {
+@@ -64,6 +65,7 @@
+             id: ImageId(NEXT_ID.fetch_add(1, SeqCst)),
+             scale_factor: 1.0,
+             data: data.into(),
++            external: None,
+         }
+     }
+ 
+@@ -76,6 +78,7 @@
+ 
+     /// Get the size of this image, in pixels.
+     pub fn size(&self, frame_index: usize) -> Size<DevicePixels> {
++        if let Some(texture) = &self.external { return texture.size; }
+         let (width, height) = self.data[frame_index].buffer().dimensions();
+         size(width.into(), height.into())
+     }
+@@ -88,12 +91,13 @@
+ 
+     /// Get the delay of this frame from the previous
+     pub fn delay(&self, frame_index: usize) -> Delay {
++        if self.external.is_some() { return Delay::from_numer_denom_ms(0, 1); }
+         self.data[frame_index].delay()
+     }
+ 
+     /// Get the number of frames for this image.
+     pub fn frame_count(&self) -> usize {
+-        self.data.len()
++        if self.external.is_some() { 1 } else { self.data.len() }
+     }
+ }
+ 
+@@ -105,3 +109,73 @@
+             .finish()
+     }
+ }
++
++use blade_graphics as gpu;
++use std::sync::{Arc, Weak};
++
++thread_local! {
++    pub(crate) static EXTERNAL_DEVICE: std::cell::RefCell<Weak<gpu::Context>> = Default::default();
++}
++
++/// One renderer-owned, single-level BGRA8 image. Scenes retain it through submission.
++pub struct ExternalTexture {
++    pub(crate) gpu: Arc<gpu::Context>,
++    pub(crate) view: gpu::TextureView,
++    raw: gpu::Texture,
++    size: Size<DevicePixels>,
++}
++
++impl ExternalTexture {
++    /// Check the device actually selected by this GPUI thread.
++    pub fn supported() -> bool {
++        EXTERNAL_DEVICE.with(|slot| slot.borrow().upgrade().is_some_and(|g| g.supports_dma_buf()))
++    }
++
++    /// Allocate an empty texture for a synchronous Vulkan producer.
++    pub fn new(width: u32, height: u32) -> Option<Self> {
++        let gpu = EXTERNAL_DEVICE.with(|slot| slot.borrow().upgrade())?;
++        if !gpu.supports_dma_buf() || !(1..=4096).contains(&width) || !(1..=4096).contains(&height) {
++            return None;
++        }
++        let format = gpu::TextureFormat::Bgra8Unorm;
++        let raw = gpu.create_texture(gpu::TextureDesc {
++            name: "browser",
++            format,
++            size: gpu::Extent { width, height, depth: 1 },
++            array_layer_count: 1,
++            mip_level_count: 1,
++            sample_count: 1,
++            dimension: gpu::TextureDimension::D2,
++            usage: gpu::TextureUsage::COPY | gpu::TextureUsage::RESOURCE,
++            external: None,
++        });
++        let view = gpu.create_texture_view(raw, gpu::TextureViewDesc {
++            name: "browser",
++            format,
++            dimension: gpu::ViewDimension::D2,
++            subresources: &Default::default(),
++        });
++        Some(Self { gpu, raw, view, size: size(width.into(), height.into()) })
++    }
++
++    /// Borrow the physical device, device, queue, family and image under the queue lock.
++    /// # Safety
++    /// Do not retain handles. Finish all work and leave the image in GENERAL.
++    pub unsafe fn write<T>(&mut self, submit: impl FnOnce(u64, u64, u64, u32, u64) -> T) -> T {
++        unsafe { self.gpu.with_vulkan_image(self.raw, submit) }
++    }
++
++    /// Publish the completed texture as a single-frame image.
++    pub fn image(self: &Arc<Self>) -> RenderImage {
++        let mut image = RenderImage::new(Vec::new());
++        image.external = Some(self.clone());
++        image
++    }
++}
++
++impl Drop for ExternalTexture {
++    fn drop(&mut self) {
++        self.gpu.destroy_texture_view(self.view);
++        self.gpu.destroy_texture(self.raw);
++    }
++}
+--- a/src/platform/blade/blade_context.rs
++++ b/src/platform/blade/blade_context.rs
+@@ -32,6 +32,8 @@
+             }
+             .map_err(|e| anyhow::anyhow!("{e:?}"))?,
+         );
++        eprintln!("Trial renderer: {}", gpu.device_information().device_name);
++        crate::assets::EXTERNAL_DEVICE.with(|slot| slot.replace(Arc::downgrade(&gpu)));
+         Ok(Self { gpu })
+     }
+ }
+--- a/src/platform/blade/blade_renderer.rs
++++ b/src/platform/blade/blade_renderer.rs
+@@ -330,6 +330,7 @@
+     surface_config: gpu::SurfaceConfig,
+     command_encoder: gpu::CommandEncoder,
+     last_sync_point: Option<gpu::SyncPoint>,
++    in_flight: Vec<Arc<crate::ExternalTexture>>,
+     pipelines: BladePipelines,
+     instance_belt: BufferBelt,
+     atlas: Arc<BladeAtlas>,
+@@ -416,6 +417,7 @@
+             surface_config,
+             command_encoder,
+             last_sync_point: None,
++            in_flight: Vec::new(),
+             pipelines,
+             instance_belt,
+             atlas,
+@@ -798,7 +800,11 @@
+                     texture_id,
+                     sprites,
+                 } => {
+-                    let tex_info = self.atlas.get_texture_info(texture_id);
++                    let view = match scene.external.get(&texture_id) {
++                        Some(image) if Arc::ptr_eq(&image.gpu, &self.gpu) => image.view,
++                        Some(_) => continue,
++                        None => self.atlas.get_texture_info(texture_id).raw_view,
++                    };
+                     let instance_buf =
+                         unsafe { self.instance_belt.alloc_typed(sprites, &self.gpu) };
+                     let mut encoder = pass.with(&self.pipelines.poly_sprites);
+@@ -806,7 +812,7 @@
+                         0,
+                         &ShaderPolySpritesData {
+                             globals,
+-                            t_sprite: tex_info.raw_view,
++                            t_sprite: view,
+                             s_sprite: self.atlas_sampler,
+                             b_poly_sprites: instance_buf,
+                         },
+@@ -914,6 +920,9 @@
+         self.atlas.after_frame(&sync_point);
+ 
+         self.wait_for_gpu();
++        // Previous draw completed. Keep this submission alive even if its scene is cleared.
++        self.in_flight.clear();
++        self.in_flight.extend(scene.external.values().cloned());
+         self.last_sync_point = Some(sync_point);
+     }
+ }
+--- a/src/scene.rs
++++ b/src/scene.rs
+@@ -22,6 +22,7 @@
+ 
+ #[derive(Default)]
+ pub(crate) struct Scene {
++    pub(crate) external: collections::FxHashMap<crate::AtlasTextureId, std::sync::Arc<crate::ExternalTexture>>,
+     pub(crate) paint_operations: Vec<PaintOperation>,
+     primitive_bounds: BoundsTree<ScaledPixels>,
+     layer_stack: Vec<DrawOrder>,
+@@ -36,6 +37,7 @@
+ 
+ impl Scene {
+     pub fn clear(&mut self) {
++        self.external.clear();
+         self.paint_operations.clear();
+         self.primitive_bounds.clear();
+         self.layer_stack.clear();
+@@ -117,7 +119,14 @@
+     pub fn replay(&mut self, range: Range<usize>, prev_scene: &Scene) {
+         for operation in &prev_scene.paint_operations[range] {
+             match operation {
+-                PaintOperation::Primitive(primitive) => self.insert_primitive(primitive.clone()),
++                PaintOperation::Primitive(primitive) => {
++                    if let Primitive::PolychromeSprite(sprite) = primitive
++                        && let Some(image) = prev_scene.external.get(&sprite.tile.texture_id)
++                    {
++                        self.external.insert(sprite.tile.texture_id, image.clone());
++                    }
++                    self.insert_primitive(primitive.clone())
++                }
+                 PaintOperation::StartLayer(bounds) => self.push_layer(*bounds),
+                 PaintOperation::EndLayer => self.pop_layer(),
+             }
+--- a/src/window.rs
++++ b/src/window.rs
+@@ -3143,18 +3143,32 @@
+             frame_index,
+         };
+ 
+-        let tile = self
+-            .sprite_atlas
+-            .get_or_insert_with(&params.into(), &mut || {
+-                Ok(Some((
+-                    data.size(frame_index),
+-                    Cow::Borrowed(
+-                        data.as_bytes(frame_index)
+-                            .expect("It's the caller's job to pass a valid frame index"),
+-                    ),
+-                )))
+-            })?
+-            .expect("Callback above only returns Some");
++        let tile = if let Some(texture) = &data.external {
++            // Reserve the high half of the sprite IDs for scene-local textures.
++            let texture_id = crate::AtlasTextureId {
++                index: 0x8000_0000 | data.id.0 as u32,
++                kind: crate::AtlasTextureKind::Polychrome,
++            };
++            self.next_frame.scene.external.insert(texture_id, texture.clone());
++            crate::AtlasTile {
++                texture_id,
++                tile_id: crate::platform::TileId(0),
++                padding: 0,
++                bounds: Bounds::new(Default::default(), data.size(0)),
++            }
++        } else {
++            self.sprite_atlas
++                .get_or_insert_with(&params.into(), &mut || {
++                    Ok(Some((
++                        data.size(frame_index),
++                        Cow::Borrowed(
++                            data.as_bytes(frame_index)
++                                .expect("It's the caller's job to pass a valid frame index"),
++                        ),
++                    )))
++                })?
++                .expect("Callback above only returns Some")
++        };
+         let content_mask = self.content_mask().scale(scale_factor);
+         let corner_radii = corner_radii.scale(scale_factor);
+         let opacity = self.element_opacity();

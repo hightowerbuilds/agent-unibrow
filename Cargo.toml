@@ -59,3 +59,8 @@ page-model = { path = "crates/page-model" }
 # stay quick to compile.
 [profile.dev.package."*"]
 opt-level = 2
+
+# Keep the opt-in Vulkan build out of target/debug and target/release.
+[profile.gpu]
+inherits = "dev"
+debug = 0

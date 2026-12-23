@@ -1,0 +1,80 @@
+--- a/src/vulkan/init.rs
++++ b/src/vulkan/init.rs
+@@ -17,6 +17,12 @@
+         unsafe { CStr::from_bytes_with_nul_unchecked(b"VK_LAYER_MESA_overlay\0") };
+ }
+ 
++const DMA_EXTENSIONS: &[&ffi::CStr] = &[
++    vk::EXT_EXTERNAL_MEMORY_DMA_BUF_NAME,
++    vk::EXT_IMAGE_DRM_FORMAT_MODIFIER_NAME,
++    vk::EXT_QUEUE_FAMILY_FOREIGN_NAME,
++];
++
+ const REQUIRED_DEVICE_EXTENSIONS: &[&ffi::CStr] = &[
+     vk::EXT_INLINE_UNIFORM_BLOCK_NAME,
+     vk::KHR_TIMELINE_SEMAPHORE_NAME,
+@@ -58,6 +64,7 @@
+     shader_info: bool,
+     full_screen_exclusive: bool,
+     external_memory: bool,
++    dma_buf: bool,
+     timing: bool,
+     bugs: SystemBugs,
+ }
+@@ -287,6 +294,7 @@
+         buffer_marker,
+         shader_info,
+         full_screen_exclusive,
++        dma_buf: external_memory && DMA_EXTENSIONS.iter().all(|ext| supported_extensions.contains(ext)),
+         external_memory,
+         timing,
+         bugs,
+@@ -500,6 +508,9 @@
+                 });
+             }
+ 
++            if capabilities.dma_buf {
++                device_extensions.extend_from_slice(DMA_EXTENSIONS);
++            }
+             let str_pointers = device_extensions
+                 .iter()
+                 .map(|&s| s.as_ptr())
+@@ -740,6 +751,7 @@
+         };
+ 
+         Ok(super::Context {
++            dma_buf: capabilities.dma_buf,
+             memory: Mutex::new(memory_manager),
+             device,
+             queue_family_index: capabilities.queue_family_index,
+--- a/src/vulkan/mod.rs
++++ b/src/vulkan/mod.rs
+@@ -149,6 +149,7 @@
+ }
+ 
+ pub struct Context {
++    dma_buf: bool,
+     memory: Mutex<MemoryManager>,
+     device: Device,
+     queue_family_index: u32,
+@@ -770,3 +771,20 @@
+         }
+     }
+ }
++
++impl Context {
++    pub fn supports_dma_buf(&self) -> bool {
++        self.dma_buf
++    }
++
++    /// Serialize a synchronous external submission with Blade's own submissions.
++    /// The caller owns the texture and must restore GENERAL before returning.
++    pub unsafe fn with_vulkan_image<T>(
++        &self, image: Texture, submit: impl FnOnce(u64, u64, u64, u32, u64) -> T,
++    ) -> T {
++        use ash::vk::Handle;
++        let queue = self.queue.lock().unwrap();
++        submit(self.physical_device.as_raw(), self.device.core.handle().as_raw(),
++               queue.raw.as_raw(), self.queue_family_index, image.raw.as_raw())
++    }
++}

@@ -1,0 +1,34 @@
+#!/usr/bin/env python3
+"""Build the isolated Linux texture trial without modifying Cargo's registry."""
+import hashlib
+import json
+import os
+from pathlib import Path
+import shutil
+import subprocess
+import tempfile
+
+os.chdir(Path(__file__).resolve().parent.parent)
+cache = Path("target/gpu-vendor").resolve()
+cache.mkdir(parents=True, exist_ok=True)
+sources = Path(os.environ.get("CARGO_HOME", Path.home()/".cargo")) / "registry/src"
+paths = []
+for name, version in [("gpui", "0.2.2"), ("blade-graphics", "0.7.1")]:
+    package = f"{name}-{version}"
+    patch = Path(f"gpu/{name}.patch").read_bytes()
+    dest = cache / (package + "-" + hashlib.sha256(patch).hexdigest()[:16])
+    if not dest.exists():
+        source = next(sources.glob(f"index.crates.io-*/{package}"), None)
+        if not source:
+            subprocess.run(["cargo", "fetch", "--locked"], check=True)
+            source = next(sources.glob(f"index.crates.io-*/{package}"))
+        with tempfile.TemporaryDirectory(dir=cache) as tmp:
+            staged = Path(tmp)/package
+            shutil.copytree(source, staged)
+            subprocess.run(["patch", "-p1", "--fuzz=0", "--batch"], cwd=staged, input=patch, check=True)
+            staged.rename(dest)
+    paths.append(str(dest))
+
+subprocess.run(["cargo", "rustc", "--config", "paths="+json.dumps(paths),
+                "--locked", "--profile", "gpu", "-p", "shell", "--bin", "agent-unibrow",
+                "--features", "rail-browser/gpu-probe", "--", "--cfg", "unibrow_gpu"], check=True)
