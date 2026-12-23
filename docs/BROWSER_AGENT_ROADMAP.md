@@ -598,10 +598,9 @@ set path instead of starting from scratch each time.
 
 ## Phase 11: Under the hood
 
-- **GPU frame path** remains blocked. GPUI 0.2.2 has no Linux DMA-BUF import
-  in [SurfaceSource](https://docs.rs/gpui/0.2.2/gpui/enum.SurfaceSource.html).
-  The off-screen CEF path still copies pixels. Revisit when the renderer can
-  import shared textures and synchronize their lifetime with CEF.
+- **GPU frame path** — [seven-part implementation and test plan](GPU_TEXTURE_ROADMAP.md).
+  GPUI 0.2.2 lacks a Linux texture primitive. The separate probe tests CEF and
+  Vulkan before introducing a renderer patch. Normal browser views still use CPU images.
 - **Throttle hidden pages**: hidden tabs and background pages at 1 fps — ✅ **COMPLETED**
 - **Renderer crash recovery**: "This page crashed" overlay with Reload, hung-page Wait/Stop, the agent is told — ✅ **COMPLETED**
 - **Separate profiles**: launch with `--experiment` for persistent, isolated browsing, chat, file and policy data.

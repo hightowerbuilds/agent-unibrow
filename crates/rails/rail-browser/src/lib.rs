@@ -14,6 +14,8 @@ pub mod app_pages;
 pub mod bridge;
 pub mod jev;
 mod handlers;
+#[cfg(feature = "gpu-probe")]
+pub mod gpu_probe;
 mod manual;
 pub mod keys;
 mod keymap;
@@ -309,6 +311,8 @@ pub struct ViewState {
     pub popup: Option<PopupLayer>,
     pub dialog: Option<DialogInfo>,
     pub(crate) dialog_callback: Option<cef::JsdialogCallback>,
+    #[cfg(feature = "gpu-probe")]
+    gpu_probe: Option<gpu_probe::Probe>,
     pub frame: Option<Frame>,
     /// Increments on every paint, so the UI can tell a new frame arrived.
     pub frame_seq: u64,
@@ -456,7 +460,12 @@ impl Live {
         events: &handlers::Events,
         rate: i32,
     ) -> Result<Self, String> {
-        let window_info = cef::WindowInfo { windowless_rendering_enabled: 1, ..Default::default() };
+        let window_info = cef::WindowInfo {
+            windowless_rendering_enabled: 1,
+            #[cfg(feature = "gpu-probe")]
+            shared_texture_enabled: state.borrow().gpu_probe.is_some() as i32,
+            ..Default::default()
+        };
         // Opaque white, like Chrome, so pages without a background aren't
         // transparent (they'd screenshot as black).
         let browser_settings =
@@ -535,16 +544,21 @@ pub struct WebView {
 impl WebView {
     /// Creates a page at `width` x `height` logical pixels.
     pub fn create(url: &str, width: i32, height: i32, scale: f32) -> Result<Self, String> {
-        let state = Rc::new(RefCell::new(ViewState {
+        Self::open_view(ViewState {
             url: url.to_string(),
             width: width.max(1),
             height: height.max(1),
             scale: if scale > 0.0 { scale } else { 1.0 },
             ..Default::default()
-        }));
+        })
+    }
+
+    fn open_view(initial: ViewState) -> Result<Self, String> {
+        let url = initial.url.clone();
+        let state = Rc::new(RefCell::new(initial));
         let cdp_pending: handlers::Pending = Rc::default();
         let cdp_events: handlers::Events = Rc::default();
-        let live = Live::open(url, &state, &cdp_pending, &cdp_events, VISIBLE_FRAME_RATE)?;
+        let live = Live::open(&url, &state, &cdp_pending, &cdp_events, VISIBLE_FRAME_RATE)?;
         Ok(Self::with_live(live, state, cdp_pending, cdp_events))
     }
 

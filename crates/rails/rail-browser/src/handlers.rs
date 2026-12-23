@@ -145,6 +145,21 @@ wrap_render_handler! {
             p.height = r.height;
         }
 
+        #[cfg(feature = "gpu-probe")]
+        fn on_accelerated_paint(
+            &self,
+            _browser: Option<&mut Browser>,
+            type_: PaintElementType,
+            _dirty_rects: Option<&[Rect]>,
+            info: Option<&AcceleratedPaintInfo>,
+        ) {
+            if type_ == PaintElementType::from(cef::sys::cef_paint_element_type_t::PET_VIEW)
+                && let Some(probe) = &mut self.handler.state.borrow_mut().gpu_probe
+            {
+                probe.observe(info);
+            }
+        }
+
         fn on_paint(
             &self,
             _browser: Option<&mut Browser>,
