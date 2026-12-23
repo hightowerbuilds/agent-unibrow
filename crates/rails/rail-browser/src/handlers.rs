@@ -129,6 +129,8 @@ wrap_render_handler! {
             let mut s = self.handler.state.borrow_mut();
             if show == 0 {
                 s.popup = None;
+                #[cfg(feature = "gpu-probe")]
+                if let Some(sink) = &mut s.sink { sink.invalidate(true); }
             } else if s.popup.is_none() {
                 s.popup = Some(PopupLayer { x: 0, y: 0, width: 0, height: 0, frame: None, frame_seq: 0 });
             }
@@ -153,11 +155,23 @@ wrap_render_handler! {
             _dirty_rects: Option<&[Rect]>,
             info: Option<&AcceleratedPaintInfo>,
         ) {
-            if type_ == PaintElementType::from(cef::sys::cef_paint_element_type_t::PET_VIEW)
-                && let Some(probe) = &mut self.handler.state.borrow_mut().gpu_probe
-            {
+            let mut s = self.handler.state.borrow_mut();
+            let main = type_ == PaintElementType::from(cef::sys::cef_paint_element_type_t::PET_VIEW);
+            if main && let Some(probe) = &mut s.gpu_probe {
                 probe.observe(info);
             }
+            if s.sink.is_none() || s.crashed.is_some() || (!main && s.popup.is_none()) { return; }
+            let source = crate::texture::Source::validate(info);
+            if main {
+                let expected = ((s.width as f32 * s.scale).round() as u32, (s.height as f32 * s.scale).round() as u32);
+                // Reject late deliveries from a previous size or output scale.
+                if let Ok(frame) = &source && frame.size != expected { return; }
+                #[cfg(debug_assertions)]
+                { s.view_paints += 1; }
+                s.frame = None;
+            }
+            if let Some(sink) = &mut s.sink { sink.submit(source, !main); }
+            s.frame_seq += 1;
         }
 
         fn on_paint(
@@ -576,6 +590,8 @@ wrap_request_handler! {
             let mut s = self.handler.state.borrow_mut();
             eprintln!("renderer for {} terminated: {why}", s.url);
             s.crashed = Some(why);
+            #[cfg(feature = "gpu-probe")]
+            if let Some(sink) = &mut s.sink { sink.invalidate(false); }
             s.fullscreen = false;
             s.loading = false;
             s.unresponsive = false;

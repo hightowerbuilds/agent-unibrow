@@ -67,7 +67,7 @@ impl Drop for Capture {
     }
 }
 
-fn linear_plane(w: i32, h: i32, offset: u64, stride: u32, bytes: u64) -> bool {
+pub(crate) fn linear_plane(w: i32, h: i32, offset: u64, stride: u32, bytes: u64) -> bool {
     (1..=4096).contains(&w)
         && (1..=4096).contains(&h)
         && offset == 0

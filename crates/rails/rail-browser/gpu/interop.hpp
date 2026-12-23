@@ -43,7 +43,7 @@ struct Device {
     Device(const Device &) = delete;
     Device &operator=(const Device &) = delete;
     ~Device() {
-        if (device)
+        if (instance && device) // A borrowed Blade device has no owned instance.
             vkDestroyDevice(device, nullptr);
         if (instance)
             vkDestroyInstance(instance, nullptr);

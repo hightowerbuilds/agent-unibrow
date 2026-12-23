@@ -16,6 +16,8 @@ pub mod jev;
 mod handlers;
 #[cfg(feature = "gpu-probe")]
 pub mod gpu_probe;
+#[cfg(feature = "gpu-probe")]
+pub mod texture;
 mod manual;
 pub mod keys;
 mod keymap;
@@ -313,6 +315,8 @@ pub struct ViewState {
     pub(crate) dialog_callback: Option<cef::JsdialogCallback>,
     #[cfg(feature = "gpu-probe")]
     gpu_probe: Option<gpu_probe::Probe>,
+    #[cfg(feature = "gpu-probe")]
+    pub(crate) sink: Option<Box<dyn texture::Sink>>,
     pub frame: Option<Frame>,
     /// Increments on every paint, so the UI can tell a new frame arrived.
     pub frame_seq: u64,
@@ -463,7 +467,7 @@ impl Live {
         let window_info = cef::WindowInfo {
             windowless_rendering_enabled: 1,
             #[cfg(feature = "gpu-probe")]
-            shared_texture_enabled: state.borrow().gpu_probe.is_some() as i32,
+            shared_texture_enabled: (state.borrow().gpu_probe.is_some() || state.borrow().sink.is_some()) as i32,
             ..Default::default()
         };
         // Opaque white, like Chrome, so pages without a background aren't
@@ -551,6 +555,23 @@ impl WebView {
             scale: if scale > 0.0 { scale } else { 1.0 },
             ..Default::default()
         })
+    }
+
+    #[cfg(feature = "gpu-probe")]
+    pub fn create_textured(url: &str, width: i32, height: i32, scale: f32, sink: Box<dyn texture::Sink>) -> Result<Self, String> {
+        Self::open_view(ViewState {
+            url: url.to_owned(), width: width.max(1), height: height.max(1),
+            scale: if scale > 0.0 { scale } else { 1.0 },
+            sink: Some(sink),
+            ..Default::default()
+        })
+    }
+
+    #[cfg(feature = "gpu-probe")]
+    pub fn with_sink<T: texture::Sink, R>(&self, f: impl FnOnce(&mut T) -> R) -> Option<R> {
+        let mut state = self.state.borrow_mut();
+        let sink: &mut dyn std::any::Any = state.sink.as_deref_mut()?;
+        Some(f(sink.downcast_mut()?))
     }
 
     fn open_view(initial: ViewState) -> Result<Self, String> {
@@ -810,6 +831,10 @@ impl WebView {
         let changed_scale = {
             let mut s = self.state.borrow_mut();
             let changed_scale = (s.scale - scale).abs() > f32::EPSILON;
+            #[cfg(feature = "gpu-probe")]
+            if (s.width, s.height) != (width, height) || changed_scale {
+                if let Some(sink) = &mut s.sink { sink.invalidate(false); }
+            }
             s.width = width.max(1);
             s.height = height.max(1);
             if scale > 0.0 {
