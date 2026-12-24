@@ -1,4 +1,4 @@
-//! The Chat sidebar tab: the conversation, approval cards, the chat strip,
+//! Models › Chat: the conversation, approval cards, the chat strip,
 //! the model bar and menu, and the trace.
 
 use super::*;

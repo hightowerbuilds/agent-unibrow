@@ -4,7 +4,7 @@
 //! When a site asks, the request waits on a card over the page with Allow
 //! and Deny. The answer is remembered per site (origin) in
 //! `site_permissions.json` in the app data folder (`$UNIBROW_DATA_DIR` for
-//! test instances), and can be forgotten from the Focus tab.
+//! test instances). Reset decisions in Settings or on a watched site in Focus.
 //!
 //! Only a click on that card answers a request. No agent tool can grant a
 //! permission: the agent can see that a request is waiting, nothing more.
@@ -119,6 +119,26 @@ pub fn list() -> Vec<(String, Kind, bool)> {
     s.iter().flat_map(|(o, m)| m.iter().map(move |(k, a)| (o.clone(), *k, *a))).collect()
 }
 
+/// Reset just the displayed decision. Do not broaden a reset to other
+/// permissions or other origins, even if they share a host.
+pub fn forget_kind(origin: &str, kind: Kind) -> std::io::Result<()> {
+    let mut current = store().lock().unwrap_or_else(|e| e.into_inner());
+    let mut next = current.clone();
+    remove_kind(&mut next, &normalize_origin(origin), kind);
+    router::save::write_atomic(&path(), serde_json::to_vec_pretty(&next)?)?;
+    *current = next;
+    Ok(())
+}
+
+fn remove_kind(stored: &mut Stored, origin: &str, kind: Kind) {
+    if let Some(row) = stored.get_mut(origin) {
+        row.remove(&kind);
+        if row.is_empty() {
+            stored.remove(origin);
+        }
+    }
+}
+
 /// Forgets everything remembered for `origin`; it will ask again.
 pub fn forget(origin: &str) {
     let mut s = store().lock().unwrap_or_else(|e| e.into_inner());
@@ -174,6 +194,20 @@ pub(crate) fn prompt_kinds(bits: u32) -> Option<Vec<Kind>> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn resetting_a_watch_permission_is_scoped_to_one_kind_and_origin() {
+        let mut s = Stored::new();
+        for origin in ["https://shop.test", "https://shop.test:8443"] {
+            s.insert(origin.into(), [(Kind::Camera, true), (Kind::Location, false)].into());
+        }
+        remove_kind(&mut s, "https://shop.test", Kind::Camera);
+        assert_eq!(decide(&s, "https://shop.test", &[Kind::Camera]), None);
+        assert_eq!(decide(&s, "https://shop.test", &[Kind::Location]), Some(false));
+        assert_eq!(decide(&s, "https://shop.test:8443", &[Kind::Camera]), Some(true));
+        remove_kind(&mut s, "https://shop.test", Kind::Location);
+        assert!(!s.contains_key("https://shop.test"));
+    }
 
     #[test]
     fn decisions() {

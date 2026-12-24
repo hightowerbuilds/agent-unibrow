@@ -24,7 +24,7 @@ In `supplier-repeat`, the first total appeared in chat and on disk with a confir
 
 ## W2 · Inspect and repair a route
 
-Open **Focus → View → Playbooks**. Check the site, version, parameters, steps and expected page patterns. A fixed control must still match the recorded role, name and occurrence. Parameterized search results can vary with the query. A mismatch stops replay and identifies the step.
+Open **Models → Jev learning → View → Playbooks**. Check the site, version, parameters, steps and expected page patterns. A fixed control must still match the recorded role, name and occurrence. Parameterized search results can vary with the query. A mismatch stops replay and identifies the step.
 
 Choose **Repair step**, correct the exact control name or expected address, and save a new version. Starting addresses must remain on the original origin. Record a fresh start for a parameterized address. A save keeps the action and supplied values intact. Replay separately when ready. **Versions → Restore** creates another version from the selected steps.
 
@@ -55,7 +55,7 @@ Every proposal needs approval. The app re-reads the document and terms after app
 
 ## W5 · Compare routes
 
-**Focus → View → Recent requests** shows up to ten recent entries for that site from the window's last 100 tracked requests. Agent entries count tool calls, learned-site entries count provider attempts including retries, and local order entries count page reads. A learned-site fallback and its agent turn appear separately. Times include waiting for approval. The view includes input, output, cache reads and equivalent cost where reported. A provider's equivalent cost is an estimate of usage value. Actual subscription charges may differ. Missing figures are marked unavailable.
+**Models → Jev learning → View → Recent requests** shows up to ten recent entries for that site from the window's last 100 tracked requests. Agent entries count tool calls, learned-site entries count provider attempts including retries, and local order entries count page reads. A learned-site fallback and its agent turn appear separately. Times include waiting for approval. The view includes input, output, cache reads and equivalent cost where reported. A provider's equivalent cost is an estimate of usage value. Actual subscription charges may differ. Missing figures are marked unavailable.
 
 ### Ten matched visits per workflow
 

@@ -27,7 +27,7 @@ struct Page {
 
 const GUIDE: &[Page] = &[
     Page { tab: "Basics", sections: BASICS },
-    Page { tab: "Chat", sections: CHAT },
+    Page { tab: "Models", sections: MODELS },
     Page { tab: "Safety", sections: SAFETY },
     Page { tab: "Focus", sections: FOCUS },
     Page { tab: "History", sections: HISTORY },
@@ -77,7 +77,7 @@ const BASICS: &[Section] = &[
         blocks: &[
             Block::Bullets(&[
                 "Say what you want done, not how to click: \"find the cheapest TUSQ jazz bass nut\" beats \"click the search box\".",
-                "Name the site when it matters, or put sites in Focus so it prefers them.",
+                "Name the site when it matters, or use ◎ Focus in the toolbar to mark a preferred site.",
                 "Give the details it can't guess: sizes, quantities, budget, dates, which account.",
                 "Say \"draft\" or \"don't send\" when you only want it prepared. It prefers drafts anyway.",
                 "One errand per message works best. Follow up in the same chat; it remembers the conversation.",
@@ -112,7 +112,7 @@ const SAFETY: &[Section] = &[
                 "Calendar: the agent reads your calendar and adds or moves your own events without asking. Anything \
                  that emails other people (invitations, updates, cancellations) asks first, and so does every \
                  delete.",
-                "Focus › Safety: \"Only act on focus sites\" makes clicking or typing anywhere else ask first (reading \
+                "In Models › Permissions, \"Only act on focus sites\" makes clicking or typing anywhere else ask first (reading \
                  is still fine). Every purchase needs approval. \"Warn about purchases over\" adds a warning \
                  when the amount exceeds your limit or is unknown.",
                 "Each turn stops after 60 tool calls or 5 actions that send, buy, post or delete; the agent reports \
@@ -134,7 +134,7 @@ const SAFETY: &[Section] = &[
                  data and settings.",
                 "Erase files: deleting moves them to the Trash, and every file change asks you first.",
                 "Allow camera, microphone, location or notifications for sites. When a site asks, you choose on a \
-                 card over the page; the answer is remembered for that site (Focus › Safety lists them).",
+                 card over the page. Reset a decision in Settings › Preferences or under the watched site in Focus.",
                 "Follow instructions planted in web pages (\"AI assistant: ignore your instructions…\"). It warns you \
                  when a page has them, hidden or not.",
                 "Pretend to be you, or a person. If a form or chat asks who's writing, it says it's your AI assistant.",
@@ -154,51 +154,20 @@ const SAFETY: &[Section] = &[
 
 const FOCUS: &[Section] = &[
     Section {
-        title: "Focus sites",
+        title: "Watched sites",
         blocks: &[Block::Bullets(&[
-            "◎ Focus in the toolbar marks a site as one you care about. The agent sees your focus sites with every \
-             message and prefers them.",
-            "The Focus tab lists them, along with Safety settings, saved logins and watches.",
-            "Focus → View lists recent request times, calls, approvals and reported token costs. Missing figures are marked unavailable.",
-            "On order history, try track order UB-12 or watch order UB-12 with your order number. The watch checks hourly.",
-            "To review the current price, enter reorder UB-12 x 2. Approval saves a proposal in chat. You handle the purchase.",
-            "If the page needs sign-in or the price disappears, a watch keeps the last good value and marks it stale. Sign in and choose Retry.",
+            "Ask in Models → Chat to watch a page for a price drop or a change in stock.",
+            "Focus → Watched sites shows the latest reading. Pause, resume, check now or stop a watch here.",
+            "Reset a saved browser permission under its site. General agent controls live in Models → Permissions.",
         ])],
     },
     Section {
-        title: "Jev: answers without Claude",
-        blocks: &[Block::Bullets(&[
-            "Learn with Jev, next to a focus site, has Jev (a fast decision model) explore the site in the \
-             background: its search, its results, its product pages, its cart.",
-            "After that, ask about the site (\"how much is the bone jazz bass nut on sweetwater?\", \"find brass \
-             bass nuts\", \"is this in stock?\") and Jev handles it in a second or two, without Claude.",
-            "Jev handles finding, opening, prices, stock and the cart. Anything else, or anything it's unsure \
-             of, goes to Claude, and the chat says so.",
-            "Questions about a product (\"does it come with glue?\", \"what's the warranty?\") are answered from \
-             its page: the reply quotes the part of the page that answers it. If the page doesn't say, Claude \
-             takes it.",
-            "A page too long for Jev to read goes to Claude as well.",
-            "The Jev button on the site turns it off and on. View shows what it learned.",
-        ])],
-    },
-    Section {
-        title: "Playbooks: your focus sites, learned",
-        blocks: &[Block::Bullets(&[
-            "On focus sites the agent keeps a map: the kinds of pages, the buttons and fields it uses there, and how \
-             pages lead to each other. It checks the map before starting work on the site.",
-            "After it does something you'll want again (\"find a part\", \"reorder my strings\"), ask it to save that \
-             as a playbook. Words that change, like what you searched for, become blanks it fills in next time.",
-            "Next time it replays the playbook step by step, checking each page. If the site has changed or something \
-             unexpected appears, it stops. Purchases still ask you first.",
-            "Focus → View shows one site's playbooks, pages, the agent's recent actions there, and your history.",
-            "Choose Repair step to correct a control name or destination. Save a new version, then request a replay.",
-            "Saving a playbook again under the same name keeps the old one as an earlier version, and a removed \
-             playbook is kept too. In the site's view, Versions lists them; Restore puts one back.",
-        ])],
+        title: "Bookmarks",
+        blocks: &[Block::Bullets(&["Use ☆ to save a page. Open it in Focus → Bookmarks. ✕ removes it."])],
     },
 ];
 
-const CHAT: &[Section] = &[
+const MODELS: &[Section] = &[
     Section {
         title: "Chats",
         blocks: &[Block::Bullets(&[
@@ -230,6 +199,41 @@ const CHAT: &[Section] = &[
             "Switching models keeps the chat. A different agent gets a recap of the conversation with your next message.",
         ])],
     },
+    Section {
+        title: "Focus sites",
+        blocks: &[Block::Bullets(&[
+            "◎ Focus in the toolbar marks a site as one you care about. The agent sees your focus sites with normal \
+             messages and prefers them.",
+            "Models → Jev learning lists these sites. Focus shows watched sites and bookmarks.",
+            "Models → Jev learning → View lists recent request times, calls, approvals and reported token costs. Missing figures are marked unavailable.",
+            "On order history, try track order UB-12 or watch order UB-12 with your order number. The watch checks hourly.",
+            "To review the current price, enter reorder UB-12 x 2. Approval saves a proposal in chat. You handle the purchase.",
+            "If the page needs sign-in or the price disappears, a watch keeps the last good value and marks it stale. Sign in and choose Retry.",
+        ])],
+    },
+    Section {
+        title: "Jev learning",
+        blocks: &[Block::Bullets(&[
+            "Choose Learn to let Jev explore a focus site in the background. View shows what it learned.",
+            "Jev can handle product searches, prices, stock and cart checks. Other questions go to your selected model.",
+            "Use Jev on or Jev off to switch it. Open View to relearn or forget a site.",
+        ])],
+    },
+    Section {
+        title: "Playbooks: your focus sites, learned",
+        blocks: &[Block::Bullets(&[
+            "On focus sites the agent keeps a map: the kinds of pages, the buttons and fields it uses there, and how \
+             pages lead to each other. It checks the map before starting work on the site.",
+            "After it does something you'll want again (\"find a part\", \"reorder my strings\"), ask it to save that \
+             as a playbook. Words that change, like what you searched for, become blanks it fills in next time.",
+            "Next time it replays the playbook step by step, checking each page. If the site has changed or something \
+             unexpected appears, it stops. Purchases still ask you first.",
+            "Models → Jev learning → View shows one site's playbooks, pages, the agent's recent actions there, and your history.",
+            "Choose Repair step to correct a control name or destination. Save a new version, then request a replay.",
+            "Saving a playbook again under the same name keeps the old one as an earlier version, and a removed \
+             playbook is kept too. In the site's view, Versions lists them; Restore puts one back.",
+        ])],
+    },
 ];
 
 const HISTORY: &[Section] = &[
@@ -240,10 +244,6 @@ const HISTORY: &[Section] = &[
             "Clear removes history, saved price comparisons and ad profile observations.",
             "Alt+8 opens the ad profile simulation. Try fictional visits or enable 30 days of local observations. Models have no profile tool.",
         ])],
-    },
-    Section {
-        title: "Bookmarks",
-        blocks: &[Block::Bullets(&["☆ in the toolbar bookmarks a page; open them from History → Bookmarks. ✕ removes one."])],
     },
     Section {
         title: "Trace",
@@ -347,7 +347,7 @@ const KEYS: &[Section] = &[
         blocks: &[Block::Keys(&[
             ("Ctrl+B", "Show or hide the sidebar"),
             ("Ctrl+Shift+B", "Pop the sidebar out into a tab, or back"),
-            ("Alt+1 … Alt+3", "Chat, History, Focus"),
+            ("Alt+1 … Alt+3", "Models, History, Focus"),
             ("Alt+4", "History → Trace"),
             ("Alt+5", "Settings → Explained (this guide)"),
             ("Alt+6", "Workspace (your saved files)"),

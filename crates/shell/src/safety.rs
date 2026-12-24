@@ -1,5 +1,4 @@
-//! The Focus tab's Safety section: site scope (6.3), the purchase limit
-//! and per-turn caps (6.6), and remembered site permissions (4.2).
+//! Shared agent limits and separate, per-origin browser permissions.
 
 use crate::{Shell, theme};
 use gpui::{Context, IntoElement, SharedString, div, prelude::*, px, rgb};
@@ -26,7 +25,6 @@ impl Shell {
         };
         let strict = self.strict_reads();
         let no_focus = self.lists.focus_sites(&self.store).is_empty();
-        let perms = permissions::list();
 
         let scope = div().flex().items_center().gap_2().child(
             Self::small_button(
@@ -68,61 +66,26 @@ impl Shell {
 
         let chips = PURCHASE_LIMITS.iter().map(|(value, label)| {
             let value = *value;
-            Self::small_button(
-                SharedString::from(format!("safety-limit-{label}")),
-                label,
-                limit == value,
-            )
-            .on_click(cx.listener(move |this, _, _, cx| {
-                this.policy
-                    .lock()
-                    .unwrap_or_else(|e| e.into_inner())
-                    .set_purchase_limit(value);
-                cx.notify();
-            }))
+            Self::small_button(SharedString::from(format!("safety-limit-{label}")), label, limit == value).on_click(cx.listener(
+                move |this, _, _, cx| {
+                    this.policy.lock().unwrap_or_else(|e| e.into_inner()).set_purchase_limit(value);
+                    cx.notify();
+                },
+            ))
         });
-
-        let perm_rows = perms.into_iter().map(|(origin, kind, allowed)| {
-            let o = origin.clone();
-            div()
-                .flex()
-                .items_center()
-                .gap_2()
-                .child(
-                    div()
-                        .flex_1()
-                        .min_w(px(0.))
-                        .truncate()
-                        .text_xs()
-                        .text_color(rgb(theme::FG))
-                        .child(format!(
-                            "{origin} · {} · {}",
-                            kind.label(),
-                            if allowed { "allowed" } else { "denied" }
-                        )),
-                )
-                .child(
-                    Self::small_button(
-                        SharedString::from(format!("perm-forget-{origin}-{}", kind.label())),
-                        "Forget",
-                        false,
-                    )
-                    .on_click(cx.listener(move |_, _, _, cx| {
-                        permissions::forget(&o);
-                        cx.notify();
-                    })),
-                )
-        });
-        let no_perms = permissions::list().is_empty();
 
         div()
+            .id("model-permissions")
+            .flex_1()
+            .min_h(px(0.))
+            .overflow_y_scroll()
             .flex()
             .flex_col()
             .gap_2()
             .p_3()
             .border_b_1()
             .border_color(rgb(theme::RULE))
-            .child(div().text_xs().text_color(rgb(theme::ACCENT)).child(format!("SAFETY · {} profile",crate::profile_label())))
+            .child(div().text_xs().text_color(rgb(theme::ACCENT)).child(format!("ALL MODELS · {} profile",crate::profile_label())))
             .when(router::instance::beam_connected(), |d| d.child(div().text_xs().text_color(rgb(theme::MUTED)).child("Connected workspace with desktop files, commerce and configured Google and MCP tools. CLI agents and Jev use desktop sign-ins.")))
             .when(crate::experiment() && !router::instance::beam_connected(), |d| d.child(div().text_xs().text_color(rgb(theme::MUTED)).child("Google tools are off. Claude Code, Codex and OpenCode share desktop sign-ins. Jev shares its saved key. Environment keys also apply. The saved Anthropic API key is separate.")))
             .child(div().flex().flex_wrap().gap_1()
@@ -155,15 +118,7 @@ impl Shell {
                         cx.notify();
                     })))))
             .child(div().text_xs().text_color(rgb(theme::MUTED)).child(
-                "Strict reads start a fresh session with your request and allow visible text from the open focus site. No frames, files, account tools, history, comparisons or actions. The one-task exception restores normal tools and approval checks."))
-            .child(Self::small_button("desktop-recovery".into(), if router::instance::beam_desktop() {
-                if self.recovery.enabled { "● Save chat drafts" } else { "Save chat drafts" }
-            } else if self.recovery.enabled { "● Save tabs and chat drafts" } else { "Save tabs and chat drafts" }, self.recovery.enabled)
-                .on_click(cx.listener(|s, _, _, cx| s.toggle_recovery(cx))))
-            .child(div().text_xs().text_color(rgb(theme::MUTED)).child(
-                if router::instance::beam_desktop() {
-                    "Store unsent drafts as plain text in this profile. Turning this off erases saved drafts. Elixir restores tabs independently."
-                } else { "Store up to 100 tab URLs and unsent chat drafts as plain text in this profile. Reopen tabs on request. Turning this off erases the saved copies." }))
+                "Strict reads use only visible text on the current focus site in a fresh session. No actions. An exception restores normal tools and approval checks for one task."))
             .child(scope)
             .child(div().text_xs().text_color(rgb(theme::MUTED)).child(scope_help))
             .child(
@@ -176,16 +131,62 @@ impl Shell {
                     .children(chips),
             )
             .child(div().text_xs().text_color(rgb(theme::MUTED)).child(format!(
-                "Every purchase needs approval, even below this amount. Each turn stops after {} tool calls or {} actions that send, \
-                 buy, post or delete (policy.json).",
+                "All purchases require approval. Each turn allows {} tool calls or {} actions that send, \
+                 buy, post or delete.",
                 limits.max_calls_per_turn, limits.max_commits_per_turn
             )))
-            .child(div().pt_1().text_xs().text_color(rgb(theme::FG)).child("Site permissions"))
-            .when(no_perms, |d| {
-                d.child(div().text_xs().text_color(rgb(theme::MUTED)).child(
-                    "None yet. When a site asks for the camera, microphone, location or notifications, you choose on a card over the page.",
-                ))
-            })
-            .children(perm_rows)
+    }
+
+    pub(super) fn render_recovery(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div().flex().flex_col().gap_1()
+            .child(Self::small_button("desktop-recovery".into(), if router::instance::beam_desktop() {
+                if self.recovery.enabled { "● Save chat drafts" } else { "Save chat drafts" }
+            } else if self.recovery.enabled { "● Save tabs and chat drafts" } else { "Save tabs and chat drafts" }, self.recovery.enabled)
+                .on_click(cx.listener(|s, _, _, cx| s.toggle_recovery(cx))))
+            .child(div().text_xs().text_color(rgb(theme::MUTED)).child(
+                if router::instance::beam_desktop() {
+                    "Store unsent drafts as plain text in this profile. Turning this off erases saved drafts. Elixir restores tabs independently."
+                } else { "Store up to 100 tab URLs and unsent chat drafts as plain text in this profile. Reopen tabs on request. Turning this off erases the saved copies." }))
+    }
+}
+
+impl Shell {
+    /// A watch shows only its exact origin. Settings can manage all saved decisions.
+    pub(super) fn render_site_permissions(
+        &self,
+        saved: &[(String, permissions::Kind, bool)],
+        origin: Option<&str>,
+        cx: &mut Context<Self>,
+    ) -> gpui::Div {
+        let mut rows = saved
+            .iter()
+            .filter(|(site, _, _)| origin.is_none_or(|o| o == site))
+            .cloned()
+            .peekable();
+        let all = origin.is_none();
+        div()
+            .flex()
+            .flex_col()
+            .gap_1()
+            .text_xs()
+            .text_color(rgb(theme::MUTED))
+            .when(rows.peek().is_none(), |d| d.child("No saved permissions."))
+            .children(rows.map(|(site, kind, allowed)| {
+                let label = format!("{} · {}", kind.label(), if allowed { "Allowed" } else { "Denied" });
+                let id = format!("perm-forget-{site}-{}", kind.label());
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_1()
+                    .when(all, |d| d.child(div().text_color(rgb(theme::FG)).child(site.clone())))
+                    .child(div().flex().items_center().gap_2().child(div().flex_1().child(label)).child(
+                        Self::small_button(id.into(), "Reset", false).on_click(cx.listener(move |this, _, _, cx| {
+                            if permissions::forget_kind(&site, kind).is_err() {
+                                this.notice("Could not reset the site permission.".into());
+                            }
+                            cx.notify();
+                        })),
+                    ))
+            }))
     }
 }

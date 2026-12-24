@@ -27,7 +27,7 @@ scripts/beam unibrow.browse https://example.com/ https://example.org/
 | Add or remove a pane | Ctrl+click a tab or use the split control |
 | Focus chat or stop a running request | Alt+1 or Escape |
 | Take control of the page from the agent | Alt+T |
-| View history, focus sites or trace | Alt+2, Alt+3 or Alt+4 |
+| View history, watched sites or trace | Alt+2, Alt+3 or Alt+4 |
 | Browse saved files or select a model in Settings | Alt+6 or Alt+7 |
 | Review a proposed action | F6 selects Deny. Tab switches choices. Enter confirms. |
 | Toggle maximize | Ctrl+Shift+M |
@@ -50,13 +50,27 @@ Look for **Connected** in the window title. You can append up to four page addre
 | Gmail and Calendar | In connected mode, use a Google Desktop OAuth client at `~/.config/agent-unibrow-beam/google_client.json`. Restart after adding it. The first request prompts for consent. The refresh token is separate from the daily browser. |
 | ACP checkout | [Configure enrolled merchants](ACP.md) and choose checkout or payments at launch. Disabled by default. |
 | MCP servers | Put the trusted server definitions in `~/.config/agent-unibrow-beam/mcp-servers.json` using the [existing format](../crates/rails/rail-mcp/src/lib.rs). Restart connected mode to load changes. |
-| Strict reads | In Safety, enable strict reads to limit the agent to `focus_read`. The existing site and approval controls are described in [User Control](USER_CONTROL.md). |
+| Strict reads | In Models → Permissions, enable strict reads to limit the agent to `focus_read`. The existing site and approval controls are described in [User Control](USER_CONTROL.md). |
 
 The configuration paths above follow `XDG_CONFIG_HOME` when set. The first launch can use the daily browser's model preferences as defaults. Changes save to the Elixir profile. No existing mailbox credentials, chats, browser cookies or saved passwords are copied.
 
+## Sidebar
+
+| Where | What you can do |
+| --- | --- |
+| Models → Chat | Talk to the active model, change models and review approvals. |
+| Models → Jev learning | Add a focus site, start learning or inspect playbooks and past actions with **View**. The ◎ Focus toolbar button adds the same kind of site. Normal chat requests include this list. |
+| Models → Permissions | Set strict reads, action scope and purchase warnings. The agent harness enforces these settings across models in this profile. |
+| Focus → Watched sites | Manage scheduled checks. **Watch this page** starts a draft in Chat when a web page is open and the input is empty. Finish the request and send it to create a watch. |
+| Focus → Bookmarks | Open or remove saved pages. Use ☆ in the toolbar to save one. |
+| Settings → Credentials | Manage saved website logins. |
+| Settings → Preferences | Manage draft recovery and all remembered site permissions. |
+
+Each watched site shows the browser permissions saved for its exact origin, including scheme and port. **Reset** clears just that decision. Only the browser prompt can grant permission. Adding a watch or bookmark leaves the agent’s focus list and Jev learning unchanged.
+
 ## What survives a restart
 
-Elixir saves the last workspace in `$XDG_DATA_HOME/agent-unibrow-beam/workspace.sqlite3`. With the default environment, that folder is `~/.local/share/agent-unibrow-beam`. The browser keeps history in `browsing.sqlite3` and CEF data in `browser/` within the same profile. One shell holds a profile lock. The daily and older experiment profiles keep separate files and login keyring names. Chat history and operation records live in `chats.sqlite3`. **Save chat drafts** in Safety also saves unsent messages in plain text. Disabling it erases those drafts without affecting tab restoration.
+Elixir saves the last workspace in `$XDG_DATA_HOME/agent-unibrow-beam/workspace.sqlite3`. With the default environment, that folder is `~/.local/share/agent-unibrow-beam`. The browser keeps history in `browsing.sqlite3` and CEF data in `browser/` within the same profile. One shell holds a profile lock. The daily and older experiment profiles keep separate files and login keyring names. Chat history and operation records live in `chats.sqlite3`. **Save chat drafts** in Settings → Preferences also saves unsent messages in plain text. Disabling it erases those drafts without affecting tab restoration.
 
 - The checkpoint includes stable logical tab IDs, tab order, selected tab, layout choices, ordered split membership, muted tabs and filtered URLs. The limit is 100 tabs. Above that, saving pauses until the tab count returns to 100 or fewer.
 - Restoring loads the selected page and visible split panes. Other tabs keep their addresses until selected or needed by the agent. Opening a restored page can make network requests. Restore does not replay form submissions, restore typed text, reopen approval prompts or reconstruct the back and forward stacks. Local files and unsupported URLs become Home. Fragments are stripped. URLs containing credentials or recognized sign-in query keys are excluded from restore.

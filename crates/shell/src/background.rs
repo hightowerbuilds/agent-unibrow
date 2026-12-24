@@ -135,7 +135,9 @@ impl Shell {
             |this: &mut Self, _, _: &browser_pane::DockSidebar, cx| this.set_popped_out(false, cx),
         );
         let browsing_sub = cx.subscribe(browser, |this: &mut Self, _, _: &BrowsingChanged, cx| {
-            if matches!(this.tab, SidebarTab::History | SidebarTab::Focus) {
+            if matches!(this.tab, SidebarTab::History | SidebarTab::Focus | SidebarTab::Bookmarks | SidebarTab::Jev | SidebarTab::Permissions)
+                || (this.tab == SidebarTab::Settings && this.settings_sub == crate::settings_tab::SettingsSub::Preferences)
+            {
                 cx.notify();
             }
         });

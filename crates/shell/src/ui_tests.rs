@@ -104,8 +104,8 @@ fn learn_with_jev_button_starts_learning_and_says_how_it_went(cx: &mut TestAppCo
     let store = Arc::new(Browsing::in_memory());
     store.add_focus("example.com", "Example");
     let (shell, cx) = open(cx, store);
-    click(cx, "tab-focus");
-    assert_eq!(shell.read_with(cx, |s, _| s.tab), SidebarTab::Focus);
+    click(cx, "models-jev");
+    assert_eq!(shell.read_with(cx, |s, _| s.tab), SidebarTab::Jev);
 
     // The click itself, on the button where it is drawn.
     let window = cx.update(|window, _| window.viewport_size());
@@ -175,7 +175,7 @@ fn focus_row_keeps_its_buttons_in_a_narrow_sidebar(cx: &mut TestAppContext) {
         s.sidebar.width = sidebar_width::MIN;
         cx.notify();
     });
-    click(cx, "tab-focus");
+    click(cx, "models-jev");
     for selector in [
         "focus-jev-a-rather-long-site-name.example.com",
         "focus-view-a-rather-long-site-name.example.com",
@@ -387,8 +387,7 @@ fn icon_buttons_say_their_name_on_hover_and_on_keyboard_focus(cx: &mut TestAppCo
     store.add_bookmark("https://example.com/b", "Example B");
     let (shell, cx) = open(cx, store.clone());
     shell.update(cx, |s, cx| {
-        s.tab = SidebarTab::History;
-        s.history_sub = HistorySub::Bookmarks;
+        s.tab = SidebarTab::Bookmarks;
         cx.notify();
     });
     let button = bounds(cx, "icon:Remove bookmark");
@@ -824,4 +823,86 @@ fn a_stopped_jev_worker_cannot_leave_a_chat_busy(cx: &mut TestAppContext) {
         assert!(!s.chat.busy && s.jev.pending.is_none());
         assert!(s.chat.items.last().unwrap().text.contains("worker has stopped"));
     });
+}
+
+#[gpui::test]
+fn focus_manages_watches_and_bookmarks_separately_from_models(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let store = Arc::new(Browsing::in_memory());
+    store.add_focus("learning.test", "Learning");
+    store.add_bookmark("https://saved.test/product", "My bookmark");
+    let id = store.add_watch(&browsing::NewWatch {
+        url: "https://shop.test/product".into(),
+        label: "Watch price".into(),
+        kind: "price".into(),
+        when: "drops".into(),
+        every_min: 60,
+        ..Default::default()
+    }).unwrap();
+    assert_eq!(id, 1);
+    let (shell, cx) = open(cx, store.clone());
+    shell.update(cx, |s, cx| {
+        s.sidebar.width = sidebar_width::MIN;
+        s.input.update(cx, |input, cx| input.set_text("Keep this draft", cx));
+        cx.notify();
+    });
+    let selected = |cx: &mut VisualTestContext| shell.read_with(cx, |s, _| s.tab);
+    assert!(bounds(cx, "tab-settings").right() <= px(sidebar_width::MIN));
+    click(cx, "tab-focus");
+    assert_eq!(selected(cx), SidebarTab::Focus);
+    assert!(bounds(cx, "watch-remove-1").right() <= px(sidebar_width::MIN));
+    assert!(cx.debug_bounds("focus-jev-learning.test").is_none());
+    assert!(cx.debug_bounds("strict-reads").is_none());
+    click(cx, "watch-pause-1");
+    assert!(store.watches()[0].paused);
+    click(cx, "watch-retry-1");
+    assert!(!store.watches()[0].paused);
+    click(cx, "focus-bookmarks");
+    assert_eq!(selected(cx), SidebarTab::Bookmarks);
+    click(cx, "icon:Remove bookmark");
+    assert!(store.bookmarks().is_empty());
+    click(cx, "focus-watches");
+    click(cx, "watch-remove-1");
+    assert!(store.watches().is_empty());
+    assert!(store.is_focused("learning.test"));
+
+    click(cx, "tab-chat");
+    click(cx, "models-jev");
+    click(cx, "focus-view-learning.test");
+    assert_eq!(shell.read_with(cx, |s, _| s.site_view.clone()).as_deref(), Some("learning.test"));
+    click(cx, "site-view-back");
+    click(cx, "models-permissions");
+    assert_eq!(selected(cx), SidebarTab::Permissions);
+    bounds(cx, "strict-reads");
+    bounds(cx, "safety-focus-only");
+    click(cx, "models-chat");
+    assert_eq!(selected(cx), SidebarTab::Chat);
+    assert_eq!(shell.read_with(cx, |s, cx| s.input.read(cx).text().to_string()), "Keep this draft");
+}
+
+#[gpui::test]
+fn home_links_open_the_corresponding_sidebar_pages(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let store = Arc::new(Browsing::in_memory());
+    store.add_focus("example.com", "Example");
+    let (shell, cx) = open(cx, store);
+    for (key, expected) in [
+        ("site", SidebarTab::Jev),
+        ("bookmarks", SidebarTab::Bookmarks),
+        ("focus", SidebarTab::Focus),
+        ("chat", SidebarTab::Chat),
+    ] {
+        let cmd = home::parse_cmd(&serde_json::json!({"cmd":"show","tab":key,"site":"example.com"})).unwrap();
+        shell.update(cx, |s, cx| {
+            s.home_cmd(cmd, cx);
+            assert_eq!(s.tab, expected);
+            assert_eq!(s.site_view.as_deref(), (key == "site").then_some("example.com"));
+        });
+        redraw(cx);
+    }
+    click(cx, "tab-settings");
+    click(cx, "settings-sub-credentials");
+    bounds(cx, "login-add");
+    click(cx, "settings-sub-preferences");
+    bounds(cx, "desktop-recovery");
 }

@@ -30,7 +30,7 @@ pub enum Job {
 }
 
 pub enum Event {
-    /// A line of learning progress for the Focus tab.
+    /// A line of learning progress for Models › Jev learning.
     Progress { site: String, line: String },
     /// Learning finished: what the site can do now, or why it failed.
     Learned { site: String, result: Result<Vec<&'static str>, String> },

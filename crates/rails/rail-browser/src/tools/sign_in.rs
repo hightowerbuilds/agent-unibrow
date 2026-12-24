@@ -49,7 +49,7 @@ impl Tool for SignIn {
             let login = match (input["username"].as_str(), saved.len()) {
                 (_, 0) => {
                     return Err(format!(
-                        "There's no saved login for {}. Ask the user to sign in (browser_handoff), or to save a login in the Focus tab.",
+                        "There's no saved login for {}. Ask the user to sign in (browser_handoff), or to save a login in Settings → Credentials.",
                         site(&st.url)
                     ))
                 }

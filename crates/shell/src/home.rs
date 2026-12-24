@@ -494,7 +494,7 @@ pub fn publish(status: Status) {
     }
 }
 
-/// The line under a focus site about Jev, shared by the Focus tab and the
+/// The line under a focus site about Jev, shared by Models › Jev learning and the
 /// home page: learning progress, ready (and what it can do), off, failed.
 pub fn jev_line(progress: Option<&str>, learned: Option<&JevSite>) -> Option<String> {
     match (progress, learned) {

@@ -56,6 +56,8 @@ pub(crate) struct SitePage {
     pub removed: Vec<PlaybookVersion>,
 }
 
+type WatchedSites = std::collections::BTreeMap<Option<String>, Vec<Watch>>;
+
 /// The sidebar's lists.
 #[derive(Default)]
 pub(crate) struct Lists {
@@ -64,7 +66,7 @@ pub(crate) struct Lists {
     pinned: Kept<HashSet<String>>,
     history: Kept<Vec<Visit>>,
     jev: Kept<HashMap<String, JevSite>>,
-    watches: Kept<Vec<Watch>>,
+    watches: Kept<WatchedSites>,
     site: Kept<SitePage>,
     logins: Kept<Vec<Login>>,
     open_chats: Kept<Vec<Chat>>,
@@ -100,8 +102,14 @@ impl Lists {
         self.jev.get(store.revision(), "", || store.jev_sites().into_iter().map(|j| (j.site.clone(), j)).collect())
     }
 
-    pub(crate) fn watches(&self, store: &Browsing) -> Rc<Vec<Watch>> {
-        self.watches.get(store.revision(), "", || store.watches())
+    pub(crate) fn watched_sites(&self, store: &Browsing) -> Rc<WatchedSites> {
+        self.watches.get(store.revision(), "", || {
+            let mut sites = WatchedSites::new();
+            for watch in store.watches() {
+                sites.entry(crate::focus_tab::watch_origin(&watch.url)).or_default().push(watch);
+            }
+            sites
+        })
     }
 
     pub(crate) fn site(&self, store: &Browsing, site: &str) -> Rc<SitePage> {

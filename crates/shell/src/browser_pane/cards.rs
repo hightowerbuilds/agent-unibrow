@@ -138,6 +138,7 @@ impl BrowserPane {
             cx.listener(move |this: &mut Self, _, _, cx| {
                 if let Some(v) = this.view() {
                     v.answer_permission(allow, true);
+                    cx.emit(BrowsingChanged);
                 }
                 cx.notify();
             })
@@ -168,7 +169,7 @@ impl BrowserPane {
                             .child(SharedString::from(format!("{} wants to use your {what}.", p.origin))),
                     )
                     .child(div().text_xs().text_color(rgb(theme::MUTED)).child(
-                        "Your answer is remembered for this site; change it under Focus › Site permissions. \
+                        "Reset this choice in Settings › Preferences. \
                          Agents can't answer this for you.",
                     ))
                     .child(

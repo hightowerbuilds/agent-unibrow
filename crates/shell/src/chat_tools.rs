@@ -442,12 +442,15 @@ impl Shell {
                 format!("interrupt race: busy={} queued={}", self.chat.busy, self.queued_steering().len())
             }
             "idle" => format!("idle: busy={} queued={}", self.chat.busy, self.queued_steering().len()),
-            // tab:<chat|history|focus|workspace>: as a click on the sidebar tab.
+            // tab:<chat|jev|permissions|history|focus|bookmarks|workspace|settings>: as a click on the sidebar tab.
             "tab" => {
                 self.sidebar.open = true;
                 self.tab = match arg {
                     "history" => crate::SidebarTab::History,
                     "focus" => crate::SidebarTab::Focus,
+                    "bookmarks" => crate::SidebarTab::Bookmarks,
+                    "jev" => crate::SidebarTab::Jev,
+                    "permissions" => crate::SidebarTab::Permissions,
                     "workspace" => crate::SidebarTab::Workspace,
                     "settings" => crate::SidebarTab::Settings,
                     _ => crate::SidebarTab::Chat,

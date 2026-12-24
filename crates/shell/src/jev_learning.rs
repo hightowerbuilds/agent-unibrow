@@ -81,10 +81,10 @@ impl Shell {
     pub(super) fn learn_with_jev_from(&mut self, site: String, start: Option<String>, cx: &mut Context<Self>) {
         if self.strict_reads() {
             // Said on the site's own row too: the button is pressed in
-            // Focus, where a line in the chat goes unseen.
+            // Jev learning, where the chat is hidden.
             self.notice("Learning sites is off while strict reads are enabled.".into());
             self.chat.trace.push(Kind::Info, format!("Jev didn't learn {site}: strict reads are on"), None);
-            self.jev.notes.insert(site, "Learning is off while strict reads are on. Turn Strict reads off above, then try again.".into());
+            self.jev.notes.insert(site, "Learning is off while strict reads are on. Review Models → Permissions, then retry.".into());
             cx.notify();
             return;
         }

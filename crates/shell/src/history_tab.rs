@@ -1,79 +1,13 @@
-//! The History sidebar tab: visits by day with search, bookmarks, and the
+//! The History sidebar tab: visits by day with search and the
 //! pins that put a page on the home page.
 
 use super::*;
 
 impl Shell {
-    /// The Bookmarks sub-tab.
-    pub(super) fn render_bookmarks(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let marks = self.lists.bookmarks(&self.store);
-        let empty = marks.is_empty();
-        div()
-            .id("bookmarks-list")
-            .flex()
-            .flex_col()
-            .flex_1()
-            .min_h(px(0.))
-            .overflow_y_scroll()
-            .py_1()
-            .when(empty, |d| {
-                d.child(
-                    div()
-                        .px_3()
-                        .py_2()
-                        .text_xs()
-                        .text_color(rgb(theme::MUTED))
-                        .child("No bookmarks yet. Use ☆ in the browser toolbar to bookmark the page you're on."),
-                )
-            })
-            .children(marks.iter().cloned().enumerate().map(|(i, m)| {
-                let url = m.url.clone();
-                let remove = m.url.clone();
-                let title = if m.title.is_empty() { m.url.clone() } else { m.title.clone() };
-                div()
-                    .id(("bookmark", i))
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .pl(px(10.))
-                    .pr_3()
-                    .py_1()
-                    .cursor_pointer()
-                    .hover(|s| s.bg(rgb(theme::RAISED)))
-                    .on_click(cx.listener(move |this, _, _, cx| this.open_url(url.clone(), cx)))
-                    .child(self.site_icons.view(&self.store, &m.site))
-                    .child(
-                        div()
-                            .flex()
-                            .flex_col()
-                            .flex_1()
-                            .min_w(px(0.))
-                            .child(div().text_sm().text_color(rgb(theme::FG)).truncate().child(title))
-                            .child(div().text_xs().text_color(rgb(theme::MUTED)).truncate().child(m.site)),
-                    )
-                    .child(
-                        self.icons.button(("bookmark-remove", i), "Remove bookmark", cx)
-                            .px_1()
-                            .rounded_sm()
-                            .text_xs()
-                            .text_color(rgb(theme::MUTED))
-                            .cursor_pointer()
-                            .hover(|s| s.text_color(rgb(theme::ERROR)).bg(rgb(theme::PANE)))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.store.remove_bookmark(&remove);
-                                cx.notify();
-                            }))
-                            .child("✕"),
-                    )
-            }))
-    }
-
-    /// The History tab: History, Bookmarks and Trace sub-tabs.
+    /// The History tab: History, Changes and Trace sub-tabs.
     pub(super) fn render_history_tab(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let sub = self.history_sub;
         if sub == HistorySub::AdProfile { return self.render_ad_profile(cx); }
-        let marks = self.lists.bookmarks(&self.store).len();
         let pill = |key: HistorySub, id: &'static str, label: String| {
             let selected = sub == key;
             div()
@@ -108,13 +42,11 @@ impl Shell {
             .border_color(rgb(theme::RULE))
             .flex_wrap()
             .child(pill(HistorySub::Visits, "history-sub-visits", "History".into()))
-            .child(pill(HistorySub::Bookmarks, "history-sub-bookmarks", count(marks, "Bookmarks")))
             .child(pill(HistorySub::Trace, "history-sub-trace", count(self.chat.trace.entries().len(), "Trace")))
             .child(pill(HistorySub::Changes, "history-sub-changes", "Changes".into()));
         let body = match sub {
             HistorySub::AdProfile => unreachable!(),
             HistorySub::Visits => self.render_history(cx).into_any_element(),
-            HistorySub::Bookmarks => self.render_bookmarks(cx).into_any_element(),
             HistorySub::Trace => self.render_trace(cx).into_any_element(),
             HistorySub::Changes => self.render_changes(cx).into_any_element(),
         };

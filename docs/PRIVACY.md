@@ -2,7 +2,7 @@
 
 [Roadmap · 03](unibrow-roadmap.html) · Checked 16 December 2026 on Linux
 
-For a read-only question about one page, add its site to Focus and turn on **Focus → Safety → Strict reads**. To limit how long Unibrow keeps inactive conversations, open **All chats**. The default is **Forever**.
+For a read-only question about one page, add its site to Focus and turn on **Models → Permissions → Strict reads**. To limit how long Unibrow keeps inactive conversations, open **All chats**. The default is **Forever**.
 
 These controls apply to Unibrow. Visiting a site still contacts that site. A signed-in page can show personal details in its ordinary text. Review the page, URL and question before sharing.
 
@@ -60,7 +60,7 @@ When you request a CSV quote, the current profile keeps the supplier URL, item n
 
 The [order shortcuts](REPEAT_WORKFLOWS.md#w4--check-an-order-or-prepare-a-reorder) read the open Focus page locally. The order number and result appear in the chat. Approved proposals are recorded in action history. Strict reads allows only the status shortcut. An order watch stores the URL, order number, latest value and check times. It revisits that URL with the profile's browser session while the app runs. Notifications can show the order number, status, source and time. Use Pause or Stop in Watches to suspend or remove it. Removing a Focus site does not delete a watch.
 
-The recent request summary in Focus keeps counts, timing, route labels and reported usage in window memory. Conversation and trace retention are separate.
+The recent request summary under Models → Jev learning → View keeps counts, timing, route labels and reported usage in window memory. Conversation and trace retention are separate.
 
 ### Local ad profile
 
@@ -113,7 +113,7 @@ Strict mode excludes frames, fields, screenshots, earlier chat, history, account
 
 ## P3 · Retention and erasure
 
-**Save tabs and chat drafts** in Focus → Safety is off by default. Enabling it stores URLs and unsubmitted chat text in the profile database in plain text. URLs can include sensitive paths and queries. Chat deletion leaves the separate tab snapshot intact. Turn recovery off to remove all saved drafts and the snapshot. See [desktop recovery](DESKTOP.md#restart-and-recovery).
+**Save tabs and chat drafts** in Settings → Preferences is off by default. Enabling it stores URLs and unsubmitted chat text in the profile database in plain text. URLs can include sensitive paths and queries. Chat deletion leaves the separate tab snapshot intact. Turn recovery off to remove all saved drafts and the snapshot. See [desktop recovery](DESKTOP.md#restart-and-recovery).
 
 Closing a chat tab keeps the chat. **Delete** in **All chats** permanently removes the conversation and its undo history. Undo any local changes you want to reverse first. Inactivity limits of **7**, **30** or **90 days** apply at launch using the later of last activity and last update. Each profile has its own choice.
 
@@ -149,7 +149,7 @@ The browser masks recognized private controls and embedded frames, then checks t
 
 ## P6 · Profiles and accounts
 
-Approval cards and Safety identify the profile. Gmail approvals show the sending address. Calendar approvals show the primary account and target calendar. Both integrations recheck the account after approval and withdraw the action if it changed. Website identities that cannot be verified are labeled accordingly.
+Approval cards and Models → Permissions identify the profile. Gmail approvals show the sending address. Calendar approvals show the primary account and target calendar. Both integrations recheck the account after approval and withdraw the action if it changed. Website identities that cannot be verified are labeled accordingly.
 
 | Daily | Experiment |
 | --- | --- |

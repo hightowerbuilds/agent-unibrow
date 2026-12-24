@@ -146,7 +146,7 @@ Sidebar tab's × returns it to the selected sidebar layout.
 A strip after each reply lists the changes with Undo, and History → Changes shows all of
 them and which chat made each (undo only touches files still as the agent left them).
 Playbooks keep their earlier versions too: saving one again, or removing it, keeps the old
-steps, and the site's view in Focus can restore any version.
+steps, and the site's view in Models → Jev learning can restore any version.
 
 **Decision gate**: with a Jev key saved (see Focus sites below), every click, Enter and
 submit is first judged by Jev in about a tenth of a second: would it pay now, send or
@@ -244,7 +244,7 @@ from the daily profile. On Linux its data directory is
 configured accounts. Jev can use its configured model key.
 Gmail and Calendar tools are disabled in this profile.
 
-Under **Focus → Safety**, **Strict reads** limits agent requests to the
+Under **Models → Permissions**, **Strict reads** limits agent requests to the
 open focus page in a fresh, read-only session. **Normal reads for next task**
 restores normal tools and approval checks once. **All chats** includes
 inactivity limits and permanent deletion. See [Privacy](docs/PRIVACY.md)

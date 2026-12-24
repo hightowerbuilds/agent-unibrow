@@ -79,10 +79,10 @@ impl Shell {
                         self.tab = SidebarTab::Chat;
                         self.focus_chat_pending = true;
                     }
-                    "history" | "bookmarks" | "trace" => {
+                    "bookmarks" => self.tab = SidebarTab::Bookmarks,
+                    "history" | "trace" => {
                         self.tab = SidebarTab::History;
                         self.history_sub = match tab.as_str() {
-                            "bookmarks" => HistorySub::Bookmarks,
                             "trace" => HistorySub::Trace,
                             _ => HistorySub::Visits,
                         };
@@ -94,10 +94,8 @@ impl Shell {
                         }
                     }
                     _ => {
-                        self.tab = SidebarTab::Focus;
-                        if let Some(site) = site.filter(|s| self.store.is_focused(s)) {
-                            self.site_view = Some(site);
-                        }
+                        self.site_view = site.filter(|s| self.store.is_focused(s));
+                        self.tab = if self.site_view.is_some() { SidebarTab::Jev } else { SidebarTab::Focus };
                     }
                 }
                 Ok(format!("showed {tab}"))

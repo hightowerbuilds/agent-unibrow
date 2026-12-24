@@ -289,7 +289,7 @@ impl Shell {
             ready: keys.jev,
             state: if keys.jev { "Key saved".into() } else { "No key".into() },
             help: if keys.jev {
-                "Answers on focus sites it has learned, without Claude.".into()
+                "Manage learned sites in Models → Jev learning.".into()
             } else {
                 "Save one in a terminal: secret-tool store --label=\"agent-unibrow Jev key\" service agent-unibrow-models account jev".into()
             },
@@ -354,29 +354,6 @@ impl Shell {
         let agents: Vec<_> = rows.by_ref().take(4).map(&row).collect();
         let services: Vec<_> = rows.map(&row).collect();
 
-        // What Jev has learned, site by site.
-        let learned = self.lists.jev_sites(&self.store);
-        let sites: Vec<_> = self
-            .lists
-            .focus_sites(&self.store)
-            .iter()
-            .map(|f| {
-                let key = router::site::bare_host(&f.site);
-                let line = self.jev_status_line(&key, learned.get(&key));
-                div()
-                    .flex()
-                    .gap_2()
-                    .text_xs()
-                    .child(div().flex_none().text_color(rgb(theme::FG)).child(f.site.clone()))
-                    .child(div().flex_1().min_w(px(0.)).text_color(rgb(theme::MUTED)).child(line.unwrap_or_else(|| "Not learned yet".into())))
-            })
-            .collect();
-        let no_sites = sites.is_empty();
-        let (strict, focus_only) = {
-            let p = self.policy.lock().unwrap_or_else(|e| e.into_inner());
-            (p.strict_reads(), p.focus_only())
-        };
-
         Self::settings_page("settings-credentials")
             .child(
                 div()
@@ -394,24 +371,7 @@ impl Shell {
             .children(agents)
             .child(Self::settings_heading("CONNECTED SERVICES"))
             .children(services)
-            .child(Self::settings_heading("JEV ON FOCUS SITES"))
-            .children(sites)
-            .when(no_sites, |d| d.child(Self::settings_note("No focus sites yet.")))
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(div().flex_1().min_w(px(0.)).child(Self::settings_note(format!(
-                        "Privacy: strict reads {} · focus sites only {}. Saved logins, site permissions and limits are in Focus.",
-                        if strict { "on" } else { "off" },
-                        if focus_only { "on" } else { "off" }
-                    ))))
-                    .child(
-                        Self::small_button("settings-open-focus".into(), "Open Focus", false)
-                            .on_click(cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::Focus, window, cx))),
-                    ),
-            )
+            .child(self.render_logins(cx))
             .into_any_element()
     }
 
@@ -474,6 +434,8 @@ impl Shell {
                         d.child(div().text_xs().text_color(rgb(color)).child(message))
                     }),
             )
+            .child(Self::settings_heading("RECOVERY"))
+            .child(self.render_recovery(cx))
             .child(Self::settings_heading("APPROVALS"))
             .child(
                 setting().child(line("Large approval text", "Doubles the text of approval requests in keyboard review (F6). Also F8.")).child(
@@ -539,6 +501,8 @@ impl Shell {
                             .on_click(cx.listener(move |this, _, _, cx| this.set_sidebar_width(sidebar_width::DEFAULT, cx))),
                     ),
             )
+            .child(Self::settings_heading("SITE PERMISSIONS"))
+            .child(self.render_site_permissions(&rail_browser::permissions::list(), None, cx))
             .into_any_element()
     }
 }

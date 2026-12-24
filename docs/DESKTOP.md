@@ -68,7 +68,7 @@ The bar above the tabs shows the agent’s tab, site, current step and any backg
 
 ## Restart and recovery
 
-Enable **Focus → Safety → Save tabs and chat drafts** in each profile that needs it. The default keeps drafts in memory across chat switches. Opting in stores plain text in `chats.sqlite3`. Checkpoints run about every 400 ms and on clean exit. A sudden exit can lose recent edits.
+Enable **Settings → Preferences → Save tabs and chat drafts** in each profile that needs it. The default keeps drafts in memory across chat switches. Opting in stores plain text in `chats.sqlite3`. Checkpoints run about every 400 ms and on clean exit. A sudden exit can lose recent edits.
 
 - The snapshot covers up to 100 tabs, including the active and split panes. It keeps HTTP(S) URLs without fragments. Local files, URLs with credentials and common sign-in query parameters reopen as Home. Other paths and queries can contain private text.
 - Drafts return to their own chat. Masked key entry, form values, approval replies and agent instructions to resume work are excluded. Avoid typing secrets into ordinary drafts.

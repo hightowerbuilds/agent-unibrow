@@ -16,6 +16,8 @@ mod background;
 mod browser_pane;
 mod chat_view;
 mod focus_tab;
+mod learning_tab;
+mod saved_logins;
 mod history_tab;
 mod home_bridge;
 mod jev_learning;
@@ -234,10 +236,14 @@ const RECAP_CHARS: usize = 12_000;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SidebarTab {
+    // Models opens directly to conversation, including approval shortcuts.
     Chat,
-    /// History, Bookmarks and Trace, as sub-tabs ([`HistorySub`]).
+    Jev,
+    Permissions,
+    /// History, changes and trace, as sub-tabs ([`HistorySub`]).
     History,
     Focus,
+    Bookmarks,
     /// The workspace folder's files (workspace_tab.rs).
     Workspace,
     Settings,
@@ -248,7 +254,6 @@ enum SidebarTab {
 enum HistorySub {
     AdProfile,
     Visits,
-    Bookmarks,
     Trace,
     /// The agent's changes to files (change_log.rs).
     Changes,
@@ -284,8 +289,8 @@ struct Shell {
     input: Entity<TextInput>,
     store: Arc<Browsing>,
     history_filter: Entity<TextInput>,
-    login: focus_tab::LoginForm,
-    /// The Focus tab is showing one site's view (roadmap 8.6).
+    login: saved_logins::LoginForm,
+    /// Jev learning is showing one site's view (roadmap 8.6).
     site_view: Option<String>,
     /// Saved chats (chats roadmap C1/C2).
     chats: Arc<chats::Chats>,
@@ -412,7 +417,7 @@ impl Shell {
             input,
             store,
             history_filter,
-            login: focus_tab::LoginForm::new(cx),
+            login: saved_logins::LoginForm::new(cx),
             site_view: None,
             chats,
             chat_list_open: false,
@@ -703,7 +708,7 @@ impl Shell {
         cx.notify();
     }
 
-    /// The sidebar tabs (Chat, History, Focus, Workspace, Settings).
+    /// The sidebar tabs (Models, History, Focus, Workspace, Settings).
     fn render_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = |id: &'static str, label: String, selected: bool, badge: Option<String>| {
             div()
@@ -712,7 +717,7 @@ impl Shell {
                 .flex()
                 .items_center()
                 .gap_1()
-                .px_3()
+                .px(if self.sidebar.width < 400. { px(4.) } else { px(9.) })
                 .py_2()
                 .text_xs()
                 .border_b_2()
@@ -740,7 +745,7 @@ impl Shell {
             .child(
                 div()
                     .flex()
-                    .child(tab("tab-chat", "Chat".into(), self.tab == SidebarTab::Chat, pending).on_click(
+                    .child(tab("tab-chat", "Models".into(), matches!(self.tab, SidebarTab::Chat | SidebarTab::Jev | SidebarTab::Permissions), pending).on_click(
                         cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::Chat, window, cx)),
                     ))
                     .child(tab("tab-history", "History".into(), self.tab == SidebarTab::History, None).on_click(
@@ -749,11 +754,8 @@ impl Shell {
                     .child(
                         tab(
                             "tab-focus",
-                            match self.lists.focus_sites(&self.store).len() {
-                                0 => "Focus".to_string(),
-                                n => format!("Focus · {n}"),
-                            },
-                            self.tab == SidebarTab::Focus,
+                            "Focus".into(),
+                            matches!(self.tab, SidebarTab::Focus | SidebarTab::Bookmarks),
                             None,
                         )
                         .on_click(cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::Focus, window, cx))),
@@ -860,12 +862,57 @@ impl Shell {
             .child(label)
     }
 
+    fn sidebar_pages(
+        &self,
+        pages: &[(SidebarTab, &'static str, &'static str)],
+        body: gpui::AnyElement,
+        cx: &mut Context<Self>,
+    ) -> gpui::AnyElement {
+        let bar = div()
+            .flex()
+            .flex_wrap()
+            .gap_1()
+            .px_2()
+            .py_1()
+            .border_b_1()
+            .border_color(rgb(theme::RULE))
+            .children(pages.iter().map(|&(page, id, label)| {
+                Self::small_button(id.into(), label, self.tab == page)
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        if page == SidebarTab::Jev { this.site_view = None; }
+                        this.select_tab(page, window, cx);
+                    }))
+            }));
+        div().flex().flex_col().flex_1().min_h(px(0.)).child(bar).child(body).into_any_element()
+    }
+
     /// The sidebar's contents. Rendered by [`SidebarView`].
     fn render_sidebar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
         let body = match self.tab {
-            SidebarTab::Chat => self.render_chat(cx).into_any_element(),
+            SidebarTab::Chat | SidebarTab::Jev | SidebarTab::Permissions => {
+                let page = match self.tab {
+                    SidebarTab::Jev => self.render_learning(cx),
+                    SidebarTab::Permissions => self.render_safety(cx).into_any_element(),
+                    _ => self.render_chat(cx).into_any_element(),
+                };
+                self.sidebar_pages(&[
+                    (SidebarTab::Chat, "models-chat", "Chat"),
+                    (SidebarTab::Jev, "models-jev", "Jev learning"),
+                    (SidebarTab::Permissions, "models-permissions", "Permissions"),
+                ], page, cx)
+            }
             SidebarTab::History => self.render_history_tab(cx),
-            SidebarTab::Focus => self.render_focus(cx).into_any_element(),
+            SidebarTab::Focus | SidebarTab::Bookmarks => {
+                let page = if self.tab == SidebarTab::Bookmarks {
+                    self.render_bookmarks(cx).into_any_element()
+                } else {
+                    self.render_watches(cx).into_any_element()
+                };
+                self.sidebar_pages(&[
+                    (SidebarTab::Focus, "focus-watches", "Watched sites"),
+                    (SidebarTab::Bookmarks, "focus-bookmarks", "Bookmarks"),
+                ], page, cx)
+            }
             SidebarTab::Workspace => self.render_workspace(cx).into_any_element(),
             SidebarTab::Settings => self.render_settings(cx),
         };

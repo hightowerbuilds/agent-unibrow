@@ -237,7 +237,7 @@ async fn locate(
 ) -> Result<String, String> {
     if !t.matches_params {
         let exact: Vec<_> = elements(lines).into_iter().filter(|e|e.role==t.role && e.name==t.name).collect();
-        return exact.get(t.nth).map(|e|e.r.clone()).ok_or_else(||format!("{} changed or disappeared. Review the control in Focus → View → Repair step.", t.label()));
+        return exact.get(t.nth).map(|e|e.r.clone()).ok_or_else(||format!("{} changed or disappeared. Review the control in Models → Jev learning → View → Repair step.", t.label()));
     }
     match find(lines, t, from, values, decider).await {
         Some(f) => {
@@ -512,7 +512,7 @@ impl Tool for PlaybookRun {
                 ));
             }
             if values.keys().any(|k| !pb.params.contains(k)) {
-                return Err("Unexpected playbook parameter. Review the saved parameters in Focus.".into());
+                return Err("Unexpected playbook parameter. Review the saved parameters in Models → Jev learning.".into());
             }
             if pb.steps.len() > MAX_STEPS {
                 return Err(format!("Playbook “{}” has more than {MAX_STEPS} steps; it won't be replayed.", pb.name));
@@ -674,11 +674,11 @@ impl PlaybookRun {
         Ok(ToolOutput::text(
             format!(
                 "Playbook “{}” (version {}) stopped: it fell off the map at {why}.\n{done}\n\nThe site may have changed. Pause the route. Do not retry a stopped action. For read-only questions you may read \
-                 the current page below. Tell the user to open Focus → View → Repair step \
+                 the current page below. Tell the user to open Models → Jev learning → View → Repair step \
                  to save a corrected version{}.\n\n{page}",
                 pb.name,
                 pb.version,
-                if pb.version > 1 { " (or that an earlier version can be restored from the site's view in Focus)" } else { "" }
+                if pb.version > 1 { " (or that an earlier version can be restored from the site's view in Models → Jev learning)" } else { "" }
             ),
             format!("“{}” stopped on {}", pb.name, site(&st.url)),
         ))
