@@ -78,7 +78,6 @@ impl IconButtons {
             .child(FocusName { focus, name, shown: None })
     }
 
-    #[cfg(test)]
     pub(crate) fn focus_handle(&self, id: impl Into<ElementId>) -> Option<FocusHandle> {
         self.focus.borrow().get(&id.into()).cloned()
     }

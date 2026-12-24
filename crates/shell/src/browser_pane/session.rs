@@ -1,5 +1,15 @@
 use super::*;
 use serde::{Deserialize, Serialize};
+use rail_browser::bridge::{Layouts, MAX_SPLIT};
+
+// Older sessions have preferences for two, three and four panes only.
+fn read_layouts<'de, D: serde::Deserializer<'de>>(d: D) -> Result<Option<Layouts>, D::Error> {
+    let Some(mut saved) = Option::<Vec<split::Layout>>::deserialize(d)? else { return Ok(None) };
+    if saved.len() == 3 {
+        saved.push(split::DEFAULT_LAYOUTS[3]);
+    }
+    saved.try_into().map(Some).map_err(|_| serde::de::Error::custom("invalid pane layout count"))
+}
 
 #[derive(Clone, Default, Serialize, Deserialize, PartialEq)]
 #[serde(default)]
@@ -8,7 +18,8 @@ pub(crate) struct Session {
     active: usize,
     muted: Vec<usize>,
     split: Vec<usize>,
-    layouts: Option<[split::Layout; 3]>,
+    #[serde(deserialize_with = "read_layouts")]
+    layouts: Option<Layouts>,
     pub clean: bool,
 }
 
@@ -44,7 +55,7 @@ impl Session {
             *n < self.urls.len() && !indices[..i].contains(n)
         });
         self.active < self.urls.len() && self.urls.len() <= TAB_LIMIT
-            && matches!(self.split.len(), 0 | 2..=4)
+            && matches!(self.split.len(), 0 | 2..=MAX_SPLIT)
             && valid(&self.split) && valid(&self.muted)
             && self.urls.iter().all(|url| restorable(url) == *url)
             && self.layouts.is_none_or(|layouts| layouts.iter().enumerate().all(|(i, l)| {
@@ -127,7 +138,7 @@ impl BrowserPane {
         if router::instance::beam_desktop() && panes.is_empty() {
             self.layouts = state.layouts.unwrap_or(split::DEFAULT_LAYOUTS);
         }
-        if (2..=4).contains(&panes.len()) {
+        if (2..=MAX_SPLIT).contains(&panes.len()) {
             self.layouts = state.layouts.unwrap_or(split::DEFAULT_LAYOUTS);
             self.set_split(panes, cx)?;
         }
@@ -136,6 +147,16 @@ impl BrowserPane {
         }
         Ok(())
     }
+}
+
+#[test]
+fn old_sessions_keep_their_preferences_and_gain_a_five_pane_grid() {
+    use split::Layout::*;
+    let old: Session = serde_json::from_str(r#"{"layouts":["Rows","Left","Right"]}"#).unwrap();
+    assert_eq!(old.layouts, Some([Rows, Left, Right, Grid]));
+    let missing: Session = serde_json::from_str("{}").unwrap();
+    assert_eq!(missing.layouts, None);
+    assert!(serde_json::from_str::<Session>(r#"{"layouts":["Rows"]}"#).is_err());
 }
 
 #[test]

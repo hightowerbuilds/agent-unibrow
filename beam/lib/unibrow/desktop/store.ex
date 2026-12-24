@@ -1,18 +1,19 @@
 defmodule Unibrow.Desktop.Store do
   @moduledoc "One versioned SQLite checkpoint per Elixir browser profile."
 
-  @layouts [["Columns", "Rows"], ["Columns", "Left", "Right"], ["Grid", "Columns"]]
+  @multi ~w(Grid Columns Left Right Top Rows)
+  @layouts [~w(Columns Rows), @multi, @multi, @multi]
   @home "unibrow://home/"
 
-  def layout?(n, nil) when n in [0, 2, 3, 4], do: true
-  def layout?(n, name) when n in 2..4, do: name in Enum.at(@layouts, n - 2)
+  def layout?(n, nil) when n in [0, 2, 3, 4, 5], do: true
+  def layout?(n, name) when n in 2..5, do: name in Enum.at(@layouts, n - 2)
   def layout?(_, _), do: false
 
   def key, do: Base.encode16(:crypto.strong_rand_bytes(16), case: :lower)
 
   def plan(row, []), do: row
 
-  def plan(saved, urls) when length(urls) in 1..4 do
+  def plan(saved, urls) when length(urls) in 1..5 do
     empty = %{
       "keys" => [],
       "session" => %{
@@ -20,7 +21,7 @@ defmodule Unibrow.Desktop.Store do
         "muted" => [],
         "split" => [],
         "clean" => false,
-        "layouts" => ["Columns", "Columns", "Grid"]
+        "layouts" => ["Columns", "Columns", "Grid", "Grid"]
       }
     }
 
@@ -70,8 +71,9 @@ defmodule Unibrow.Desktop.Store do
 
     n in 1..100 and length(keys) == n and keys == Enum.uniq(keys) and
       Enum.all?(keys, &(is_binary(&1) and Regex.match?(~r/\A[0-9a-f]{32}\z/, &1))) and
-      indices.([active]) and indices.(split) and length(split) in [0, 2, 3, 4] and indices.(muted) and
-      length(layouts) == 3 and
+      indices.([active]) and indices.(split) and length(split) in [0, 2, 3, 4, 5] and
+      indices.(muted) and
+      length(layouts) == length(@layouts) and
       Enum.zip(layouts, @layouts) |> Enum.all?(fn {l, options} -> l in options end) and
       Enum.all?(urls, &address?/1)
   end
@@ -102,6 +104,13 @@ defmodule Unibrow.Desktop.Store do
 
   def address?(_), do: false
 
+  # Preserve the layout preferences from the four-pane workspace.
+  defp upgrade(%{"session" => %{"layouts" => [a, b, c]}} = row) do
+    put_in(row, ["session", "layouts"], [a, b, c, "Grid"])
+  end
+
+  defp upgrade(row), do: row
+
   def load(root) do
     case sql(root, """
          CREATE TABLE IF NOT EXISTS desktop (id INTEGER PRIMARY KEY CHECK (id=1), version INTEGER NOT NULL, payload TEXT NOT NULL);
@@ -113,6 +122,7 @@ defmodule Unibrow.Desktop.Store do
       "1|" <> hex ->
         with {:ok, bytes} <- Base.decode16(hex),
              {:ok, row} <- JSON.decode(bytes),
+             row = upgrade(row),
              true <- valid?(row) do
           row
         else

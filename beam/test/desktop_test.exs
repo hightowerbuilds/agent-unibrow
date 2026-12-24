@@ -74,6 +74,40 @@ defmodule Unibrow.DesktopTest do
   end
 
   @tag :tmp_dir
+  test "legacy checkpoints keep layout choices and gain a five-pane default", %{tmp_dir: root} do
+    Store.load(root)
+    row = Store.plan(nil, @urls) |> put_in(["session", "layouts"], ~w(Rows Left Right Grid))
+    Store.save(root, row)
+    path = Path.join(root, "workspace.sqlite3")
+
+    {"", 0} =
+      System.cmd("sqlite3", [
+        "-init",
+        "/dev/null",
+        path,
+        "UPDATE desktop SET payload=json_remove(payload, '$.session.layouts[3]');"
+      ])
+
+    assert Store.load(root) == row
+    five = Store.plan(Store.load(root), List.duplicate(hd(@urls), 5))
+    assert five["session"]["split"] == [2, 3, 4, 5, 6]
+    Store.save(root, five)
+    assert Store.load(root) == five
+  end
+
+  test "join limits and layout choices follow the pane count" do
+    ids = %{1 => "a", 2 => "b", 3 => "c", 4 => "d", 5 => "e", 6 => "f"}
+
+    for layout <- ~w(Grid Columns Left Right Top Rows) do
+      assert {:ok, %{split: %{ids: [5, 2, 3, 4, 1], layout: ^layout}}} =
+               Desktop.translate({:split, ~w(e b c d a), layout}, ids)
+    end
+
+    assert :invalid = Desktop.translate({:split, ~w(a b), "Top"}, ids)
+    assert :invalid = Desktop.translate({:split, ~w(a b c d e f), "Grid"}, ids)
+  end
+
+  @tag :tmp_dir
   test "invalid payloads and versions are rejected without overwriting the database", %{
     tmp_dir: root
   } do

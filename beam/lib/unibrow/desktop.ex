@@ -362,7 +362,7 @@ defmodule Unibrow.Desktop do
       {action, key} when action in [:focus, :close] and is_map_key(by_key, key) ->
         {:ok, %{action => %{id: by_key[key]}}}
 
-      {:split, keys, layout} when is_list(keys) and length(keys) in [0, 2, 3, 4] ->
+      {:split, keys, layout} when is_list(keys) and length(keys) in [0, 2, 3, 4, 5] ->
         if Store.layout?(length(keys), layout) and keys == Enum.uniq(keys) and
              Enum.all?(keys, &Map.has_key?(by_key, &1)) do
           {:ok, %{split: %{ids: Enum.map(keys, &Map.fetch!(by_key, &1)), layout: layout}}}

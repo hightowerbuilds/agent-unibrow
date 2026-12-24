@@ -223,7 +223,7 @@ impl BrowserPane {
             "tabright" => {
                 let i = arg.parse::<usize>().unwrap_or_default();
                 if let Some(tab) = self.tabs.get(i) {
-                    self.tab_menu = Some((Some(tab.id), point(px(120.), px(18.))));
+                    self.tab_menu = Some((tab.id, point(px(120.), px(18.))));
                     cx.notify();
                 }
             }

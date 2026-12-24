@@ -13,7 +13,7 @@ scripts/beam unibrow.browse
 
 The first launch opens Home. Browse with the address bar, open tabs and arrange a split. Close with **Ctrl+Q** or the window close button. Run the same command again to restore the workspace. Keep the terminal open while browsing. The regular launcher still opens the original browser.
 
-To add pages at launch, pass up to four public HTTP or HTTPS addresses. Two or more open as a new split. Existing tabs remain available in the tab strip. For example, try the following once, then relaunch without arguments.
+To add pages at launch, pass up to five public HTTP or HTTPS addresses. Two or more open as a new split. Existing tabs remain available in the tab strip. For example, try the following once, then relaunch without arguments.
 
 ```sh
 scripts/beam unibrow.browse https://example.com/ https://example.org/
@@ -42,7 +42,7 @@ scripts/beam unibrow.browse https://example.com/ https://example.org/
 scripts/beam unibrow.browse --connected
 ```
 
-Look for **Connected** in the window title. You can append up to four page addresses after the flag. Close with Ctrl+Q and relaunch without the flag to return to standard permissions. The two modes share the Elixir browser profile, chats, cookies and policy. Files exported in connected mode stay in `unibrow-beam-workspace` on your Desktop. Standard mode opens its own export folder again.
+Look for **Connected** in the window title. You can append up to five page addresses after the flag. Close with Ctrl+Q and relaunch without the flag to return to standard permissions. The two modes share the Elixir browser profile, chats, cookies and policy. Files exported in connected mode stay in `unibrow-beam-workspace` on your Desktop. Standard mode opens its own export folder again.
 
 | Feature | Setup |
 | --- | --- |

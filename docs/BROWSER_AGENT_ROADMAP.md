@@ -176,7 +176,7 @@ The minimum for the agent to work in the browser at all.
 ## Phase 3: Tabs, windows and navigation
 
 ### 3.1 Multiple tabs — ✅ **COMPLETED** (tab strip, shortcuts, `browser_tabs`; the agent works in its own background tab (`new` with `background`, or `use`) while the user browses theirs; marked "agent" in the strip; the agent bar offers Show)
-- Split view — ✅ **COMPLETED**: Right-click to join or separate 2–4 tabs. Layout offers columns, rows, a tall pane on either side of two stacked pages, and a 2×2 grid. Ctrl+click and the toolbar split button still work. The clicked pane has the focus; the split stays a group when another tab is shown. The agent splits with `browser_tabs` (`split`/`unsplit`) and looks at up to 4 tabs at once with `browser_view_tabs` (screenshot, text and injection check per tab, without switching). Evals `split-view-user`, `agent-split-view`, `agent-views-background-tab`.
+- Split view — ✅ **COMPLETED**: Right-click to join or separate 2–5 tabs. Joined tabs share a teal tint. Dot previews offer columns, rows, a grid, and a larger pane on the left, right or top. Ctrl+click and the toolbar split button still work. The clicked pane has the focus; the split stays a group when another tab is shown. The agent splits with `browser_tabs` (`split`/`unsplit`) and looks at up to 5 tabs at once with `browser_view_tabs` (screenshot, text and injection check per tab, without switching). Evals `split-view-user`, `agent-split-view`, `agent-views-background-tab`.
 - Real tabs in the UI (a tab strip), each its own `WebView`.
 - Agent tools: `browser_tabs`, `browser_new_tab`, `browser_switch_tab`,
   `browser_close_tab`.

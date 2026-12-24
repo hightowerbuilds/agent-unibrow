@@ -42,26 +42,33 @@ trait PaneGeometry {
 
 impl PaneGeometry for Layout {
     fn cells(self, n: usize, w: f32, h: f32, gap: f32, header: f32) -> Vec<Cell> {
-        let (cols, rows) = match self {
-            Self::Columns => (n, 1),
-            Self::Rows => (1, n),
-            _ => (2, 2),
+        // Each pane has its own horizontal and vertical track count. A
+        // full-width or full-height pane simply occupies one whole track.
+        let track = |size: f32, index: usize, count: usize| {
+            let step = ((size + gap) / count as f32).floor();
+            let start = index as f32 * step;
+            let end = if index + 1 == count { size } else { start + step - gap };
+            (start, end - start)
         };
-        let cw = ((w + gap) / cols as f32).floor();
-        let ch = ((h + gap) / rows as f32).floor();
         (0..n).map(|i| {
-            let (col, row, tall) = match self {
-                Self::Left if i == 0 => (0, 0, true),
-                Self::Left => (1, i - 1, false),
-                Self::Right if i == 1 => (1, 0, true),
-                Self::Right => (0, i / 2, false),
-                _ => (i % cols, i / cols, false),
+            let (col, cols, row, rows) = match self {
+                Self::Columns => (i, n, 0, 1),
+                Self::Rows => (0, 1, i, n),
+                Self::Grid => {
+                    let across = n.div_ceil(2);
+                    if i < across { (i, across, 0, 2) } else { (i - across, n - across, 1, 2) }
+                }
+                Self::Top if i == 0 => (0, 1, 0, 2),
+                Self::Top => (i - 1, n - 1, 1, 2),
+                Self::Left if i == 0 => (0, 2, 0, 1),
+                Self::Left => (1, 2, i - 1, n - 1),
+                // Preserve the existing row-major order: the large right pane is second.
+                Self::Right if i == 1 => (1, 2, 0, 1),
+                Self::Right => (0, 2, i.saturating_sub(1), n - 1),
             };
-            let x = col as f32 * cw;
-            let y = row as f32 * ch + header;
-            let right = if col + 1 == cols { w } else { x + cw - gap };
-            let bottom = if tall || row + 1 == rows { h } else { y - header + ch - gap };
-            Cell { x, y, w: (right - x).max(1.), h: (bottom - y).max(1.) }
+            let (x, width) = track(w, col, cols);
+            let (y, height) = track(h, row, rows);
+            Cell { x, y: y + header, w: width.max(1.), h: (height - header).max(1.) }
         }).collect()
     }
 }
@@ -242,41 +249,48 @@ impl BrowserPane {
         }
     }
 
-    /// Ctrl+click in the tab strip: tab `id` joins the split shown (or
-    /// starts one with the active tab), or leaves it.
+    /// Membership survives a solo detour. Joining from outside the group
+    /// brings it back with the new member focused, without dropping siblings.
     pub(super) fn toggle_split_member(&mut self, id: u32, cx: &mut Context<Self>) {
         let Some(active) = self.tabs.get(self.active).map(|t| t.id) else { return };
-        if self.index_of(id).is_none() { return; }
-        if self.split_shown().contains(&id) {
+        let Some(index) = self.index_of(id) else { return };
+        if self.split.contains(&id) {
             let other = self.split.iter().copied().find(|s| *s != id);
             self.split_forget(id);
-            if id == active {
-                // The focus goes to a pane still on screen.
-                if let Some(i) = other.and_then(|n| self.index_of(n)) {
-                    self.activate(i, cx);
-                }
+            if id == active && let Some(i) = other.and_then(|n| self.index_of(n)) {
+                self.activate(i, cx);
+                return;
             }
-        } else if id != active {
-            if self.split_shown().is_empty() {
-                self.split = vec![active];
-            }
-            if self.split.len() >= MAX_SPLIT {
-                self.notice = Some((format!("Split view shows up to {MAX_SPLIT} tabs"), Instant::now()));
-            } else {
-                self.split.push(id);
+        } else if self.split.len() >= MAX_SPLIT {
+            self.notice = Some((format!("Join up to {MAX_SPLIT} tabs"), Instant::now()));
+            cx.notify();
+            return;
+        } else if self.split.is_empty() {
+            if id == active { return; }
+            self.split = vec![active, id];
+        } else {
+            let outside = !self.split.contains(&active);
+            self.split.push(id);
+            if outside && index != self.active {
+                self.activate(index, cx);
+                return;
             }
         }
         self.screen_changed(cx);
     }
 
-    /// The toolbar's split button: ends the split shown, or shows the
-    /// active tab next to its neighbor (a new tab if it's the only one).
+    /// End the visible group, join an existing one from a solo tab,
+    /// or start a pair with a neighbor (a new tab if needed).
     pub(super) fn toggle_split(&mut self, cx: &mut Context<Self>) {
         if !self.split_shown().is_empty() {
             self.unsplit(cx);
             return;
         }
         let Some(active) = self.tabs.get(self.active).map(|t| t.id) else { return };
+        if !self.split.is_empty() {
+            self.toggle_split_member(active, cx);
+            return;
+        }
         let other = self.tabs.get(self.active + 1).or_else(|| self.active.checked_sub(1).and_then(|i| self.tabs.get(i))).map(|t| t.id);
         let other = match other {
             Some(o) => o,
@@ -290,9 +304,10 @@ impl BrowserPane {
 
     pub(super) fn layout(&self) -> Layout {
         let n = self.split.len();
-        self.layouts.get(n.saturating_sub(2)).copied()
+        let index = n.saturating_sub(2);
+        self.layouts.get(index).copied()
             .filter(|l| Layout::choices(n).iter().any(|(kind, _)| kind == l))
-            .unwrap_or(if n == 4 { Layout::Grid } else { Layout::Columns })
+            .unwrap_or_else(|| DEFAULT_LAYOUTS.get(index).copied().unwrap_or_default())
     }
 
     pub(super) fn choose_layout(&mut self, layout: Layout, cx: &mut Context<Self>) {
@@ -305,27 +320,62 @@ impl BrowserPane {
         cx.notify();
     }
 
-    pub(super) fn layouts_button(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        if self.split_shown().is_empty() { return None; }
-        Some(div().id("pane-layouts").flex_none().px_2().py_1().text_xs()
-            .text_color(rgb(theme::ACCENT)).rounded_md().cursor_pointer()
-            .hover(|s| s.bg(rgb(theme::RAISED))).child("Layout ▾")
-            .on_click(cx.listener(|this, event: &gpui::ClickEvent, _, cx| {
-                this.tab_menu = Some((None, event.position()));
-                cx.notify();
-            })))
+    fn layout_focus(&self, layout: Layout) -> Option<gpui::FocusHandle> {
+        self.icons.focus_handle(("layout-dots", layout as usize))
+    }
+
+    #[cfg(test)]
+    pub(crate) fn selected_layout_focus(&self) -> gpui::FocusHandle {
+        self.layout_focus(self.layout()).unwrap()
+    }
+
+    /// One dot per pane. Draw both the preview and live page from the same cells.
+    pub(super) fn layout_dots(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
+        let n = self.split_shown().len();
+        if n < 2 { return None; }
+        let selected = self.layout();
+        let choices = Layout::choices(n);
+        let buttons = choices.iter().enumerate().map(|(index, &(layout, title))| {
+            let chosen = layout == selected;
+            let color = if chosen { theme::ACCENT } else { theme::MUTED };
+            let dots = layout.cells(n, 20., 20., 0., 0.).into_iter().map(|cell| {
+                let x = cell.x + cell.w / 2.;
+                let y = cell.y + cell.h / 2.;
+                div().absolute().left(px(x - 1.5)).top(px(y - 1.5)).size(px(3.)).rounded_full().bg(rgb(color))
+            });
+            self.icons.button(("layout-dots", layout as usize), title, cx)
+                .size(px(27.)).flex_none().flex().items_center().justify_center()
+                .rounded_md().cursor_pointer().hover(|s| s.bg(rgb(theme::RULE)))
+                .when(chosen, |d| d.bg(rgb(theme::JOINED)))
+                .child(div().relative().size(px(20.)).children(dots))
+                .on_click(cx.listener(move |this, _, _, cx| this.choose_layout(layout, cx)))
+                .on_key_down(cx.listener(move |this, ev: &gpui::KeyDownEvent, window, cx| {
+                    let next = match ev.keystroke.key.as_str() {
+                        "left" => (index + choices.len() - 1) % choices.len(),
+                        "right" => (index + 1) % choices.len(),
+                        "enter" | "space" => index,
+                        _ => return,
+                    };
+                    cx.stop_propagation();
+                    let target = choices[next].0;
+                    this.choose_layout(target, cx);
+                    if let Some(handle) = this.layout_focus(target) {
+                        window.focus(&handle);
+                    }
+                }))
+        });
+        Some(div().id("pane-layouts").flex().flex_none().items_center().gap(px(1.)).children(buttons))
     }
 
     pub(super) fn change_membership(&mut self, cx: &mut Context<Self>) {
-        let Some((Some(id), _)) = self.tab_menu.take() else { return };
+        let Some((id, _)) = self.tab_menu.take() else { return };
         let Some(index) = self.index_of(id) else { return };
-        let shown = self.split_shown();
-        if self.tabs.len() < 2 || (!shown.contains(&id) && shown.len() == MAX_SPLIT) {
+        if self.tabs.len() < 2 || (!self.split.contains(&id) && self.split.len() >= MAX_SPLIT) {
             cx.notify();
             return;
         }
         self.show_page(cx);
-        if index == self.active && self.split_shown().is_empty() {
+        if index == self.active && self.split.is_empty() {
             self.toggle_split(cx);
         } else {
             self.toggle_split_member(id, cx);
@@ -333,7 +383,7 @@ impl BrowserPane {
     }
 
     pub(super) fn tab_menu_view(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        let (target, at) = self.tab_menu?;
+        let (id, at) = self.tab_menu?;
         let n = self.split_shown().len();
         let mut menu = div().id("tab-menu").occlude().w(px(202.)).p_1().rounded_md()
             .text_sm().text_color(rgb(theme::FG)).border_1().border_color(rgb(theme::RULE))
@@ -342,15 +392,16 @@ impl BrowserPane {
                 this.tab_menu = None;
                 cx.notify();
             }));
-        if let Some(id) = target {
+        {
             let i = self.index_of(id)?;
-            let member = self.split_shown().contains(&id);
+            let member = self.split.contains(&id);
             let active = i == self.active;
-            let enabled = member || (n < MAX_SPLIT && self.tabs.len() > 1);
+            let enabled = member || (self.split.len() < MAX_SPLIT && self.tabs.len() > 1);
             let label = match (member, enabled, active) {
                 (true, _, _) => "Separate tab",
-                (_, false, _) if n == MAX_SPLIT => "Join · 4 tabs maximum",
+                (_, false, _) if self.split.len() == MAX_SPLIT => "Join · 5 tabs maximum",
                 (_, false, _) => "Join · open another tab",
+                (_, _, _) if !self.split.is_empty() => "Join group",
                 (_, _, true) => "Join adjacent tab",
                 _ => "Join tabs",
             };
@@ -384,7 +435,13 @@ impl BrowserPane {
         let on = !self.split_shown().is_empty();
         let color = rgb(if on { theme::ACCENT } else { theme::MUTED });
         let half = || div().w(px(7.)).h(px(12.)).border_1().border_color(color).rounded_sm();
-        self.icons.button("split-view", if on { "Close split view" } else { "Split view" }, cx)
+        let label = match (on, self.split.len()) {
+            (true, _) => "Close split view",
+            (_, 0) => "Split view",
+            (_, MAX_SPLIT) => "Group full · 5 tabs",
+            _ => "Join group",
+        };
+        self.icons.button("split-view", label, cx)
             .w(px(28.))
             .h(px(28.))
             .flex()
@@ -423,10 +480,10 @@ impl BrowserPane {
                     .pl_2()
                     .pr_1()
                     .text_xs()
-                    .bg(rgb(if focused { theme::RAISED } else { theme::PANE }))
+                    .bg(rgb(if focused { theme::JOINED_ACTIVE } else { theme::JOINED }))
                     .text_color(rgb(if focused { theme::FG } else { theme::MUTED }))
                     .border_b_2()
-                    .border_color(rgb(if focused { theme::ACCENT } else { theme::PANE }))
+                    .border_color(rgb(if focused { theme::ACCENT } else { theme::JOINED }))
                     .cursor_pointer()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, _, _, cx| {
@@ -458,7 +515,7 @@ impl BrowserPane {
                     .bg(rgb(theme::BG))
                     .child(header)
                     .child(
-                        div().flex_1().bg(rgb(if cover { theme::BG } else { 0xffffff })).child(
+                        div().flex_1().overflow_hidden().bg(rgb(if cover { theme::BG } else { 0xffffff })).child(
                             canvas(|_, _, _| {}, move |bounds, _, window, _| {
                                 if paint_frame(bounds, image, popup, window) {
                                     #[cfg(debug_assertions)]
@@ -498,8 +555,25 @@ mod tests {
     use super::*;
 
     #[test]
+    fn each_arrangement_has_a_distinct_dot_pattern() {
+        for n in 2..=MAX_SPLIT {
+            let mut patterns = std::collections::HashSet::new();
+            for &(layout, _) in Layout::choices(n) {
+                let mut centers = layout.cells(n, 20., 20., 0., 0.).into_iter()
+                    .map(|c| ((2. * c.x + c.w) as i32, (2. * c.y + c.h) as i32))
+                    .collect::<Vec<_>>();
+                centers.sort_unstable();
+                centers.dedup();
+                assert_eq!(centers.len(), n);
+                assert!(patterns.insert(centers), "{layout:?} for {n} panes");
+            }
+            assert_eq!(patterns.len(), if n == 2 { 2 } else { 6 });
+        }
+    }
+
+    #[test]
     fn panes_cover_odd_and_even_sizes_without_overlap() {
-        for n in 2..=4 {
+        for n in 2..=MAX_SPLIT {
             for &(layout, _) in Layout::choices(n) {
                 for (w,h) in [(801.,603.), (1110.,550.), (312.,240.)] {
                     let cells = layout.cells(n,w,h,GAP,HEADER);

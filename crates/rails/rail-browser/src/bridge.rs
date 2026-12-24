@@ -57,7 +57,7 @@ pub struct Rect {
     pub height: f64,
 }
 
-pub const MAX_SPLIT: usize = 4;
+pub const MAX_SPLIT: usize = 5;
 
 /// Shared by the layout picker, saved sessions and browser_tabs. Keep
 /// the original serde spellings for sessions written by older builds.
@@ -69,17 +69,21 @@ pub enum SplitLayout {
     Left,
     Right,
     Grid,
+    Top,
 }
 
-pub const DEFAULT_LAYOUTS: [SplitLayout; 3] = [SplitLayout::Columns, SplitLayout::Columns, SplitLayout::Grid];
+pub type Layouts = [SplitLayout; MAX_SPLIT - 1];
+pub const DEFAULT_LAYOUTS: Layouts = [SplitLayout::Columns, SplitLayout::Columns, SplitLayout::Grid, SplitLayout::Grid];
 
 impl SplitLayout {
     pub fn choices(n: usize) -> &'static [(Self, &'static str)] {
         use SplitLayout::*;
         match n {
             2 => &[(Columns, "Two columns"), (Rows, "Stacked rows")],
-            3 => &[(Columns, "Three columns"), (Left, "Large left"), (Right, "Large right")],
-            4 => &[(Grid, "2 × 2 grid"), (Columns, "Four columns")],
+            3..=MAX_SPLIT => &[
+                (Grid, "Grid"), (Columns, "Columns"), (Left, "Large left"),
+                (Right, "Large right"), (Top, "Large top"), (Rows, "Stacked rows"),
+            ],
             _ => &[],
         }
     }
@@ -91,6 +95,7 @@ impl SplitLayout {
             Self::Left => "left",
             Self::Right => "right",
             Self::Grid => "grid",
+            Self::Top => "top",
         }
     }
 }
@@ -139,7 +144,7 @@ pub enum TabOp {
     /// Work in this tab without showing it to the user.
     Use { id: u32 },
     Close { id: u32 },
-    /// Show these tabs side by side (2 to 4, the first is focused). The
+    /// Show these tabs side by side (2 to 5, the first is focused). The
     /// agent then works in the focused one, as after a switch.
     Split { panes: Vec<SplitPane>, layout: Option<SplitLayout> },
     /// Back to one tab on screen (the focused one).

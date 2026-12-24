@@ -35,20 +35,23 @@ class Page(http.server.BaseHTTPRequestHandler):
 def exercise(root, server):
     base = f'http://localhost:{server.server_port}'
     steps = ['pinagent']
-    counts = {1: 2, 2: 3, 3: 2}
-    for tab, layouts in enumerate([('Columns', 'Rows'), ('Left', 'Right', 'Columns'), ('Grid', 'Columns')], 1):
+    layouts_by_size = {1: ('Columns', 'Rows')}
+    for tab in range(2, 5):
+        layouts_by_size[tab] = ('Grid', 'Columns', 'Left', 'Right', 'Top', 'Rows')
+    for tab, layouts in layouts_by_size.items():
         steps.extend(['newtab', f'open:{base}/{tab}', 'tab:0', f'tabright:{tab}', 'membership'])
         for layout in layouts:
             steps.extend([f'layout:{layout}', f'paneclick:{tab}', 'type:x', 'tab:0'])
     log = run(root, base+'/0', '', ';'.join(steps), 5 + 1.5 * len(steps))
-    for tab, count in counts.items():
+    for tab, layouts in layouts_by_size.items():
+        count = len(layouts)
         assert log.count(f'pane input: active={tab} agent=Some(0)') == count, log[-1600:]
         for event in ('click', 'wheel', 'input'):
             assert server.events.count(f'/event/{event}/{tab}') == count, server.events
         assert server.events.count(f'/event/scroll/{tab}') >= count, server.events
         assert server.events.count(f'/event/load/{tab}') == 1, server.events
     assert [e for e in server.events if e.endswith('/0')] == ['/event/load/0'], server.events
-    print('PASS focus, click, wheel, typing, stable agent target and page identity in all seven layouts')
+    print('PASS focus, click, wheel, typing, stable agent target and page identity in all 20 layouts')
 
 
 if __name__ == '__main__':

@@ -10,3 +10,5 @@ pub const ACCENT: u32 = 0x5fc8c0;
 pub const OK: u32 = 0x8fd18a;
 pub const WARN: u32 = 0xe0a65a;
 pub const ERROR: u32 = 0xec7a72;
+pub const JOINED: u32 = 0x1e4042;
+pub const JOINED_ACTIVE: u32 = 0x286064;

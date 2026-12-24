@@ -341,10 +341,25 @@ impl BrowserPane {
         (!notes.is_empty()).then(|| notes.join(" "))
     }
 
+    /// Exercise the actual tab strip and toolbar without starting Chromium.
+    #[cfg(test)]
+    pub(crate) fn test_tabs(&mut self, count: usize, cx: &mut Context<Self>) {
+        assert!(self.unavailable.is_some());
+        self.unavailable = None;
+        self.chrome_only = true;
+        for i in 0..count {
+            let url = format!("https://example.test/{i}");
+            self.add_tab(WebView::deferred(&url, 800, 600, 1., false), &url, false, None, cx);
+        }
+        self.activate(0, cx);
+    }
+
     /// The tabs on screen (the active one, and the split) are shown; the
     /// agent's tab, while it works there, and tabs it's looking at stay live
     /// off screen; every other tab is hidden.
     pub(super) fn sync_visibility(&self) {
+        #[cfg(test)]
+        if self.chrome_only { return; }
         let working = if self.agent_busy && !self.agent_tab_gone { self.agent_index() } else { None };
         let split = self.split_shown();
         let now = Instant::now();
@@ -804,7 +819,6 @@ impl BrowserPane {
 
     pub(super) fn tab_strip(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let agent_tab = self.agent_marked();
-        let split = self.split_shown().to_vec();
         div()
             .key_context(crate::tooltip::CONTEXT)
             .flex()
@@ -823,8 +837,13 @@ impl BrowserPane {
                 };
                 let id = t.id;
                 let agents = agent_tab == Some(t.id);
-                // On screen in split view: looks open like the active tab.
-                let paned = split.contains(&t.id) && !self.sidebar_shown;
+                let paned = self.split.contains(&id);
+                let background = match (paned, active) {
+                    (true, true) => theme::JOINED_ACTIVE,
+                    (true, false) => theme::JOINED,
+                    (false, true) => theme::PANE,
+                    (false, false) => theme::BG,
+                };
                 // A popup window shows which tab opened it.
                 let title = match t.opener {
                     Some(_) => format!("⧉ {title}"),
@@ -860,6 +879,7 @@ impl BrowserPane {
                 });
                 div()
                     .id(("tab", t.id as usize))
+                    .debug_selector(move || format!("browser-tab-{i}"))
                     .group("tab")
                     .flex()
                     .items_center()
@@ -872,15 +892,15 @@ impl BrowserPane {
                     .py_1()
                     .rounded_t_md()
                     .text_xs()
-                    .bg(rgb(if active || paned { theme::PANE } else { theme::BG }))
-                    .text_color(rgb(if active { theme::FG } else { theme::MUTED }))
+                    .bg(rgb(background))
+                    .text_color(rgb(if active || paned { theme::FG } else { theme::MUTED }))
                     .border_t_2()
-                    .border_color(rgb(if agents { theme::ACCENT } else if active || paned { theme::PANE } else { theme::BG }))
-                    .when(!active, |d| d.cursor_pointer().hover(|s| s.bg(rgb(theme::RAISED))))
+                    .border_color(rgb(if agents || paned { theme::ACCENT } else { background }))
+                    .when(!active, |d| d.cursor_pointer().hover(move |s| s.bg(rgb(if paned { theme::JOINED_ACTIVE } else { theme::RAISED }))))
                     .on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
                         window.focus(&this.page_focus);
-                        this.tab_menu = Some((Some(id), ev.position));
+                        this.tab_menu = Some((id, ev.position));
                         cx.notify();
                     }))
                     // Ctrl+click adds the tab to split view, or takes it out.

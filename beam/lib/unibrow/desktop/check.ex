@@ -42,7 +42,7 @@ defmodule Unibrow.Desktop.Check do
           :ok = Desktop.command(pid, {:focus, a})
           result = wait(pid, [base <> "/first", base <> "/third"])
 
-          %{"active" => 0, "split" => [1, 0], "layouts" => ["Rows", "Left", _]} =
+          %{"active" => 0, "split" => [1, 0], "layouts" => ["Rows", "Left", _, _]} =
             result.row["session"]
 
           result
@@ -85,8 +85,33 @@ defmodule Unibrow.Desktop.Check do
         wait(pid, [base <> "/first", replacement])
       end)
 
+      five_root = Path.join(root, "five")
+      File.mkdir_p!(five_root)
+      urls = Enum.map(1..5, &"#{base}/pane-#{&1}")
+
+      saved =
+        launch(
+          five_root,
+          exe,
+          fn pid ->
+            [a, b, c, d, e] = wait(pid, urls).row["keys"]
+            :ok = Desktop.command(pid, {:split, [e, a, c, b, d], "Top"})
+            row = wait(pid, urls).row
+
+            %{"active" => 4, "split" => [4, 0, 2, 1, 3], "layouts" => [_, _, _, "Top"]} =
+              row["session"]
+
+            row
+          end,
+          urls
+        )
+
+      launch(five_root, exe, fn pid ->
+        ^saved = wait(pid, urls).row
+      end)
+
       IO.puts(
-        "Desktop check passed · HTTP navigation, focus, close, history, layout and lazy restore with stable tab identities"
+        "Desktop check passed · HTTP navigation, focus, close, history, five-pane layouts and lazy restore with stable tab identities"
       )
     after
       :gen_tcp.close(socket)

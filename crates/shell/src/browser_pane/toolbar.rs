@@ -130,16 +130,13 @@ impl BrowserPane {
                 .child(label)
         };
         let loading = self.chrome.loading;
-        div()
-            .key_context(crate::tooltip::CONTEXT)
+        let navigation = div()
             .flex()
+            .flex_grow()
+            .flex_basis(px(420.))
+            .min_w(px(0.))
             .items_center()
             .gap_1()
-            .px_2()
-            .py_2()
-            .bg(rgb(theme::PANE))
-            .border_b_1()
-            .border_color(rgb(theme::RULE))
             .child(self.history_button(nav(self.icons.button("back", "Back", cx), "←", self.chrome.can_go_back), true, cx))
             .child(self.history_button(
                 nav(self.icons.button("forward", "Forward", cx), "→", self.chrome.can_go_forward),
@@ -162,13 +159,29 @@ impl BrowserPane {
             .children(self.zoom_badge(cx))
             .child(self.reader_button(cx))
             .child(self.screenshot_button(cx))
-            .child(self.split_button(cx))
-            .children(self.layouts_button(cx))
             // Nothing to bookmark or focus on the app's own pages.
             .when(!rail_browser::app_pages::is_app_page(&self.chrome.url), |d| {
                 d.child(self.bookmark_button(cx)).child(self.focus_button(cx))
             })
-            .children(self.downloads_button(cx))
+            .children(self.downloads_button(cx));
+
+        // Keep all arrangement choices together on the right. Give them a
+        // second line before they squeeze the address field out of view.
+        let pane_tools = div().flex().flex_none().items_center().gap_1()
+            .child(self.split_button(cx)).children(self.layout_dots(cx));
+        div()
+            .key_context(crate::tooltip::CONTEXT)
+            .flex()
+            .when(!self.split_shown().is_empty(), |d| d.flex_wrap())
+            .items_center()
+            .justify_end()
+            .gap_1()
+            .p_2()
+            .bg(rgb(theme::PANE))
+            .border_b_1()
+            .border_color(rgb(theme::RULE))
+            .child(navigation)
+            .child(pane_tools)
     }
 
     /// Back or Forward: a click goes one step; a right click or a long

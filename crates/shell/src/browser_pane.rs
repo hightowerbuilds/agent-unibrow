@@ -555,6 +555,8 @@ pub struct BrowserPane {
     size: Option<(i32, i32, f32)>,
     /// Why Chromium couldn't start, if it couldn't.
     unavailable: Option<String>,
+    #[cfg(test)]
+    chrome_only: bool,
     /// An open dropdown list: where it goes (CSS px) and its pixels.
     popup: Option<(f32, f32, Arc<RenderImage>)>,
     /// Old frames waiting to be released from the GPU atlas.
@@ -570,8 +572,8 @@ pub struct BrowserPane {
     resize_guard: beam::ResizeGuard,
     #[cfg(debug_assertions)]
     desktop_port: bool,
-    layouts: [split::Layout; 3],
-    tab_menu: Option<(Option<u32>, gpui::Point<Pixels>)>,
+    layouts: rail_browser::bridge::Layouts,
+    tab_menu: Option<(u32, gpui::Point<Pixels>)>,
     /// Tabs the agent looked at by id lately (`browser_view_tabs`), kept
     /// live off screen meanwhile.
     peeked: HashMap<u32, Instant>,
@@ -737,6 +739,8 @@ impl BrowserPane {
 
             size: None,
             unavailable: cef.err(),
+            #[cfg(test)]
+            chrome_only: false,
             popup: None,
             retired: Vec::new(),
             geometry: Rc::new(Cell::new(Geometry::default())),

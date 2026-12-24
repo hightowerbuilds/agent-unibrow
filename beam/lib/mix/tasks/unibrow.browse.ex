@@ -25,7 +25,7 @@ defmodule Mix.Tasks.Unibrow.Browse do
       ["--check-live"] when mode == :standard ->
         Desktop.Check.live(exe)
 
-      urls when length(urls) <= 4 ->
+      urls when length(urls) <= 5 ->
         urls =
           Enum.map(urls, fn raw ->
             unless Desktop.Store.address?(raw),

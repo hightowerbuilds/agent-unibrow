@@ -2782,18 +2782,21 @@
   {
     "name": "tab-context-menu",
     "page": "article.html",
-    "secs": 51,
+    "secs": 65,
     "env": {
-      "UNIBROW_TEST_PANE": "newtab;tabright;membership;log;tabright;layout:Rows;log;tabright;membership;log;newtab;newtab;newtab;tab:0;tabright:1;membership;tabright:2;membership;tabright:3;membership;tabright:4;membership;log;closeactive;log;tabright:0;membership;log"
+      "UNIBROW_TEST_PANE": "newtab;tabright;membership;log;tabright;layout:Rows;log;tabright;membership;log;newtab;newtab;newtab;tab:0;tabright:1;membership;tabright:2;membership;tabright:3;membership;tabright:4;membership;log;newtab;tabright:5;membership;log;tab:0;log;closeactive;log;tabright:0;membership;log;tabright:1;membership;log"
     },
     "expect": {
       "log_contains": [
         "joined=2 arrangement=Columns open=2",
         "joined=2 arrangement=Rows open=2",
         "joined=0 arrangement=Columns open=2",
+        "joined=5 arrangement=Grid open=5 active=0",
+        "joined=0 arrangement=Grid open=6 active=5",
+        "joined=5 arrangement=Grid open=6 active=0",
         "joined=4 arrangement=Grid open=5 active=0",
-        "joined=3 arrangement=Columns open=4 active=0",
-        "joined=2 arrangement=Rows open=4 active=1"
+        "joined=3 arrangement=Columns open=5 active=1",
+        "joined=2 arrangement=Rows open=5 active=2"
       ],
       "log_not_contains": ["panicked"]
     }

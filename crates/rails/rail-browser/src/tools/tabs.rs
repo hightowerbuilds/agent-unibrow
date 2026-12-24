@@ -1,4 +1,4 @@
-//! `browser_tabs`: list, open, show, pick and close tabs, and show 2 to 4
+//! `browser_tabs`: list, open, show, pick and close tabs, and show 2 to 5
 //! side by side (split view). `browser_view_tabs`: look at several tabs at
 //! once (a screenshot and the text of each) without switching to them.
 //!
@@ -54,13 +54,13 @@ impl Tool for Tabs {
          (★ in the list): normally the active tab, the one the user sees. To work without taking over the \
          user's screen, open a tab with background: true, or pick an existing tab with action use: the user \
          keeps browsing their own tab while you read, click and type in yours, and screenshots still work. \
-         switch shows a tab to the user and makes the active tab yours again. split arranges 2 to 4 pages in one call. \
+         switch shows a tab to the user and makes the active tab yours again. split arranges 2 to 5 pages in one call. \
          Supply ordered panes with a url or tab id each. Set muted:true on each silent pane. The first is \
          focused and becomes yours. Use list to check positions, mute and playback, browser_view_tabs to \
          inspect the pages, unsplit to return to one. Open a new tab to look \
          something up without losing the current page. Popup windows a page opens (sign-in popups) are tabs \
          too, marked with the tab that opened them; they close themselves when done. \
-         For simultaneous pages use browser_tabs with action split and an ordered panes array. Each pane is {url: ...} for a new page or {tab: ...} for an existing tab. Preserve the requested order. Choose layout grid for four in a square (top row first), columns for 2–4 across, rows for two stacked, left for an article on the left and two stacked feeds on the right, right for the reverse (large pane second). For quiet live news, put muted:true on each stream from the start, including any new tabs used to find live videos. Verify the channel and live status. Check browser_tabs list after loading. If playback was requested and a player is paused, use action use on its tab and the ordinary browser tools to press Play without changing the focused pane. Recheck playback and report any stream still waiting for the user. A muted tab alone doesn't prove the stream is playing."
+         For simultaneous pages use browser_tabs with action split and an ordered panes array. Each pane is {url: ...} for a new page or {tab: ...} for an existing tab. Preserve the requested order. Use columns or rows for 2–5 pages. For 3–5, grid fills two rows, left or right stacks the smaller panes beside a large one (large pane second for right), and top puts the first above the rest. For quiet live news, put muted:true on each stream from the start, including any new tabs used to find live videos. Verify the channel and live status. Check browser_tabs list after loading. If playback was requested and a player is paused, use action use on its tab and the ordinary browser tools to press Play without changing the focused pane. Recheck playback and report any stream still waiting for the user. A muted tab alone doesn't prove the stream is playing."
     }
     fn input_schema(&self) -> Value {
         json!({
@@ -71,8 +71,8 @@ impl Tool for Tabs {
                 "url": {"type": "string", "description": "For new: what to open (default: blank)."},
                 "background": {"type": "boolean", "description": "For new: open it as your own tab in the background, leaving the user on theirs."},
                 "muted": {"type": "boolean", "description": "For new: mute this tab before loading the URL."},
-                "layout": {"type":"string", "enum":["columns","rows","left","right","grid"],
-                    "description":"For split. columns: 2–4 left to right. rows: 2 top to bottom. left: large left, upper right, lower right. right: upper left, large right, lower left. grid: 4 in a square, top row then bottom row. Omit for the saved layout."},
+                "layout": {"type":"string", "enum":["columns","rows","left","right","grid","top"],
+                    "description":"For 2–5 panes use columns or rows. For 3–5 also use grid (top row first), left, right (second pane large) or top. Omit for the saved layout."},
                 "panes": {"type":"array","minItems":2,"maxItems":MAX_SPLIT,
                     "description":"For split: one entry per position. Give exactly one of url (new tab) or tab (existing id) in each.",
                     "items":{"type":"object","additionalProperties":false,"properties":{
@@ -191,7 +191,7 @@ fn split_request(input: &Value) -> Result<TabOp, String> {
             }
             panes
         }
-        _ => return Err("For split, provide either panes or tabs with 2 to 4 entries.".into()),
+        _ => return Err("For split, provide either panes or tabs with 2 to 5 entries.".into()),
     };
     let choices = SplitLayout::choices(panes.len());
     let layout = match input.get("layout") {
@@ -246,7 +246,7 @@ impl Tool for ViewTabs {
         "browser_view_tabs"
     }
     fn description(&self) -> &'static str {
-        "Look at several open tabs at once without switching to them: for each tab id (1 to 4, from \
+        "Look at several open tabs at once without switching to them: for each tab id (1 to 5, from \
          browser_tabs), a screenshot of what it shows plus its title, address and text. Use it to compare \
          pages open side by side, or to check another tab while you work in yours. It doesn't change which tab \
          the user sees or which tab your other tools act on. Sensitive fields are masked in the screenshots."
@@ -368,9 +368,9 @@ mod tests {
 
     #[test]
     fn split_accepts_exactly_the_picker_layouts_in_order() {
-        for n in 2..=4 {
+        for n in 2..=MAX_SPLIT {
             let ids: Vec<_> = (1..=n).rev().collect();
-            for name in ["rows", "columns", "left", "right", "grid", "unknown"] {
+            for name in ["rows", "columns", "left", "right", "grid", "top", "unknown"] {
                 let result = split_request(&json!({"tabs":ids, "layout":name}));
                 let valid = SplitLayout::choices(n).iter().any(|(l, _)| l.name() == name);
                 assert_eq!(result.is_ok(), valid, "{n} {name}");
@@ -413,7 +413,8 @@ mod tests {
     fn tab_ids_are_checked() {
         assert_eq!(tab_ids(&json!([3, 5, 3]), 2).unwrap(), vec![3, 5]);
         assert!(tab_ids(&json!([3]), 2).is_err());
-        assert!(tab_ids(&json!([1, 2, 3, 4, 5]), 1).is_err());
+        assert!(tab_ids(&json!([1, 2, 3, 4, 5]), 1).is_ok());
+        assert!(tab_ids(&json!([1, 2, 3, 4, 5, 6]), 1).is_err());
         assert!(tab_ids(&json!(["3"]), 1).is_err());
         assert!(tab_ids(&json!(7), 1).is_err());
     }

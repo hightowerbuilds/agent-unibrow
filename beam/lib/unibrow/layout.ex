@@ -13,7 +13,7 @@ defmodule Unibrow.Layout do
       when is_list(urls) and length(urls) in 1..@limit and is_integer(active) and is_list(split) do
     count = length(urls)
 
-    if active in 0..(count - 1) and length(split) in [0, 2, 3, 4] and Enum.uniq(split) == split and
+    if active in 0..(count - 1) and length(split) in [0, 2, 3, 4, 5] and Enum.uniq(split) == split and
          Enum.all?(split, &(is_integer(&1) and &1 in 0..(count - 1))) do
       {:ok, %{"urls" => Enum.map(urls, &safe_url/1), "active" => active, "split" => split}}
     else

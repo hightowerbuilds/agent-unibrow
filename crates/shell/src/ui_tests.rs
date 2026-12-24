@@ -79,6 +79,57 @@ fn traced(shell: &Entity<Shell>, cx: &mut VisualTestContext, text: &str) -> usiz
 }
 
 #[gpui::test]
+fn joined_tabs_keep_the_group_and_layout_controls_fit_narrow_windows(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
+    cx.simulate_resize(size(px(1400.), px(900.)));
+    let browser = shell.read_with(cx, |s, _| s.chat.browser.clone());
+    browser.update(cx, |pane, cx| pane.test_tabs(6, cx));
+    let session = |cx: &mut VisualTestContext| {
+        browser.read_with(cx, |b, _| serde_json::to_value(b.session()).unwrap())
+    };
+    let toggle = |cx: &mut VisualTestContext, tab| {
+        let at = bounds(cx, tab).center();
+        cx.simulate_click(at, Modifiers { control: true, ..Default::default() });
+        cx.run_until_parked();
+    };
+
+    toggle(cx, "browser-tab-1");
+    click(cx, "icon:Stacked rows");
+    assert_eq!(session(cx)["layouts"][0], "Rows");
+    click(cx, "browser-tab-2");
+    click(cx, "icon:Join group");
+    assert_eq!(session(cx)["split"], serde_json::json!([0, 1, 2]));
+    click(cx, "icon:Large left");
+    toggle(cx, "browser-tab-3");
+    toggle(cx, "browser-tab-4");
+    toggle(cx, "browser-tab-5");
+    assert_eq!(session(cx)["split"], serde_json::json!([0, 1, 2, 3, 4]));
+    for width in [1400., 890.] {
+        cx.simulate_resize(size(px(width), px(900.)));
+        let area = bounds(cx, "browser-pane");
+        for (button, layout) in [
+            ("icon:Columns", "Columns"), ("icon:Large left", "Left"), ("icon:Large right", "Right"),
+            ("icon:Large top", "Top"), ("icon:Stacked rows", "Rows"), ("icon:Grid", "Grid"),
+        ] {
+            let rect = bounds(cx, button);
+            assert!(rect.left() >= area.left() && rect.right() <= area.right());
+            click(cx, button);
+            assert_eq!(session(cx)["layouts"][3], layout);
+        }
+    }
+    let grid = browser.read_with(cx, |b, _| b.selected_layout_focus());
+    cx.update(|window, _| grid.focus(window));
+    cx.simulate_keystrokes("left");
+    assert_eq!(session(cx)["layouts"][3], "Rows");
+    cx.simulate_keystrokes("right");
+    assert_eq!(session(cx)["layouts"][3], "Grid");
+    click(cx, "icon:Remove from split view");
+    assert_eq!(session(cx)["split"].as_array().unwrap().len(), 4);
+    assert_eq!(session(cx)["layouts"][1], "Left");
+}
+
+#[gpui::test]
 fn trial_notes_stay_in_the_trace_and_never_become_keys_or_prompts(cx: &mut TestAppContext) {
     let _serial = serial();
     let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
