@@ -186,12 +186,13 @@ wrap_render_handler! {
             if buffer.is_null() || width <= 0 || height <= 0 {
                 return;
             }
+            let mut s = self.handler.state.borrow_mut();
+            if s.suppress_paints { return; }
             let len = width as usize * height as usize * 4;
             // SAFETY: CEF guarantees `buffer` holds width*height BGRA pixels
             // for the duration of this call.
             let pixels = unsafe { std::slice::from_raw_parts(buffer, len) };
             let frame = PixelFrame { width: width as u32, height: height as u32, bgra: pixels.to_vec() };
-            let mut s = self.handler.state.borrow_mut();
             if type_ == PaintElementType::from(cef::sys::cef_paint_element_type_t::PET_VIEW) {
                 #[cfg(debug_assertions)]
                 {

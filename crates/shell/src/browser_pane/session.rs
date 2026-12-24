@@ -54,6 +54,9 @@ impl Session {
 }
 
 fn saved_indices(count: usize, active: usize, split: &[usize]) -> Vec<usize> {
+    if count <= TAB_LIMIT {
+        return (0..count).collect();
+    }
     // Keep the active page and all visible panes even for very large sessions.
     let mut indices = vec![active];
     indices.extend_from_slice(split);
@@ -74,16 +77,21 @@ fn saved_indices(count: usize, active: usize, split: &[usize]) -> Vec<usize> {
 
 impl BrowserPane {
     pub(crate) fn session(&self) -> Session {
+        self.session_with_url(|tab| Some(restorable(&tab.chrome.url)))
+            .expect("chrome addresses always have a restore fallback")
+    }
+
+    pub(super) fn session_with_url(&self, mut url: impl FnMut(&Tab) -> Option<String>) -> Option<Session> {
         let split: Vec<_> = self.split.iter().filter_map(|id| self.index_of(*id)).collect();
         let indices = saved_indices(self.tabs.len(), self.active, &split);
-        Session {
-            urls: indices.iter().map(|&i| restorable(&self.tabs[i].chrome.url)).collect(),
+        Some(Session {
+            urls: indices.iter().map(|&i| url(&self.tabs[i])).collect::<Option<_>>()?,
             muted: indices.iter().enumerate().filter_map(|(pos, &i)| self.tabs[i].view.is_audio_muted().then_some(pos)).collect(),
             active: indices.binary_search(&self.active).unwrap_or(0),
             split: split.iter().filter_map(|i| indices.binary_search(i).ok()).collect(),
             layouts: Some(self.layouts),
             clean: false,
-        }
+        })
     }
 
     pub(crate) fn restore(&mut self, state: &Session, cx: &mut Context<Self>) -> Result<(), String> {
@@ -94,7 +102,7 @@ impl BrowserPane {
         let mut ids = Vec::new();
         for (i, url) in state.urls.iter().enumerate() {
             let url = restorable(url);
-            match self.create_tab_view(&url, state.muted.contains(&i)) {
+            match self.user_tab_view(&url, state.muted.contains(&i)) {
                 Ok(view) => ids.push(self.add_tab(view, &url, false, None, cx)),
                 Err(e) => {
                     for id in ids.into_iter().rev() {

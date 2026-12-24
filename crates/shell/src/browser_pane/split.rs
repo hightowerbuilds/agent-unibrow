@@ -170,6 +170,9 @@ impl BrowserPane {
                 t.view.buffer_trial_paints(cell.is_some());
                 t.meter = cell.map(|_| beam::Meter::buffered());
             }
+            // Hidden pages need the new size only when they wake. Avoid
+            // Chromium relayout across every inactive tab during a resize.
+            if i != self.active && cell.is_none() && t.view.visibility() == Visibility::Hidden { continue; }
             let wanted = match cell {
                 Some((_, c)) => (c.w as i32, c.h as i32, pct),
                 None => (w, h, pct),
@@ -185,8 +188,9 @@ impl BrowserPane {
     /// last frame, so they show a fresh one (at the right size) next time.
     pub(super) fn screen_changed(&mut self, cx: &mut Context<Self>) {
         self.sync_visibility();
-        let shown: Vec<u32> = self.tabs.iter().map(|t| t.id).filter(|id| self.on_screen(*id)).collect();
-        for t in self.tabs.iter_mut().filter(|t| !shown.contains(&t.id)) {
+        let active = self.tabs.get(self.active).map(|t| t.id);
+        let split = self.split_shown().to_vec();
+        for t in self.tabs.iter_mut().filter(|t| Some(t.id) != active && !split.contains(&t.id)) {
             if let Some(old) = t.image.take() {
                 self.retired.push(old);
             }
@@ -218,8 +222,9 @@ impl BrowserPane {
         self.split = ids;
         if first != self.active {
             self.activate(first, cx);
+        } else {
+            self.screen_changed(cx);
         }
-        self.screen_changed(cx);
         Ok(())
     }
 

@@ -318,6 +318,8 @@ pub struct ViewState {
     #[cfg(feature = "gpu-probe")]
     pub(crate) sink: Option<Box<dyn texture::Sink>>,
     pub frame: Option<Frame>,
+    /// CEF may deliver paints already in flight after was_hidden(true).
+    pub(crate) suppress_paints: bool,
     /// Increments on every paint, so the UI can tell a new frame arrived.
     pub frame_seq: u64,
     /// Main view paints only. frame_seq includes popups and status updates.
@@ -548,13 +550,29 @@ pub struct WebView {
 impl WebView {
     /// Creates a page at `width` x `height` logical pixels.
     pub fn create(url: &str, width: i32, height: i32, scale: f32) -> Result<Self, String> {
-        Self::open_view(ViewState {
+        Self::open_view(Self::initial_state(url, width, height, scale))
+    }
+
+    fn initial_state(url: &str, width: i32, height: i32, scale: f32) -> ViewState {
+        ViewState {
             url: url.to_string(),
             width: width.max(1),
             height: height.max(1),
             scale: if scale > 0.0 { scale } else { 1.0 },
             ..Default::default()
-        })
+        }
+    }
+
+    /// A tab with a destination but no Chromium host. Showing or targeting
+    /// it uses the same wake-up path as an idle tab discarded for memory.
+    pub fn deferred(url: &str, width: i32, height: i32, scale: f32, muted: bool) -> Self {
+        let initial = ViewState {
+            loading: true,
+            discarded: true,
+            mute_requested: muted,
+            ..Self::initial_state(url, width, height, scale)
+        };
+        Self::from_parts(None, Rc::new(RefCell::new(initial)), Rc::default(), Rc::default())
     }
 
     #[cfg(feature = "gpu-probe")]
@@ -580,7 +598,7 @@ impl WebView {
         let cdp_pending: handlers::Pending = Rc::default();
         let cdp_events: handlers::Events = Rc::default();
         let live = Live::open(&url, &state, &cdp_pending, &cdp_events, VISIBLE_FRAME_RATE)?;
-        Ok(Self::with_live(live, state, cdp_pending, cdp_events))
+        Ok(Self::from_parts(Some(live), state, cdp_pending, cdp_events))
     }
 
     /// A popup page Chromium created for an opener (`window.open`).
@@ -591,20 +609,21 @@ impl WebView {
         events: handlers::Events,
     ) -> Self {
         let live = Live::attach(browser, &state, &pending, &events);
-        Self::with_live(live, state, pending, events)
+        Self::from_parts(Some(live), state, pending, events)
     }
 
-    fn with_live(live: Live, state: Rc<RefCell<ViewState>>, cdp_pending: handlers::Pending, cdp_events: handlers::Events) -> Self {
+    fn from_parts(live: Option<Live>, state: Rc<RefCell<ViewState>>, cdp_pending: handlers::Pending, cdp_events: handlers::Events) -> Self {
+        let visibility = if live.is_some() { Visibility::Shown } else { Visibility::Hidden };
         let view = Self {
-            live: RefCell::new(Some(live)),
+            live: RefCell::new(live),
             state,
             cdp_pending,
             cdp_events,
             cdp_next_id: Cell::new(1),
             idle: Cell::new(Idle::default()),
-            visibility: Cell::new(Visibility::Shown),
+            visibility: Cell::new(visibility),
         };
-        view.observe_web_audio();
+        if !view.is_discarded() { view.observe_web_audio(); }
         view
     }
 
@@ -784,6 +803,19 @@ impl WebView {
     pub fn navigate(&self, url: &str) {
         self.clear_crash();
         self.state.borrow_mut().load_error = None;
+        if self.is_discarded() {
+            // A user may submit the address before the tab has a renderer.
+            // Keep only the newest destination, even across a session save.
+            let mut s = self.state.borrow_mut();
+            s.url = url.to_string();
+            s.title.clear();
+            s.loading = true;
+            #[cfg(debug_assertions)]
+            { s.document_status = None; }
+            drop(s);
+            if self.visibility.get() != Visibility::Hidden { self.restore(); }
+            return;
+        }
         if let Some(frame) = self.browser().and_then(|b| b.main_frame()) {
             frame.load_url(Some(&CefString::from(url)));
         }
@@ -806,6 +838,10 @@ impl WebView {
     pub fn reload(&self) {
         let crashed = self.state.borrow().crashed.is_some();
         self.clear_crash();
+        if self.is_discarded() && self.visibility.get() != Visibility::Hidden {
+            self.restore();
+            return;
+        }
         let Some(b) = self.browser() else { return };
         if crashed {
             // Chromium may not keep a committed entry for a renderer that died
@@ -947,6 +983,16 @@ impl WebView {
         let mut idle = self.idle.get();
         idle.set_hidden(hidden, Instant::now());
         self.idle.set(idle);
+        {
+            let mut s = self.state.borrow_mut();
+            s.suppress_paints = hidden;
+            if hidden {
+                s.frame = None;
+                #[cfg(debug_assertions)]
+                { s.previous_paint = None; }
+                if let Some(popup) = &mut s.popup { popup.frame = None; }
+            }
+        }
         if let Some(h) = self.host() {
             match v {
                 Visibility::Shown => h.set_windowless_frame_rate(VISIBLE_FRAME_RATE),
@@ -1162,6 +1208,13 @@ impl WebView {
                 self.observe_web_audio();
                 if muted {
                     self.set_audio_muted(true);
+                    if !self.is_audio_muted() {
+                        self.discard();
+                        let mut s = self.state.borrow_mut();
+                        s.url = url;
+                        s.load_error = Some("Could not mute the tab. The page was not opened.".into());
+                        return;
+                    }
                     self.navigate(&url);
                 }
                 let mut s = self.state.borrow_mut();
@@ -1169,7 +1222,11 @@ impl WebView {
                 s.load_error = None;
                 s.loading = true;
             }
-            Err(e) => self.state.borrow_mut().load_error = Some(format!("couldn't reopen the tab: {e}")),
+            Err(e) => {
+                let mut s = self.state.borrow_mut();
+                s.loading = false;
+                s.load_error = Some(format!("couldn't reopen the tab: {e}"));
+            }
         }
     }
 
@@ -1432,7 +1489,11 @@ impl WebView {
 
     pub fn close(&self) {
         // Our close, not the page's.
-        self.state.borrow_mut().browser_id = 0;
+        {
+            let mut s = self.state.borrow_mut();
+            s.browser_id = 0;
+            s.suppress_paints = true;
+        }
         if let Some(h) = self.host() {
             h.close_browser(1);
         }
@@ -1517,6 +1578,45 @@ pub fn normalize_address(input: &str) -> String {
 mod tests {
     use super::{AuthRequest, Idle, next_zoom, normalize_address, zoom_factor, zoom_level_for};
     use std::time::{Duration, Instant};
+
+    #[test]
+    fn deferred_tab_keeps_the_last_navigation_without_starting_cef() {
+        let view = super::WebView::deferred("about:blank", 0, 0, 0., true);
+        assert!(view.is_audio_muted());
+        assert_eq!(view.visibility(), super::Visibility::Hidden);
+        assert_eq!(view.state().width, 1);
+        view.set_visibility(super::Visibility::Hidden);
+        view.navigate("https://example.org/one");
+        view.navigate("https://example.org/two");
+        view.set_audio_muted(false);
+        assert!(view.is_discarded());
+        assert!(!view.is_audio_muted());
+        let s = view.state();
+        assert_eq!(s.url, "https://example.org/two");
+        assert!(s.loading && s.discarded && s.frame.is_none());
+        #[cfg(debug_assertions)]
+        assert_eq!((s.document, s.document_status), (0, None));
+    }
+
+    #[test]
+    fn hidden_tab_releases_queued_page_and_popup_paints() {
+        let view = super::WebView::deferred("about:blank", 1, 1, 1., false);
+        let frame = super::Frame { width: 1, height: 1, bgra: vec![0; 4] };
+        {
+            let mut s = view.state.borrow_mut();
+            s.frame = Some(frame.clone());
+            #[cfg(debug_assertions)]
+            { s.previous_paint = Some(frame.clone()); }
+            s.popup = Some(super::PopupLayer { x: 0, y: 0, width: 1, height: 1, frame: Some(frame), frame_seq: 1 });
+        }
+        view.set_hidden(true);
+        let s = view.state();
+        assert!(s.suppress_paints);
+        assert!(s.frame.is_none());
+        assert!(s.popup.as_ref().unwrap().frame.is_none());
+        #[cfg(debug_assertions)]
+        assert!(s.previous_paint.is_none());
+    }
 
     #[test]
     fn zoom_steps() {

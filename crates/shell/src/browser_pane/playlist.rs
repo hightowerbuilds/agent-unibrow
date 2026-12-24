@@ -167,7 +167,7 @@ impl BrowserPane {
             return;
         };
         let url = track.url.clone();
-        match self.open_tab(&url, true, cx) {
+        match self.open_live_tab(&url, cx) {
             Ok(tab) => {
                 self.playlist.tab = Some(tab);
                 self.playlist.expanded = true;

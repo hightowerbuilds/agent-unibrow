@@ -5,6 +5,34 @@ defmodule Unibrow.DesktopTest do
 
   @urls ["https://one.test/page", "https://two.test/"]
 
+  test "a slow workspace read stays single-flight and accepts only its own reply" do
+    port = make_ref()
+    state = %{port: port, poll: 11, closing: false}
+    assert {:noreply, ^state} = Desktop.handle_info(:sync, state)
+
+    reply = fn id -> {port, {:data, JSON.encode!(%{v: 2, id: id, result: "waiting"})}} end
+
+    assert_raise RuntimeError, "Unexpected desktop reply", fn ->
+      Desktop.handle_info(reply.(10), state)
+    end
+
+    assert {:noreply, %{poll: nil}} = Desktop.handle_info(reply.(11), state)
+    assert_receive :sync, 1_000
+  end
+
+  @tag :tmp_dir
+  test "an unexpected shell exit flushes the latest pending checkpoint", %{tmp_dir: root} do
+    port = make_ref()
+    Store.load(root)
+    row = Store.plan(nil, @urls)
+    state = %{port: port, checkpoint: make_ref(), root: root, row: row}
+
+    assert {:stop, {:shell_exit, 1}, %{checkpoint: nil}} =
+             Desktop.handle_info({port, {:exit_status, 1}}, state)
+
+    assert Store.load(root) == row
+  end
+
   test "agent status must match the requested permissions and protect pending reviews" do
     idle = %{
       "chat" => 1,

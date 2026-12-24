@@ -10,6 +10,56 @@ fn open_browser(url: &str, w: i32, h: i32, scale: f32) -> Result<WebView, String
 }
 use rail_browser::bridge::{PaneSource, SplitPane, SplitLayout};
 
+/// The strip and toolbar follow every selection. The pump wakes only the
+/// selection that survives a burst, without a timer or task for each tab.
+#[derive(Default)]
+pub(super) struct TabLoad {
+    selection: Option<(u32, Instant)>,
+    rapid: bool,
+}
+
+impl TabLoad {
+    fn select(&mut self, id: u32, now: Instant) {
+        if let Some((old, at)) = self.selection {
+            if old == id { return; }
+            self.rapid = now.duration_since(at) < Duration::from_millis(100);
+        }
+        self.selection = Some((id, now));
+    }
+
+    fn waiting(&self, id: u32, cold: bool, urgent: bool, now: Instant) -> bool {
+        let Some((selected, at)) = self.selection else { return false };
+        if urgent || selected != id { return false; }
+        // Even an isolated cold open should paint its chrome before CEF
+        // starts. A live tab only waits during rapid switching.
+        let ms = if cold { 100 } else if self.rapid { 32 } else { 0 };
+        now.duration_since(at) < Duration::from_millis(ms)
+    }
+}
+
+#[test]
+fn tab_load_only_wakes_the_settled_selection() {
+    let mut load = TabLoad::default();
+    let start = Instant::now();
+    let at = |ms| start + Duration::from_millis(ms);
+    load.select(1, start);
+    assert!(!load.waiting(1, false, false, start));
+    for i in 2..=102 {
+        let now = at(i as u64 * 10);
+        load.select(i, now);
+        assert!(load.waiting(i, true, false, now));
+        assert!(load.waiting(i, false, false, now));
+        assert!(!load.waiting(i, true, true, now));
+    }
+    load.select(102, at(1050)); // re-focusing must not postpone wake-up
+    assert!(!load.waiting(102, false, false, at(1052)));
+    assert!(load.waiting(102, true, false, at(1119)));
+    assert!(!load.waiting(102, true, false, at(1120)));
+    load.select(103, at(1300));
+    assert!(!load.waiting(103, false, false, at(1300)));
+    assert!(load.waiting(103, true, false, at(1300)));
+}
+
 impl BrowserPane {
     /// Picks up tab `i`'s new frame, if it painted one. The focused tab's
     /// also goes to a pending screenshot. Returns whether anything changed.
@@ -81,9 +131,17 @@ impl BrowserPane {
         let active_id = self.tabs.get(self.active).map(|t| t.id);
         let split_visible = !self.split_shown().is_empty();
         for t in self.tabs.iter_mut() {
+            if t.view.is_discarded() {
+                let muted = t.view.is_audio_muted();
+                changed |= t.audio.muted != muted;
+                t.audio.muted = muted;
+                continue;
+            }
             // Zoom: the level the user chose for this site this session.
             // Re-applied when Chromium resets it (a navigation to another site).
-            let want = self.site_zoom.get(&zoom_key(&t.chrome.url)).copied().unwrap_or(0.0);
+            let want = if self.site_zoom.is_empty() { 0.0 } else {
+                self.site_zoom.get(&zoom_key(&t.chrome.url)).copied().unwrap_or(0.0)
+            };
             let have = t.view.zoom_level();
             // While a navigation is committing Chromium may not take the
             // level at once; don't ask again on every tick.
@@ -138,7 +196,7 @@ impl BrowserPane {
             let visible_web = (Some(t.id) == active_id || (split_visible && self.split.contains(&t.id)))
                 && (t.chrome.url.starts_with("https://") || t.chrome.url.starts_with("http://"));
             if due && (t.audio.audible || t.audio.available || visible_web || self.playlist.tab == Some(t.id))
-                && !t.view.is_discarded() && !t.audio.checking && t.chrome.dialog.is_none() {
+                && !t.audio.checking && t.chrome.dialog.is_none() {
                 t.audio.checking = true;
                 t.audio.last_check = Some(now);
                 let args = serde_json::json!({"expression": format!("({MEDIA_JS})('read')"), "awaitPromise": true, "returnByValue": true});
@@ -287,27 +345,50 @@ impl BrowserPane {
     /// agent's tab, while it works there, and tabs it's looking at stay live
     /// off screen; every other tab is hidden.
     pub(super) fn sync_visibility(&self) {
-        let working = if self.agent_busy { self.agent_index() } else { None };
+        let working = if self.agent_busy && !self.agent_tab_gone { self.agent_index() } else { None };
+        let split = self.split_shown();
+        let now = Instant::now();
         for (i, t) in self.tabs.iter().enumerate() {
-            let v = if self.on_screen(t.id) {
+            let targeted = Some(i) == working || self.peeked.contains_key(&t.id);
+            let v = if i == self.active || split.contains(&t.id) {
                 // Behind the sidebar tab: live, but not on screen.
                 if self.sidebar_shown && self.sidebar_tab.is_some() { Visibility::Working } else { Visibility::Shown }
-            } else if Some(i) == working || self.peeked.contains_key(&t.id) {
+            } else if targeted {
                 Visibility::Working
             } else {
                 Visibility::Hidden
             };
-            if t.view.visibility() != v {
-                debug(|| format!("tab {} is now {v:?}", t.id));
-            }
+            let was = t.view.visibility();
+            if was == v { continue; }
+            let urgent = targeted || !split.is_empty() || self.playlist.tab == Some(t.id);
+            if was == Visibility::Hidden && self.tab_load.waiting(t.id, t.view.is_discarded(), urgent, now) { continue; }
+            debug(|| format!("tab {} is now {v:?}", t.id));
             t.view.set_visibility(v);
+            if i == self.active && v == Visibility::Shown && self.page_focused {
+                t.view.set_focus(true);
+            }
         }
     }
 
     /// Opens a tab at `url`. Background tabs start hidden.
     pub(super) fn open_tab(&mut self, url: &str, activate: bool, cx: &mut Context<Self>) -> Result<u32, String> {
-        let view = self.create_tab_view(url, false)?;
+        let view = self.user_tab_view(url, false)?;
         Ok(self.add_tab(view, url, activate, None, cx))
+    }
+
+    pub(super) fn user_tab_view(&self, url: &str, muted: bool) -> Result<WebView, String> {
+        #[cfg(debug_assertions)]
+        if self.desktop_port {
+            let (w, h, scale) = self.size.ok_or("The browser isn't laid out yet.")?;
+            return Ok(WebView::deferred(url, w, h, scale, muted));
+        }
+        self.create_tab_view(url, muted)
+    }
+
+    /// Startup and playlist playback need a real host immediately.
+    pub(super) fn open_live_tab(&mut self, url: &str, cx: &mut Context<Self>) -> Result<u32, String> {
+        let view = self.create_tab_view(url, false)?;
+        Ok(self.add_tab(view, url, true, None, cx))
     }
 
     // Mute the native tab before the first website request. This also
@@ -333,7 +414,8 @@ impl BrowserPane {
         if let Some(chosen) = agent {
             self.agent_tab = Some(AgentTab { id, chosen });
         }
-        let chrome = Chrome { url: url.to_string(), ..Default::default() };
+        let deferred = view.is_discarded();
+        let chrome = Chrome { url: url.to_string(), loading: deferred, ..Default::default() };
         let muted = view.is_audio_muted();
         self.tabs.push(Tab {
             #[cfg(debug_assertions)]
@@ -358,7 +440,9 @@ impl BrowserPane {
         if activate {
             self.activate(self.tabs.len() - 1, cx);
         } else {
-            self.sync_visibility();
+            // Restored placeholders already start hidden. No need to walk
+            // the whole session on every insertion.
+            if !deferred || agent.is_some() || self.tabs.len() == 1 { self.sync_visibility(); }
             cx.notify();
         }
         id
@@ -374,8 +458,7 @@ impl BrowserPane {
     /// A link on tab `from` asked for a new tab.
     pub(super) fn open_tab_from(&mut self, from: u32, url: &str, foreground: bool, cx: &mut Context<Self>) -> Result<u32, String> {
         let (show, follow) = self.placement_for(from, foreground);
-        let (w, h, scale) = self.size.ok_or("The browser isn't laid out yet.")?;
-        let view = open_browser(url, w, h, scale)?;
+        let view = if follow { self.create_tab_view(url, false)? } else { self.user_tab_view(url, false)? };
         let agent = self.agent_tab.filter(|_| follow).map(|a| a.chosen);
         let id = self.add_tab(view, url, show, agent, cx);
         debug(|| format!("tab {id} opened from tab {from} ({url}) shown {show} agent's {follow}"));
@@ -431,6 +514,7 @@ impl BrowserPane {
         if index != self.active {
             self.cancel_manual();
             self.cancel_composition();
+            if self.page_focused && let Some(old) = self.view() { old.set_focus(false); }
         }
         // Leaving a tab ends its fullscreen video.
         if index != self.active
@@ -439,10 +523,20 @@ impl BrowserPane {
         {
             old.view.exit_fullscreen();
         }
+        self.present_tab(index, index != self.active || self.tabs.len() == 1, cx);
+    }
+
+    fn present_tab(&mut self, index: usize, switched: bool, cx: &mut Context<Self>) {
         self.close_menu(cx);
         self.nav_menu = None;
         self.tab_menu = None;
         self.active = index;
+        // An already-visible split pane won't get a visibility transition.
+        if switched && self.page_focused && self.tabs[index].view.visibility() == Visibility::Shown {
+            self.tabs[index].view.set_focus(true);
+        }
+        #[cfg(debug_assertions)]
+        if self.desktop_port { self.tab_load.select(self.tabs[index].id, Instant::now()); }
         // Tabs that left the screen drop their frames; the new tab shows
         // its next one.
         self.screen_changed(cx);
@@ -456,6 +550,9 @@ impl BrowserPane {
         if !self.editing_address {
             let url = self.chrome.shown_url();
             self.address.update(cx, |a, cx| a.set_text(&url, cx));
+        } else if switched {
+            let url = self.chrome.shown_url();
+            self.address.update(cx, |a, cx| a.set_text_selected(&url, cx));
         }
         cx.notify();
     }
@@ -475,7 +572,16 @@ impl BrowserPane {
             self.nav_menu = None;
         }
         if self.playlist.tab == Some(id) { self.playlist = Default::default(); }
-        self.tabs.remove(index); // dropping the WebView closes its page
+        if closing_active {
+            self.cancel_manual();
+            self.cancel_composition();
+        }
+        if self.pressed == Some(id) { self.pressed = None; }
+        let mut closed = self.tabs.remove(index);
+        // Hand the window every texture it might still have in its atlas.
+        self.retired.extend(closed.image.take());
+        self.retired.extend(closed.favicon.take());
+        drop(closed);
         self.split_forget(id);
         self.peeked.remove(&id);
         // A popup that closes hands the agent back to the page that opened
@@ -501,9 +607,10 @@ impl BrowserPane {
             // pane of a split, to another pane.
             let pane = sibling.and_then(|s| self.index_of(s));
             let next = opener.and_then(|o| self.index_of(o)).or(pane).unwrap_or(self.active);
-            self.activate(next, cx);
+            self.present_tab(next, true, cx);
+        } else {
+            self.screen_changed(cx);
         }
-        self.screen_changed(cx);
     }
 
     pub(super) fn index_of(&self, id: u32) -> Option<usize> {
@@ -659,14 +766,14 @@ impl BrowserPane {
     /// Has open home pages fetch their data again (homepage H2.3): the app
     /// pushes, the page doesn't poll.
     pub fn refresh_home(&self) {
-        for t in self.tabs.iter().filter(|t| rail_browser::app_pages::is_app_page(&t.chrome.url)) {
+        for t in self.tabs.iter().filter(|t| !t.view.is_discarded() && rail_browser::app_pages::is_app_page(&t.chrome.url)) {
             drop(t.view.evaluate("window.home && window.home.refresh()"));
         }
     }
 
     /// Update the built-in page without dropping an unfinished Ask draft.
     pub(crate) fn refresh_home_theme(&self) {
-        for t in self.tabs.iter().filter(|t| rail_browser::app_pages::is_app_page(&t.chrome.url)) {
+        for t in self.tabs.iter().filter(|t| !t.view.is_discarded() && rail_browser::app_pages::is_app_page(&t.chrome.url)) {
             drop(t.view.evaluate(r#"document.querySelector('link[href^="/theme.css"]')?.setAttribute('href', '/theme.css?' + Date.now())"#));
         }
     }
@@ -710,7 +817,7 @@ impl BrowserPane {
             .children(self.tabs.iter().enumerate().map(|(i, t)| {
                 let active = i == self.active && !self.sidebar_shown;
                 let title = if t.chrome.title.is_empty() {
-                    if t.chrome.loading { "Loading…".to_string() } else { t.chrome.url.clone() }
+                    if t.chrome.loading && !t.view.is_discarded() { "Loading…".to_string() } else { t.chrome.url.clone() }
                 } else {
                     t.chrome.title.clone()
                 };

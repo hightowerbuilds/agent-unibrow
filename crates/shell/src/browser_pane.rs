@@ -539,6 +539,7 @@ pub struct BrowserPane {
     tabs: Vec<Tab>,
     background: Vec<BgPage>,
     active: usize,
+    tab_load: tabs::TabLoad,
     /// The tab the agent works in, if not the active one (3.1).
     agent_tab: Option<AgentTab>,
     /// The user closed the tab the agent was working in this turn: its
@@ -629,6 +630,7 @@ pub struct BrowserPane {
     fullscreen: bool,
     window_fullscreened: bool,
     page_focus: FocusHandle,
+    page_focused: bool,
     _pump: Task<()>,
     _subscriptions: Vec<Subscription>,
 }
@@ -676,11 +678,13 @@ impl BrowserPane {
                 this.address.update(cx, |a, cx| a.set_text(&url, cx));
             }),
             cx.on_focus(&page_focus, window, |this, _, _| {
+                this.page_focused = true;
                 if let Some(v) = this.view() {
                     v.set_focus(true);
                 }
             }),
             cx.on_blur(&page_focus, window, |this, _, _| {
+                this.page_focused = false;
                 this.cancel_composition();
                 if let Some(v) = this.view() {
                     v.set_focus(false);
@@ -724,6 +728,7 @@ impl BrowserPane {
             tabs: Vec::new(),
             background: Vec::new(),
             active: 0,
+            tab_load: tabs::TabLoad::default(),
             agent_tab: None,
             agent_tab_gone: false,
             nav_menu: None,
@@ -781,6 +786,7 @@ impl BrowserPane {
             fullscreen: false,
             window_fullscreened: false,
             page_focus,
+            page_focused: false,
             _pump: pump,
             _subscriptions: subscriptions,
         }
@@ -836,7 +842,7 @@ impl BrowserPane {
         self.size = Some((w, h, scale));
         if self.tabs.is_empty() {
             let start = std::env::var("UNIBROW_START_URL").unwrap_or_else(|_| crate::preferences::homepage());
-            if let Err(e) = self.open_tab(&start, true, cx) {
+            if let Err(e) = self.open_live_tab(&start, cx) {
                 self.unavailable = Some(e);
                 cx.notify();
                 return;
@@ -855,6 +861,7 @@ impl BrowserPane {
         let mut popups = Vec::new();
         let mut closed = Vec::new();
         for t in &self.tabs {
+            if t.view.is_discarded() { continue; }
             opens.extend(t.view.take_new_tab_requests().into_iter().map(|(url, fg)| (t.id, url, fg)));
             popups.extend(t.view.take_new_popups().into_iter().map(|v| (t.id, v)));
             if t.view.closed_by_page() {
@@ -919,6 +926,13 @@ impl BrowserPane {
                 }
             };
             let view = target.map(|i| &self.tabs[i].view);
+            if let Some(v) = view
+                && v.is_discarded()
+                && matches!(req, Request::Cdp { tab: None, .. } | Request::State { tab: None, .. }
+                    | Request::Nav { .. } | Request::SavePdf { .. })
+            {
+                v.set_visibility(Visibility::Working);
+            }
             match req {
                 Request::Cdp { tab: Some(id), method, params, reply } => match self.tabs.iter().find(|t| t.id == id) {
                     Some(t) => t.view.cdp(&method, params, reply),
@@ -933,7 +947,13 @@ impl BrowserPane {
                     }
                 },
                 Request::Navigate { url, reply } => {
-                    let r = view.map(|v| v.navigate(&url)).ok_or_else(gone);
+                    let r = view.map(|v| {
+                        // Replace a deferred destination before starting Chromium.
+                        v.navigate(&url);
+                        if v.is_discarded() && v.visibility() == Visibility::Hidden {
+                            v.set_visibility(Visibility::Working);
+                        }
+                    }).ok_or_else(gone);
                     let _ = reply.send(r);
                 }
                 Request::Nav { action, reply } => {
@@ -1183,6 +1203,16 @@ impl BrowserPane {
         for t in self.tabs.iter_mut() {
             let chrome = {
                 let s = t.view.state();
+                if s.discarded && s.loading {
+                    // A pending address is session state, not a visit yet.
+                    if t.chrome.url != s.url || !t.chrome.loading {
+                        t.chrome = Chrome { url: s.url.clone(), loading: true, ..Default::default() };
+                        t.recorded = false;
+                        t.loaded = false;
+                        changed = true;
+                    }
+                    continue;
+                }
                 Chrome {
                     url: s.url.clone(),
                     title: s.title.clone(),
@@ -1327,9 +1357,6 @@ impl BrowserPane {
     // --------------------------------------------------------- views
 
     fn page(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
-        for old in self.retired.drain(..) {
-            let _ = window.drop_image(old);
-        }
         let geometry = self.geometry.clone();
         let split = !self.split_shown().is_empty();
         // Keep requesting presentation for the continuous trial, including solo transitions.
@@ -1510,6 +1537,9 @@ impl Focusable for BrowserPane {
 
 impl Render for BrowserPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        for old in self.retired.drain(..) {
+            let _ = window.drop_image(old);
+        }
         if self.sidebar_overlay.as_ref().is_none_or(|overlay| overlay.width == 0.) {
             for strip in self.backdrops.drain(..) {
                 let _ = window.drop_image(strip.image);

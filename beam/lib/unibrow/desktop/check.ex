@@ -1,5 +1,5 @@
 defmodule Unibrow.Desktop.Check do
-  @moduledoc "Two real browser launches against disposable loopback pages."
+  @moduledoc "Real browser launches against disposable loopback pages."
   alias Unibrow.Desktop
 
   def run(exe) do
@@ -71,8 +71,22 @@ defmodule Unibrow.Desktop.Check do
         %{"active" => 0, "split" => []} = Desktop.state(pid).row["session"]
       end)
 
+      # With no split, only the selected tab should have a renderer. A
+      # background navigation replaces its destination without a request.
+      launch(root, exe, fn pid ->
+        [a, c] = first.row["keys"]
+        %{row: %{"keys" => [^a, ^c]}, docs: [_, 0]} = Desktop.state(pid)
+        replacement = base <> "/replacement"
+        :ok = Desktop.command(pid, {:navigate, c, replacement})
+        %{docs: [_, 0], row: %{"session" => %{"urls" => [_, ^replacement]}}} = Desktop.state(pid)
+        :ok = Desktop.command(pid, {:focus, c})
+        # The first page might still be deferred if we switched immediately.
+        :ok = Desktop.command(pid, {:split, [a, c], "Rows"})
+        wait(pid, [base <> "/first", replacement])
+      end)
+
       IO.puts(
-        "Desktop check passed · HTTP navigation, focus, close, history, layout and stable tab identities across restart"
+        "Desktop check passed · HTTP navigation, focus, close, history, layout and lazy restore with stable tab identities"
       )
     after
       :gen_tcp.close(socket)

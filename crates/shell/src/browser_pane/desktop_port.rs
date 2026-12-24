@@ -120,12 +120,11 @@ impl BrowserPane {
         if self.tabs.is_empty() || self.tabs.len() > 100 {
             return None;
         }
-        let mut session = self.session();
         // During startup the native view may still show an interim blank.
         // Never checkpoint a half-restored set of tabs.
-        let mut docs = Vec::new();
-        let mut status = Vec::new();
-        for (t, url) in self.tabs.iter().zip(&mut session.urls) {
+        let mut docs = Vec::with_capacity(self.tabs.len());
+        let mut status = Vec::with_capacity(self.tabs.len());
+        let session = self.session_with_url(|t| {
             let state = t.view.state();
             if state.document == 0 && state.url.is_empty() {
                 return None;
@@ -133,10 +132,13 @@ impl BrowserPane {
             docs.push(state.document);
             let good = !state.loading && state.load_error.is_none() && state.crashed.is_none();
             status.push(if good { state.document_status } else { None });
-            if state.document != 0 && !state.url.is_empty() {
-                *url = session::restorable(&state.url);
-            }
-        }
+            let raw = if (state.document != 0 || t.view.is_discarded()) && !state.url.is_empty() {
+                &state.url
+            } else {
+                &t.chrome.url
+            };
+            Some(session::restorable(raw))
+        })?;
         Some(Snapshot {
             session,
             ids: self.tabs.iter().map(|t| t.id).collect(),
@@ -261,6 +263,30 @@ impl Controller {
     }
 }
 
+type Job = (Request, mpsc::Sender<Value>);
+
+// A busy UI can miss a checkpoint poll. Closing the sender on a timeout
+// used to route that normal backpressure through the window exit path.
+// Permit just one queued request. A late reply goes to its own dropped
+// receiver, so it cannot satisfy a different poll or mutation.
+fn forward(tx: &async_channel::Sender<Job>, req: Request, timeout: Duration) -> Option<Value> {
+    let polling = matches!(req.op, Op::Read);
+    let (send, recv) = mpsc::channel();
+    match tx.try_send((req, send)) {
+        Ok(()) => (),
+        Err(async_channel::TrySendError::Full(_)) => {
+            return Some(if polling { json!("waiting") } else { json!("stale") });
+        }
+        Err(async_channel::TrySendError::Closed(_)) => return None,
+    }
+    match recv.recv_timeout(timeout) {
+        Ok(reply) => Some(reply),
+        Err(mpsc::RecvTimeoutError::Timeout) if polling => Some(json!("waiting")),
+        // A mutation with an unknown outcome must never be retried.
+        Err(_) => None,
+    }
+}
+
 pub(crate) fn listen(window: &mut Window, cx: &mut Context<Shell>) {
     window.set_window_title(if router::instance::beam_connected() {
         "Agent Unibrow · Elixir workspace · Connected"
@@ -278,11 +304,8 @@ pub(crate) fn listen(window: &mut Window, cx: &mut Context<Shell>) {
                 let _ = write(previous, json!("stopping"));
                 break;
             }
-            let (send, recv) = mpsc::channel::<Value>();
-            if tx.send_blocking((req, send)).is_err() {
-                break;
-            }
-            let Ok(result) = recv.recv_timeout(Duration::from_secs(10)) else {
+            let timeout = if matches!(req.op, Op::Read) { 2 } else { 10 };
+            let Some(result) = forward(&tx, req, Duration::from_secs(timeout)) else {
                 break;
             };
             if write(previous, result).is_err() {
@@ -315,6 +338,28 @@ pub(crate) fn listen(window: &mut Window, cx: &mut Context<Shell>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn a_stalled_poll_does_not_close_the_desktop_or_replay_commands() {
+        let (tx, rx) = async_channel::bounded(1);
+        let req = |id, op| Request { v: 2, id, revision: 1, op };
+        assert_eq!(forward(&tx, req(1, Op::Read), Duration::ZERO), Some(json!("waiting")));
+        assert_eq!(forward(&tx, req(2, Op::Read), Duration::ZERO), Some(json!("waiting")));
+        assert_eq!(forward(&tx, req(3, Op::Close { id: 1 }), Duration::ZERO), Some(json!("stale")));
+        let (poll, late) = rx.try_recv().unwrap();
+        assert_eq!(poll.id, 1);
+        assert!(late.send(json!("old")).is_err());
+        assert!(rx.is_empty());
+        std::thread::scope(|s| {
+            s.spawn(|| {
+                let (poll, reply) = rx.recv_blocking().unwrap();
+                assert_eq!(poll.id, 4);
+                reply.send(json!("unchanged")).unwrap();
+            });
+            assert_eq!(forward(&tx, req(4, Op::Read), Duration::from_secs(2)), Some(json!("unchanged")));
+        });
+        drop(rx);
+        assert_eq!(forward(&tx, req(5, Op::Read), Duration::ZERO), None);
+    }
     #[test]
     fn desktop_protocol_is_bounded_and_versioned() {
         let bytes = br#"{"v":2,"id":3,"revision":0,"op":"read"}"#;

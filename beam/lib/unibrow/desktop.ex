@@ -44,6 +44,9 @@ defmodule Unibrow.Desktop do
       mode: mode,
       agent: nil,
       row: nil,
+      checkpoint: nil,
+      synced: %{},
+      poll: nil,
       closing: false,
       limit: false
     }
@@ -123,25 +126,30 @@ defmodule Unibrow.Desktop do
   @impl true
   def handle_info(:sync, %{closing: true} = state), do: {:noreply, state}
 
-  def handle_info(:sync, state) do
-    next = sync(state)
-    schedule()
-    {:noreply, next}
+  # Background reads are asynchronous. A suspended shell can resume after
+  # any delay without accumulating polls or timing out the workspace.
+  def handle_info(:sync, %{poll: nil} = state) do
+    {:noreply, %{state | poll: send_request(state, "read")}}
+  end
+
+  def handle_info(:sync, state), do: {:noreply, state}
+
+  def handle_info(:checkpoint, state) do
+    {:noreply, flush_checkpoint(state)}
+  end
+
+  def handle_info({port, {:data, bytes}}, %{port: port, poll: id} = state) do
+    {:noreply, finish_poll(state, decode_reply(bytes, id))}
   catch
     {:final, snapshot} -> finish(state, snapshot)
   end
 
-  def handle_info({port, {:data, bytes}}, %{port: port} = state) do
-    %{"v" => 2, "id" => 0, "result" => %{"final" => snapshot}} = JSON.decode!(bytes)
-    finish(state, snapshot)
-  end
-
   def handle_info({port, {:exit_status, status}}, %{port: port} = state) do
-    {:stop, if(status == 0, do: :normal, else: {:shell_exit, status}), state}
+    {:stop, if(status == 0, do: :normal, else: {:shell_exit, status}), flush_checkpoint(state)}
   end
 
   defp finish(state, snapshot) do
-    next = reconcile(state, snapshot)
+    next = reconcile(state, snapshot) |> flush_checkpoint()
 
     receive do
       {port, {:exit_status, 0}} when port == state.port -> {:stop, :normal, next}
@@ -152,13 +160,19 @@ defmodule Unibrow.Desktop do
   end
 
   @impl true
-  def handle_call(:stop, _from, state) do
-    "stopping" = request(state, "stop")
-    {:reply, :ok, %{state | closing: true}}
-  end
-
   def handle_call(action, from, state) do
+    # Drain the one outstanding read before issuing a command. A mutation
+    # must use the revision that includes all preceding native gestures.
+    state =
+      if state.poll,
+        do: finish_poll(state, await_reply(state.port, state.poll, :pending_poll)),
+        else: state
+
     case action do
+      :stop ->
+        "stopping" = request(state, "stop")
+        {:reply, :ok, %{state | closing: true}}
+
       :state ->
         next = sync(state)
         {:reply, Map.take(next, [:row, :native, :docs, :status, :agent, :revision, :limit]), next}
@@ -175,13 +189,26 @@ defmodule Unibrow.Desktop do
         end
     end
   catch
+    :pending_poll ->
+      # No command was sent. Leave the poll in flight for handle_info,
+      # so a suspended desktop can't apply this command after caller timeout.
+      {:reply, {:error, :busy}, state}
+
     {:final, snapshot} ->
       GenServer.reply(from, {:error, :closed})
       finish(state, snapshot)
   end
 
-  defp sync(state) do
-    case request(state, "read") do
+  defp finish_poll(state, reply) do
+    next = sync_reply(%{state | poll: nil}, reply)
+    schedule()
+    next
+  end
+
+  defp sync(state), do: sync_reply(state, request(state, "read"))
+
+  defp sync_reply(state, reply) do
+    case reply do
       %{"revision" => rev, "snapshot" => snapshot} when rev > state.revision ->
         reconcile(%{state | revision: rev, limit: false}, snapshot)
 
@@ -195,7 +222,6 @@ defmodule Unibrow.Desktop do
       "unchanged" ->
         # Rebind workers that restarted without a document.
         bind_documents(state)
-        state
 
       _ ->
         raise "Invalid workspace revision"
@@ -269,9 +295,23 @@ defmodule Unibrow.Desktop do
         row: row
     }
 
-    bind_documents(next)
-    if row != state.row, do: Store.save(state.root, row)
-    next
+    next = bind_documents(next)
+    if row != state.row, do: schedule_checkpoint(next), else: next
+  end
+
+  # One bounded write per burst, always of the latest row. Don't reset the
+  # timer on every switch, or continuous navigation could starve recovery.
+  defp schedule_checkpoint(%{checkpoint: nil} = state) do
+    %{state | checkpoint: Process.send_after(self(), :checkpoint, 250)}
+  end
+
+  defp schedule_checkpoint(state), do: state
+
+  defp flush_checkpoint(%{checkpoint: nil} = state), do: state
+
+  defp flush_checkpoint(state) do
+    :ok = Store.save(state.root, state.row)
+    %{state | checkpoint: nil}
   end
 
   defp bind_documents(state) do
@@ -280,19 +320,30 @@ defmodule Unibrow.Desktop do
 
     by_key = Map.new(state.native, fn {id, key} -> {key, id} end)
 
-    for {key, doc} <- Enum.zip(state.row["keys"], state.docs), doc > 0 do
-      id = Map.fetch!(by_key, key)
+    # Avoid a synchronous round trip to every tab on every poll. A changed
+    # pid invalidates the cached binding even when the document is unchanged.
+    synced =
+      for {key, doc} <- Enum.zip(state.row["keys"], state.docs),
+          doc > 0,
+          pid = workers[key],
+          is_pid(pid),
+          reduce: %{} do
+        acc ->
+          id = Map.fetch!(by_key, key)
+          binding = {pid, id, doc}
 
-      # One atomic update per worker. If a worker is restarting the
-      # next poll sends it the current binding, even for unchanged pages.
-      if is_pid(workers[key]) do
-        case Workspace.sync(workers[key], state.epoch, id, doc) do
-          :ok -> :ok
-          {:error, :disconnected} -> :ok
-          _ -> raise "Document revision regressed"
-        end
+          if state.synced[key] == binding do
+            Map.put(acc, key, binding)
+          else
+            case Workspace.sync(pid, state.epoch, id, doc) do
+              :ok -> Map.put(acc, key, binding)
+              {:error, :disconnected} -> acc
+              _ -> raise "Document revision regressed"
+            end
+          end
       end
-    end
+
+    %{state | synced: synced}
   end
 
   @doc false
@@ -324,24 +375,35 @@ defmodule Unibrow.Desktop do
     end
   end
 
-  defp request(%{port: port, revision: rev}, op) do
+  defp request(state, op), do: await_reply(state.port, send_request(state, op), :command)
+
+  defp send_request(%{port: port, revision: rev}, op) do
     id = System.unique_integer([:positive, :monotonic])
     data = JSON.encode!(%{v: 2, id: id, revision: rev, op: op})
     if byte_size(data) > 1_048_576, do: raise("Workspace request too large")
     true = Port.command(port, data)
+    id
+  end
+
+  defp decode_reply(bytes, id) when byte_size(bytes) <= 1_048_576 do
+    case JSON.decode(bytes) do
+      {:ok, %{"v" => 2, "id" => ^id, "result" => result}} when is_integer(id) ->
+        result
+
+      {:ok, %{"v" => 2, "id" => 0, "result" => %{"final" => snapshot}}} ->
+        throw({:final, snapshot})
+
+      _ ->
+        raise "Unexpected desktop reply"
+    end
+  end
+
+  defp await_reply(port, id, kind) do
+    timeout = if kind == :pending_poll, do: 2_500, else: 12_000
 
     receive do
-      {^port, {:data, bytes}} when byte_size(bytes) <= 1_048_576 ->
-        case JSON.decode(bytes) do
-          {:ok, %{"v" => 2, "id" => ^id, "result" => result}} ->
-            result
-
-          {:ok, %{"v" => 2, "id" => 0, "result" => %{"final" => snapshot}}} ->
-            throw({:final, snapshot})
-
-          _ ->
-            raise "Unexpected desktop reply"
-        end
+      {^port, {:data, bytes}} ->
+        decode_reply(bytes, id)
 
       {^port, {:exit_status, 1}} ->
         raise "Shell failed or workspace already open"
@@ -349,7 +411,9 @@ defmodule Unibrow.Desktop do
       {^port, {:exit_status, status}} ->
         raise "Shell exited (#{status})"
     after
-      12_000 -> raise "Desktop command timed out. No command was retried."
+      timeout ->
+        if kind == :pending_poll, do: throw(:pending_poll)
+        raise "Desktop command timed out. No command was retried."
     end
   end
 
