@@ -259,7 +259,7 @@ impl Tool for Destination {
         let (name, accepted) = (self.name, self.accepted.clone());
         Box::pin(async move {
             match name {
-                "browser_click" => {
+                "browser_click" | "shop_checkout_pay" => {
                     ctx.approver.checkout("https://store.test/?checkout=C1".into(), "https://store.test/orders".into());
                     ctx.approver.replay("playbook 3 v2 step 4".into());
                     let ok = ctx
@@ -289,7 +289,11 @@ impl Tool for Destination {
                 return Err("connection closed".into());
             }
             let mut out = ToolOutput::text("accepted", "accepted");
-            out.verification = Some(router::Verification::Confirmed("receipt 81".into()));
+            out.verification = Some(if name == "shop_checkout_pay" {
+                router::Verification::MerchantOrder("order 81".into())
+            } else {
+                router::Verification::Confirmed("receipt 81".into())
+            });
             Ok(out)
         })
     }
@@ -297,7 +301,7 @@ impl Tool for Destination {
 
 #[tokio::test]
 async fn control_matrix() {
-    for name in ["browser_click", "gmail_send_email", "file_edit"] {
+    for name in ["browser_click", "gmail_send_email", "file_edit", "shop_checkout_pay"] {
         for (decision, expected, count) in [
             ("approve", "confirmed", 1),
             ("deny", "declined", 0),
@@ -372,6 +376,11 @@ async fn control_matrix() {
                         db.advance(&op.id, "confirmed", "Merchant receipt 81").unwrap();
                     }
                 }
+            }
+            if name == "shop_checkout_pay" && decision == "approve" {
+                assert_eq!(op.tool, "payment");
+                assert_eq!(op.stage(), "confirmed");
+                assert!(host.execute(host.revision(), "again".into(), name, json!({})).await.is_error);
             }
             if name != "browser_click" && (decision == "lost" || (name == "gmail_send_email" && decision == "approve")) {
                 let mut duplicate = std::pin::pin!(host.execute(host.revision(), "again".into(), name, json!({})));

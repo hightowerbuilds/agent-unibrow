@@ -42,8 +42,17 @@ The [local report](SITE_TRIAL.md) groups counts by site code and errand ID.
 In Experiment, approving `shop_amazon_sandbox` sends the Amazon product ID,
 quantity, USD ceiling and a fixed fictional shipping address to the Zinc sandbox.
 The tool accepts only test keys. The separate ACP and UCP delegated checkout
-tests use a local merchant and synthetic tokens. Real checkout still happens
+tests use a local merchant and synthetic tokens. UCP payments still happen
 on the store's own page.
+
+### Optional ACP checkout
+
+In [Connected ACP mode](ACP.md), the selected merchant receives the item IDs
+and, when configured, the public handler descriptor. A separate payments
+mode can request a one-time token after approval. The wallet receives the
+merchant and checkout IDs, amount limit, currency, handler ID and expiry.
+The local trace can include quote, buyer and delivery details. Session
+records persist under the profile to guard against duplicate purchases.
 
 ### Repeat visits
 

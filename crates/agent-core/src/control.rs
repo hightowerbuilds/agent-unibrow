@@ -303,6 +303,7 @@ impl Action {
         }
         let (stage, reason) = match result {
             Ok(out) => match &out.verification {
+                Some(Verification::MerchantOrder(detail)) => ("confirmed", detail.as_str()),
                 Some(Verification::Confirmed(_)) if self.payment => {
                     ("unknown", "Check the merchant receipt before retrying.")
                 }

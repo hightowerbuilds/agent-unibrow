@@ -509,6 +509,8 @@ impl Shell {
                     " · Local files"
                 } else if name.starts_with("gmail_") || name.starts_with("calendar_") {
                     ""
+                } else if name == "shop_checkout_pay" {
+                    " · ACP wallet"
                 } else if name.starts_with(rail_mcp::PREFIX) {
                     " · MCP server"
                 } else {

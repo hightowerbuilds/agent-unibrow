@@ -366,6 +366,8 @@ impl Registry {
 
 #[derive(Clone, Debug)]
 pub enum Verification {
+    /// Order verified by a separate, authenticated merchant status read.
+    MerchantOrder(String),
     Confirmed(String),
     Failed(String),
     Pending,

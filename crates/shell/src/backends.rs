@@ -168,7 +168,7 @@ impl Shell {
             router::instance::isolated() && std::env::var("UNIBROW_ALLOW_GMAIL").as_deref() != Ok("1")
         };
         let mut codes: Option<Arc<dyn router::CodeSource>> = None;
-        let notes = if test_instance {
+        let mut notes = if test_instance {
             // Test hook: a fake inbox file stands in for Gmail's codes.
             if let Some(path) = test_hooks::var("UNIBROW_TEST_INBOX") {
                 codes = Some(Arc::new(rail_api::codes::FileCodes(path.into())));
@@ -215,7 +215,10 @@ impl Shell {
                 }
                 registry.add_rail(&rail_commerce::CommerceRail::for_tests(base));
             }
-            None if !test_instance => registry.add_rail(&rail_commerce::CommerceRail::new()),
+            None if !test_instance => match rail_commerce::CommerceRail::configured() {
+                Ok(rail) => registry.add_rail(&rail),
+                Err(note) => notes.push(note),
+            },
             None => {}
         }
         if experiment() && !router::instance::beam_connected() {

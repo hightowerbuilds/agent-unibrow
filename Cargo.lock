@@ -4915,12 +4915,16 @@ dependencies = [
 name = "rail-commerce"
 version = "0.1.0"
 dependencies = [
+ "axum",
+ "chrono",
+ "dirs 6.0.0",
  "futures",
  "rand 0.9.5",
  "reqwest",
  "router",
  "serde",
  "serde_json",
+ "sha2 0.10.9",
  "tokio",
  "url",
 ]

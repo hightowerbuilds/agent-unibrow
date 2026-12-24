@@ -1,7 +1,7 @@
 //! The shopping tools. Names start with `shop_`. Reading a store's manifest
 //! and catalog is `Read`; carts and checkout sessions are `Stage` (they
 //! hold items and quote totals, and can't charge anything); paying is
-//! handed to the browser rail at the store's `continue_url`.
+//! handed to the browser for UCP. ACP has a separate mid-call approval.
 
 use crate::ucp::{Client, Currency, Money, Reply, idempotency_key};
 use futures::future::BoxFuture;
@@ -10,17 +10,21 @@ use router::{Effect, Tool, ToolOutput, ToolResult};
 use serde_json::{Value, json};
 use std::sync::Arc;
 
-pub fn tools(client: Arc<Client>) -> Vec<Arc<dyn Tool>> {
-    vec![
-        Arc::new(Discover(client.clone())),
+use crate::acp::Routes;
+
+pub(super) fn tools(client: Arc<Client>, acp: Option<Arc<Routes>>) -> Vec<Arc<dyn Tool>> {
+    let mut tools: Vec<Arc<dyn Tool>> = vec![
+        Arc::new(Discover(client.clone(), acp.clone())),
         Arc::new(Search(client.clone())),
         Arc::new(Product(client.clone())),
         Arc::new(CartCreate(client.clone())),
         Arc::new(CartGet(client.clone())),
         Arc::new(CartUpdate(client.clone())),
         Arc::new(CartCancel(client.clone())),
-        Arc::new(CheckoutStart(client)),
-    ]
+        Arc::new(CheckoutStart(client, acp.clone())),
+    ];
+    if let Some(routes) = acp { tools.extend(routes.tools()); }
+    tools
 }
 
 fn arg_str<'a>(input: &'a Value, key: &str) -> Result<&'a str, String> {
@@ -60,7 +64,7 @@ fn context(input: &Value) -> Option<Value> {
             c.insert(to.into(), json!(v));
         }
     }
-    (!c.is_empty()).then(|| Value::Object(c))
+    (!c.is_empty()).then_some(Value::Object(c))
 }
 
 fn currency_of(v: &Value) -> Option<Currency> {
@@ -199,16 +203,14 @@ pub(crate) fn total_of(c: &Value) -> Option<Money> {
 
 // ---------------------------------------------------------------- tools
 
-struct Discover(Arc<Client>);
+struct Discover(Arc<Client>, Option<Arc<Routes>>);
 
 impl Tool for Discover {
     fn name(&self) -> &'static str {
         "shop_discover"
     }
     fn description(&self) -> &'static str {
-        "Find out whether a store can be shopped through the Universal Commerce Protocol (UCP), and what it \
-         supports: search, carts, checkout, payment handlers. Call this first for a new store. Stores without UCP \
-         are shopped with the browser tools instead."
+        "Check the configured ACP checkout route first, otherwise discover UCP catalog, cart and checkout capabilities. Call before shopping."
     }
     fn input_schema(&self) -> Value {
         json!({"type": "object", "properties": {"site": {"type": "string", "description": "The store's domain, like allbirds.com."}}, "required": ["site"]})
@@ -218,9 +220,13 @@ impl Tool for Discover {
     }
     fn call(&self, input: Value) -> BoxFuture<'static, ToolResult> {
         let c = self.0.clone();
+        let routes = self.1.clone();
         Box::pin(async move {
             check_keys(&input, &["site"])?;
             let site = site_arg(&input)?;
+            if let Some(acp) = routes.filter(|r| r.enrolled(&site)) {
+                return acp.summary(&site).await;
+            }
             let m = c.manifest(&site).await?;
             let mut text = m.summary();
             if m.endpoint.is_some() {
@@ -507,17 +513,14 @@ fn checkout_terms(site: &str, co: &Value) -> router::CheckoutQuote {
     }
 }
 
-struct CheckoutStart(Arc<Client>);
+struct CheckoutStart(Arc<Client>, Option<Arc<Routes>>);
 
 impl Tool for CheckoutStart {
     fn name(&self) -> &'static str {
         "shop_checkout_start"
     }
     fn description(&self) -> &'static str {
-        "Start a checkout session on a UCP store from items (variant ids and quantities) and get its totals and \
-         the page where the user pays. This never charges anything: the app doesn't pay over the protocol. Open \
-         the returned continue_url with browser_open so the user can pay on the store's own checkout; the \
-         purchase approval and spending limit apply there. Give buyer email if the user has provided it."
+        "Stage a checkout without paying. Use shop_discover first. ACP takes site, items and optional USD currency only. UCP can also take buyer hints and returns a merchant checkout page."
     }
     fn input_schema(&self) -> Value {
         json!({
@@ -534,14 +537,22 @@ impl Tool for CheckoutStart {
     fn effect(&self) -> Effect {
         Effect::Stage
     }
+    fn site_acted_on(&self, input: &Value) -> BoxFuture<'static, Option<String>> {
+        let site = site_arg(input).ok();
+        Box::pin(async move { site })
+    }
     fn describe_call(&self, input: &Value) -> String {
         format!("Start a checkout on {}", input["site"].as_str().unwrap_or("?"))
     }
     fn call(&self, input: Value) -> BoxFuture<'static, ToolResult> {
         let c = self.0.clone();
+        let routes = self.1.clone();
         Box::pin(async move {
             check_keys(&input, &["site", "items", "email", "country", "region", "postal_code", "currency"])?;
             let site = site_arg(&input)?;
+            if let Some(acp) = routes.filter(|r| r.enrolled(&site)) {
+                return acp.start(&input, &site).await;
+            }
             let mut checkout = json!({"line_items": line_items(&input)?});
             if let Some(ctx) = context(&input) {
                 checkout["context"] = ctx;
@@ -656,7 +667,7 @@ mod tests {
     #[test]
     fn tool_names_and_effects() {
         let client = Arc::new(Client::for_tests("http://localhost:1".into()));
-        let all = tools(client);
+        let all = tools(client, None);
         let names: Vec<&str> = all.iter().map(|t| t.name()).collect();
         assert_eq!(names, ["shop_discover", "shop_search", "shop_product", "shop_cart_create", "shop_cart_get", "shop_cart_update", "shop_cart_cancel", "shop_checkout_start"]);
         // Nothing here commits: paying is the browser's, behind its approval card.

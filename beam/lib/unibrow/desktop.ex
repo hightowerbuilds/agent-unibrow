@@ -68,6 +68,8 @@ defmodule Unibrow.Desktop do
         {~c"UNIBROW_EXPERIMENT_PROFILE", ~c"1"},
         {~c"UNIBROW_BEAM_DESKTOP", ~c"1"},
         {~c"UNIBROW_BEAM_CONNECTED", if(mode == :connected, do: ~c"1", else: ~c"0")},
+        {~c"UNIBROW_BEAM_ACP",
+         String.to_charlist(Unibrow.Commerce.acp_mode(mode, System.get_env("UNIBROW_ACP_MODE")))},
         {~c"UNIBROW_START_URL", ~c"unibrow://home/"}
       ]
   end

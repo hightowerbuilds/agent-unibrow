@@ -51,7 +51,7 @@ crates/
   chats/            Saved chats, the operation ledger and the file change log
   rails/
     rail-api/        Gmail and Google Calendar
-    rail-commerce/   Shopping over UCP (Shopify stores): catalog, carts, checkout sessions
+    rail-commerce/   UCP catalog and carts, ACP and UCP checkout sessions
     rail-browser/    Embedded engine (CEF), last resort
     rail-files/      Files on the user's computer: read, search, write, edit, move, Trash
     rail-mcp/        Tools from user-configured stdio MCP servers
@@ -68,7 +68,7 @@ registers it, so no rail knows about another.
 - **M0** Shell skeleton: three-pane GPUI window on macOS and Linux.
 - **M1** Agent core + Gmail rail: draft replies, every tool call in the trace.
 - **M2** Embedded engine + page model.
-- **M3** Policy layer + commerce and aggregator rails; first one-step purchase. Policy is done; the commerce rail shops Shopify stores over UCP (catalog, carts, checkout sessions), with payment on the store's own checkout in the browser. Experiment can rehearse an Amazon order through the [Zinc sandbox](https://api.zinc.com/sandbox/quickstart). Live aggregator purchases and delegated payment remain open.
+- **M3** Commerce and purchase controls. UCP supports shopping with merchant checkout. The [opt-in ACP client](docs/ACP.md) supports checkout sessions and a wallet adapter tested against local fixtures. Live provider qualification remains open.
 - **M4** Long tail via browser, auth handoff, evals, Plaid. Plaid is not started.
 
 The full list of browser-agent capabilities, phased, is in
@@ -161,12 +161,14 @@ scores are stored alongside the chat trace in `*.decisions.jsonl`.
 
 To translate an article, open it and enter `/translate English` (or another language) in chat. The selected agent extracts the article and returns the translation in the conversation.
 
+**Shopping over ACP** is available in the Connected Elixir workspace for configured merchants. [Setup and payment boundaries](docs/ACP.md) cover merchant discovery, checkout sessions, one-time approvals and receipt verification. ACP is off by default.
+
 **Shopping over UCP**: stores that publish a Universal Commerce Protocol manifest (most
 Shopify stores do) can be shopped without their web pages. `shop_discover` says whether a
 store does; `shop_search` and `shop_product` find products and variant ids;
 `shop_cart_create` and `shop_cart_update` hold items and quote totals; `shop_checkout_start`
-opens a checkout session and returns the page where you pay. The app never pays over the
-protocol: the agent opens that page in the browser and you finish on the store's own
+opens a checkout session and returns the page where you pay. For UCP, the agent opens
+that page in the browser and you finish on the store's own
 checkout, with the purchase approval card and spending limit. Stores fetch the app's agent
 profile (`crates/rails/rail-commerce/profile/ucp.json`) before answering, so it has to be
 hosted at a public HTTPS URL. It lives at https://www.hightowerbuilds.com/.well-known/ucp; `UNIBROW_UCP_PROFILE` overrides.

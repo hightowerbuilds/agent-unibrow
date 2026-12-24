@@ -48,6 +48,7 @@ Look for **Connected** in the window title. You can append up to four page addre
 | --- | --- |
 | Models | Choose Claude Code, Codex, OpenCode or the direct Anthropic API in Settings. CLI tools use their desktop sign-ins. Environment keys and Jev's saved key can apply in both modes. The saved Anthropic API key and browser logins have separate Elixir keyring entries. Model requests can use your provider quota. |
 | Gmail and Calendar | In connected mode, use a Google Desktop OAuth client at `~/.config/agent-unibrow-beam/google_client.json`. Restart after adding it. The first request prompts for consent. The refresh token is separate from the daily browser. |
+| ACP checkout | [Configure enrolled merchants](ACP.md) and choose checkout or payments at launch. Disabled by default. |
 | MCP servers | Put the trusted server definitions in `~/.config/agent-unibrow-beam/mcp-servers.json` using the [existing format](../crates/rails/rail-mcp/src/lib.rs). Restart connected mode to load changes. |
 | Strict reads | In Safety, enable strict reads to limit the agent to `focus_read`. The existing site and approval controls are described in [User Control](USER_CONTROL.md). |
 

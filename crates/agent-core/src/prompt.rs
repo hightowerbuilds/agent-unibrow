@@ -90,15 +90,20 @@ browser_watch; the app keeps checking after you're done.",
     (
         Some("shop_"),
         "\
-Shopping: stores that support the Universal Commerce Protocol (many Shopify stores) can \
-be shopped without their web pages: shop_discover says whether a store does; shop_search \
-and shop_product find products and their variant ids; shop_cart_create and \
-shop_cart_update hold items and quote totals; shop_checkout_start opens a checkout \
-session and returns the page where the user pays. The app never pays over the protocol: \
-open that page with browser_open and let the user finish on the store's own checkout, \
-where the purchase approval and spending limit apply. Prefer these tools over clicking \
-through a store when they work; fall back to the browser when a store has no UCP or a \
-call fails.",
+Shopping: call shop_discover first. UCP provides shop_search, shop_product and cart tools. \
+Use shop_checkout_start for the selected route. On a merchant page the user finishes checkout. \
+Never solicit card details, credentials or payment tokens. Never repeat or switch routes after \
+an uncertain payment. Check order history instead.",
+    ),
+    (
+        Some("shop_checkout_get"),
+        "For configured ACP sites use merchant item IDs, one unit each, and no buyer hints. \
+Use shop_checkout_get to verify status and shop_checkout_update or shop_checkout_cancel on open sessions.",
+    ),
+    (
+        Some("shop_checkout_pay"),
+        "Only request shop_checkout_pay if the user asked to buy and ACP reports eligibility. \
+Wait for approval and only report an order after a verified merchant receipt.",
     ),
     (
         Some("browser_verify"),

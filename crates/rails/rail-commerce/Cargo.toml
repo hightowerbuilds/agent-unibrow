@@ -6,6 +6,9 @@ license.workspace = true
 
 [dependencies]
 router.workspace = true
+dirs.workspace = true
+chrono.workspace = true
+sha2 = "0.10"
 serde.workspace = true
 serde_json.workspace = true
 reqwest.workspace = true
@@ -13,3 +16,6 @@ futures.workspace = true
 tokio.workspace = true
 url.workspace = true
 rand.workspace = true
+
+[dev-dependencies]
+axum.workspace = true
