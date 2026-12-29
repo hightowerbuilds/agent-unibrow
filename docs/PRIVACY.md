@@ -123,9 +123,11 @@ Closing a chat tab keeps the chat. **Delete** in **All chats** permanently remov
 | `traces/chat-<id>-<key>.jsonl` and its matching directory | Removes linked events and screenshot evidence. The random key protects another chat if a numeric ID is reused. Interrupted file cleanup and a blocked database checkpoint are retried at launch. |
 | `traces/chat-<id>-<key>.decisions.jsonl` | Removes per-chat decision and verification records. New score logs omit the original target and page URL. |
 | `browsing.sqlite3`, browser profile, permissions, login index and system keyring | Remain in place. Visits, learned site information, cookies and saved sign-ins are separate from the chat. |
-| User files and external services | Edited files, downloads, saved screenshots, Trash, exports, backups, CLI histories and provider-side sessions remain. Use the relevant service's controls to manage remote history. |
+| User files and external services | Edited files, downloads, saved screenshots, Studio recordings, Trash, exports, backups, CLI histories and provider-side sessions remain. Use the relevant service's controls to manage remote history. |
 
 Older unlinked session logs, legacy shared `decisions.jsonl` and already orphaned file changes cannot reliably be assigned to a chat. They are left in place. Local deletion does not guarantee forensic erasure.
+
+Studio records the page pixels in the selected pane, including embedded content and visible personal data. Screenshot masking does not apply. The agent needs a fresh approval for each recording. Local recordings stay in the current profile’s Videos folder until removed in the file manager.
 
 ## P4 · Files and temporary credentials
 

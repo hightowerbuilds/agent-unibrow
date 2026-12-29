@@ -13,6 +13,7 @@ mod cards;
 #[cfg(unibrow_gpu)]
 mod gpu;
 pub(crate) mod playlist;
+pub(crate) mod studio;
 mod control_bar;
 mod input;
 mod menu;
@@ -520,6 +521,7 @@ pub(super) struct SidebarOverlay {
 
 pub struct BrowserPane {
     playlist: playlist::Playlist,
+    studio: studio::Studio,
     parked: bool,
     manual_enabled: bool,
     foreground: bool,
@@ -728,6 +730,7 @@ impl BrowserPane {
 
         Self {
             playlist: Default::default(),
+            studio: Default::default(),
             parked: false,
             manual_enabled: false,
             foreground: window.is_window_active(),
@@ -851,6 +854,7 @@ impl BrowserPane {
     /// One pump step: create/resize the view to fit, pick up new frames and
     /// toolbar state.
     fn tick(&mut self, cx: &mut Context<Self>) {
+        self.tick_studio(cx);
         let g = self.geometry.get();
         let Some(bounds) = g.bounds else { return };
         let (w, h) = (f32::from(bounds.size.width).round() as i32, f32::from(bounds.size.height).round() as i32);
@@ -1028,6 +1032,7 @@ impl BrowserPane {
                     let _ = reply.send(r);
                     changed = true;
                 }
+                Request::Studio { op, reply } => self.studio_request(op, reply, cx),
                 Request::Tabs { op, reply } => tab_ops.push((op, reply)),
                 Request::Downloads { reply } => {
                     let all: Vec<_> = self.tabs.iter().flat_map(|t| t.view.downloads()).collect();

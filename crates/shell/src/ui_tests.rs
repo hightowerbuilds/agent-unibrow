@@ -1122,3 +1122,19 @@ fn home_links_open_the_corresponding_sidebar_pages(cx: &mut TestAppContext) {
     click(cx, "settings-sub-preferences");
     bounds(cx, "desktop-recovery");
 }
+
+#[gpui::test]
+fn studio_opens_from_sidebar_and_preserves_drafts(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
+    click(cx, "tab-studio");
+    assert_eq!(shell.read_with(cx, |s, _| s.tab), SidebarTab::Studio);
+    assert!(bounds(cx, "studio-record").right() <= px(sidebar_width::DEFAULT));
+    click(cx, "studio-ask");
+    assert_eq!(shell.read_with(cx, |s, _| s.tab), SidebarTab::Chat);
+    assert!(shell.read_with(cx, |s, cx| s.input.read(cx).text().starts_with("Record a Studio")));
+    shell.update(cx, |s, cx| s.input.update(cx, |i, cx| i.set_text("Existing draft", cx)));
+    click(cx, "tab-studio");
+    click(cx, "studio-ask");
+    assert!(shell.read_with(cx, |s, cx| s.input.read(cx).text() == "Existing draft"));
+}

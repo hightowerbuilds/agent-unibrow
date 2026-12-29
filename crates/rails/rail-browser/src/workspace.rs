@@ -12,6 +12,8 @@ pub const NAME: &str = "unibrow-workspace";
 pub enum Folder {
     /// The toolbar camera button and the page menu's Save screenshot.
     Screenshots,
+    /// Silent tab recordings made by Unibrow Studio.
+    Videos,
     /// Files downloaded in the browser.
     Downloads,
     /// Pages saved as PDF, by the user or the agent, and HTML pages the
@@ -24,12 +26,13 @@ pub enum Folder {
 }
 
 impl Folder {
-    pub const ALL: [Folder; 5] = [Folder::Screenshots, Folder::Downloads, Folder::Pages, Folder::Chats, Folder::Files];
+    pub const ALL: [Folder; 6] = [Folder::Screenshots, Folder::Downloads, Folder::Pages, Folder::Chats, Folder::Files, Folder::Videos];
 
     /// The subfolder's name, also shown in the app.
     pub fn name(self) -> &'static str {
         match self {
             Folder::Screenshots => "Screenshots",
+            Folder::Videos => "Videos",
             Folder::Downloads => "Downloads",
             Folder::Pages => "Pages",
             Folder::Chats => "Chats",

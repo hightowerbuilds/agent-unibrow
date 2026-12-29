@@ -436,7 +436,7 @@ impl Shell {
                 format!("interrupt race: busy={} queued={}", self.chat.busy, self.queued_steering().len())
             }
             "idle" => format!("idle: busy={} queued={}", self.chat.busy, self.queued_steering().len()),
-            // tab:<chat|jev|permissions|history|focus|bookmarks|settings>: as a click on the sidebar tab.
+            // tab:<chat|jev|permissions|history|focus|bookmarks|studio|settings>: as a click on the sidebar tab.
             "tab" => {
                 self.sidebar.open = true;
                 self.tab = match arg {
@@ -445,6 +445,10 @@ impl Shell {
                     "bookmarks" => crate::SidebarTab::Bookmarks,
                     "jev" => crate::SidebarTab::Jev,
                     "permissions" => crate::SidebarTab::Permissions,
+                    "studio" => {
+                        self.refresh_videos(cx);
+                        crate::SidebarTab::Studio
+                    }
                     "settings" => crate::SidebarTab::Settings,
                     _ => crate::SidebarTab::Chat,
                 };

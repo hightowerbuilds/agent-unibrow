@@ -256,10 +256,19 @@ const HISTORY: &[Section] = &[
 
 const FILES: &[Section] = &[
     Section {
+        title: "Studio",
+        blocks: &[Block::Bullets(&[
+            "Open a web page, select Studio and choose Record active tab. The toolbar shows the timer and Stop button.",
+            "Studio captures one page, including visible private text. Switching tabs or leaving the site stops recording.",
+            "Choose Stop and save to open the silent video in a new tab. Replay it from Studio after restarting the app.",
+            "Ask the agent for a walkthrough in chat. Review the page and approve recording before the demonstration begins.",
+        ])],
+    },
+    Section {
         title: "Saved files",
         blocks: &[Block::Bullets(&[
             "On Home, choose Settings and files → Open saved files to open this profile’s folder in your file manager. It contains \
-             Screenshots (the camera button), Downloads, Pages (pages saved as PDF, and pages the agent made for you), Chats (exported chats) and \
+             Screenshots (the camera button), Videos (Studio recordings), Downloads, Pages (pages saved as PDF, and pages the agent made for you), Chats (exported chats) and \
              Files (files the agent made).",
             "The agent can save screenshots there too: of the whole page, or just one part of it. Passwords and \
              card numbers show as dots in them, as in every screenshot it takes.",
@@ -348,6 +357,7 @@ const KEYS: &[Section] = &[
             ("Alt+1 … Alt+3", "Models, History, Focus"),
             ("Alt+4", "History → Trace"),
             ("Alt+5", "Settings → Explained (this guide)"),
+            ("Alt+6", "Studio (record and replay a tab)"),
             ("Alt+7", "Settings"),
             ("Alt+8", "Ad profile dashboard"),
             ("Tab / Shift+Tab", "Move between icon buttons; each shows its name. Enter presses it"),

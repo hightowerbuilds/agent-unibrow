@@ -159,6 +159,7 @@ impl BrowserPane {
             .children(self.zoom_badge(cx))
             .child(self.reader_button(cx))
             .child(self.screenshot_button(cx))
+            .children(self.studio_stop_button(cx))
             // Nothing to bookmark or focus on the app's own pages.
             .when(!rail_browser::app_pages::is_app_page(&self.chrome.url), |d| {
                 d.child(self.bookmark_button(cx)).child(self.focus_button(cx))

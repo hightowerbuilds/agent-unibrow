@@ -30,6 +30,7 @@ mod accessibility;
 mod chat_text;
 mod change_log;
 mod chat_tools;
+mod studio_tab;
 mod sidebar_width;
 mod explained;
 mod home;
@@ -75,7 +76,7 @@ use trace::{Kind, Trace};
 
 gpui::actions!(
     shell,
-    [ToggleSidebar, ShowChat, ShowHistory, ShowAdProfile, ShowFocus, ShowTrace, ShowExplained, ShowSettings, TogglePopOut, StopAgent, TakeOver, ReviewFocus, ReviewNext, ReviewChoose, LargeText, PrintPage, ReopenTabs, Quit, NewTab, CloseTab, NextTab, PrevTab, FocusAddress, FindInPage, ZoomIn, ZoomOut, ZoomReset]
+    [ToggleSidebar, ShowChat, ShowHistory, ShowAdProfile, ShowFocus, ShowTrace, ShowExplained, ShowStudio, ShowSettings, TogglePopOut, StopAgent, TakeOver, ReviewFocus, ReviewNext, ReviewChoose, LargeText, PrintPage, ReopenTabs, Quit, NewTab, CloseTab, NextTab, PrevTab, FocusAddress, FindInPage, ZoomIn, ZoomOut, ZoomReset]
 );
 
 #[cfg(debug_assertions)]
@@ -243,6 +244,7 @@ enum SidebarTab {
     History,
     Focus,
     Bookmarks,
+    Studio,
     Settings,
 }
 
@@ -313,6 +315,7 @@ struct Shell {
     files_cfg: Arc<rail_files::paths::Config>,
     /// MCP servers from the user's config file, offered as tools.
     mcp: rail_mcp::McpRail,
+    videos: studio_tab::Library,
     preview: Option<agent_core::control::Plan>,
     operation_filter: Option<String>,
     expanded: HashSet<usize>,
@@ -427,6 +430,7 @@ impl Shell {
             order_operation: None,
             chat_tools,
             mcp: rail_mcp::McpRail::start(),
+            videos: Default::default(),
             files_cfg: Arc::new(rail_files::paths::Config::from_env(
                 rail_browser::workspace::ensure(),
                 rail_browser::workspace::Folder::Files.dir(),
@@ -691,6 +695,7 @@ impl Shell {
             SidebarTab::History if self.history_sub == HistorySub::Visits => {
                 window.focus(&self.history_filter.focus_handle(cx))
             }
+            SidebarTab::Studio => self.refresh_videos(cx),
             // Loads what the open page shows.
             SidebarTab::Settings => self.show_settings(self.settings_sub, cx),
             _ => {}
@@ -699,7 +704,7 @@ impl Shell {
         cx.notify();
     }
 
-    /// The sidebar tabs (Models, History, Focus, Settings).
+    /// The sidebar tabs (Models, History, Focus, Studio, Settings).
     fn render_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = |id: &'static str, label: String, selected: bool, badge: Option<String>| {
             div()
@@ -751,6 +756,9 @@ impl Shell {
                         )
                         .on_click(cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::Focus, window, cx))),
                     )
+                    .child(tab("tab-studio", "Studio".into(), self.tab == SidebarTab::Studio, None).on_click(
+                        cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::Studio, window, cx)),
+                    ))
                     .child(tab("tab-settings", "Settings".into(), self.tab == SidebarTab::Settings, None).on_click(
                         cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::Settings, window, cx)),
                     )),
@@ -901,6 +909,7 @@ impl Shell {
                     (SidebarTab::Bookmarks, "focus-bookmarks", "Bookmarks"),
                 ], page, cx)
             }
+            SidebarTab::Studio => self.render_studio(cx).into_any_element(),
             SidebarTab::Settings => self.render_settings(cx),
         };
         let column = div()
@@ -1052,6 +1061,7 @@ impl Render for Shell {
                 this.sidebar.open = true;
                 this.show_settings(settings_tab::SettingsSub::Explained, cx)
             }))
+            .on_action(cx.listener(|this, _: &ShowStudio, window, cx| this.show_tab(SidebarTab::Studio, window, cx)))
             .on_action(cx.listener(|this, _: &ShowSettings, window, cx| this.show_tab(SidebarTab::Settings, window, cx)))
             .on_action(cx.listener(|this, _: &TogglePopOut, _, cx| this.set_popped_out(!this.sidebar.popped_out, cx)))
             // Dragging the bumper: the sidebar's edge follows the pointer.
@@ -1295,6 +1305,7 @@ fn main() -> std::process::ExitCode {
             gpui::KeyBinding::new("alt-3", ShowFocus, None),
             gpui::KeyBinding::new("alt-4", ShowTrace, None),
             gpui::KeyBinding::new("alt-5", ShowExplained, None),
+            gpui::KeyBinding::new("alt-6", ShowStudio, None),
             gpui::KeyBinding::new("alt-7", ShowSettings, None),
             gpui::KeyBinding::new("ctrl-shift-b", TogglePopOut, None),
         ]);

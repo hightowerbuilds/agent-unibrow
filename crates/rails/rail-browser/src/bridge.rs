@@ -162,7 +162,13 @@ pub struct CodeCard {
     pub received: i64,
 }
 
+pub enum StudioOp {
+    Start { tab: u32, url: String },
+    Stop,
+}
+
 pub enum Request {
+    Studio { op: StudioOp, reply: Reply<String> },
     /// List, open, switch or close tabs; replies with the tabs afterwards.
     Tabs { op: TabOp, reply: Reply<Vec<TabInfo>> },
     /// A raw DevTools Protocol command, to the agent's tab or to `tab`.
@@ -200,6 +206,7 @@ impl Request {
     /// action nobody asked for any more.
     pub fn abandoned(&self) -> bool {
         match self {
+            Request::Studio { reply, .. } => reply.is_canceled(),
             Request::Tabs { reply, .. } => reply.is_canceled(),
             Request::Cdp { reply, .. } | Request::BgCdp { reply, .. } => reply.is_canceled(),
             Request::Navigate { reply, .. } | Request::Nav { reply, .. } | Request::Dialog { reply, .. } => reply.is_canceled(),
@@ -311,6 +318,10 @@ impl BrowserBridge {
             Ok(Err(_)) => Err("The handoff was closed.".into()),
             Err(_) => Err(format!("The user didn't finish within {} minutes.", timeout.as_secs() / 60)),
         }
+    }
+
+    pub async fn studio(&self, op: StudioOp) -> Result<String, String> {
+        self.ask(|reply| Request::Studio { op, reply }).await
     }
 
     pub async fn tabs(&self, op: TabOp) -> Result<Vec<TabInfo>, String> {

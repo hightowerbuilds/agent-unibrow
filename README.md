@@ -130,11 +130,25 @@ Take over and Stop), the agent waiting for you ("Your turn", with what to do and
 or you after taking over ("You have control", with Continue). Icon-only buttons show
 their name when you point at them or reach them with Tab.
 
+**Studio** (Alt+6) records the active HTTP or HTTPS page, including visible private
+text. In a split it captures only the focused pane. Choose **Record active tab**,
+then **Stop and save** in Studio or **Stop** in the toolbar. The finished video
+opens in a new tab. Select it in Studio to replay it after a restart.
+
+**Ask the agent for a walkthrough** opens chat. Describe the demonstration, then
+review the site before approving capture. The agent uses `browser_record` to start
+and stop. Switching tabs, changing origin or reaching five minutes ends capture.
+Agent recordings also stop when the turn ends. Wait for saving to finish before quitting.
+
+Studio requires FFmpeg with libvpx on PATH. It saves silent VP8 WebM at 12 fps
+in the profile’s `Videos` folder. Recordings are local files and remain after
+chat deletion. Avoid recording sign-ins, payment details or other sensitive pages.
+
 From Home, choose **Settings and files → Open saved files** to open this profile's
 folder in your file manager. The [Elixir launch modes](docs/BEAM_WORKSPACE.md#choose-a-launch-mode)
 use separate folders. The original browser uses `~/Desktop/unibrow-workspace`.
 
-Each folder contains `Screenshots` (the toolbar camera), `Downloads`, `Pages` (PDFs and
+Each folder contains `Screenshots` (the toolbar camera), `Videos`, `Downloads`, `Pages` (PDFs and
 HTML pages created with `page_save`), `Chats` (Markdown exports) and `Files` (where the
 agent can create new files without asking). The agent can save screenshots with
 passwords and card numbers masked.

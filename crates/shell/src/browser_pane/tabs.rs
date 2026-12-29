@@ -545,6 +545,7 @@ impl BrowserPane {
         self.close_menu(cx);
         self.nav_menu = None;
         self.tab_menu = None;
+        if index != self.active { self.stop_studio(cx); }
         self.active = index;
         self.focus_frame_tab(self.tabs[index].id);
         // An already-visible split pane won't get a visibility transition.

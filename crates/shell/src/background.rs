@@ -144,8 +144,14 @@ impl Shell {
         let fullscreen_sub = cx.subscribe(browser, |_: &mut Self, _, _: &FullscreenChanged, cx| {
             cx.notify()
         });
+        let studio_sub = cx.subscribe(browser, |this: &mut Self, _, ev: &browser_pane::studio::Changed, cx| {
+            if this.tab == SidebarTab::Studio {
+                if ev.saved { this.refresh_videos(cx); }
+                cx.notify();
+            }
+        });
         self._subscriptions
-            .extend([control_sub, dock_sub, browsing_sub, fullscreen_sub]);
+            .extend([control_sub, dock_sub, browsing_sub, fullscreen_sub, studio_sub]);
         self.observe_profile_pane(browser, cx);
     }
 

@@ -29,6 +29,7 @@ scripts/beam unibrow.browse https://example.com/ https://example.org/
 | Take control of the page from the agent | Alt+T |
 | View history, watched sites or trace | Alt+2, Alt+3 or Alt+4 |
 | Open saved files in the file manager | Home → Settings and files → Open saved files |
+| Open Studio | Alt+6 |
 | Open Settings | Alt+7 |
 | Review a proposed action | F6 selects Deny. Tab switches choices. Enter confirms. |
 | Toggle maximize | Ctrl+Shift+M |
@@ -64,6 +65,7 @@ The configuration paths above follow `XDG_CONFIG_HOME` when set. The first launc
 | Models → Permissions | Set strict reads, action scope and purchase warnings. The agent harness enforces these settings across models in this profile. |
 | Focus → Watched sites | Manage scheduled checks. **Watch this page** starts a draft in Chat when a web page is open and the input is empty. Finish the request and send it to create a watch. |
 | Focus → Bookmarks | Open or remove saved pages. Use ☆ in the toolbar to save one. |
+| Studio | Record the active web page, ask for a walkthrough or reopen a saved video. |
 | Settings → Credentials | Manage saved website logins. |
 | Settings → Preferences | Manage draft recovery and all remembered site permissions. |
 
