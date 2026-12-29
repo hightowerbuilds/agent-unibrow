@@ -410,8 +410,6 @@ impl Shell {
     }
 
     pub(super) fn on_event(&mut self, ev: AgentEvent, cx: &mut Context<Self>) {
-        // A request for a decision is shown wherever the user was reading.
-        let needs_user = matches!(ev, AgentEvent::ApprovalNeeded { .. });
         match ev {
             AgentEvent::Info(s) => {
                 self.chat.trace.push(Kind::Info, s, None);
@@ -531,6 +529,9 @@ impl Shell {
                 if !self.background_event {
                     self.sidebar.open = true;
                     self.tab = SidebarTab::Chat;
+                    if self.sidebar.popped_out {
+                        self.chat.browser.update(cx, |b, cx| b.show_sidebar_tab(cx));
+                    }
                 }
                 let shot: Vec<Vec<u8>> = image.iter().filter_map(rail_browser::tools::decode_image).collect();
                 let entry =
@@ -654,7 +655,7 @@ impl Shell {
             }
         }
         if !self.background_event {
-            if needs_user { self.scroll_to_bottom() } else { self.follow_output() }
+            self.follow_output();
         }
         cx.notify();
     }
@@ -665,7 +666,7 @@ impl Shell {
             if let Some(tx) = pending.respond.take() {
                 let _ = tx.send(approval);
             }
-            self.chat.status = "Thinking…".into();
+            self.chat.status = if self.chat.approvals.is_empty() { "Thinking…" } else { "Waiting for your approval" }.into();
         }
         cx.notify();
     }

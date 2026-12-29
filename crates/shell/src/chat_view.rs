@@ -7,7 +7,6 @@ impl Shell {
     pub(super) fn render_chat(&self, cx: &mut Context<Self>) -> impl IntoElement {
         // Refilled as this frame's message texts prepaint.
         self.chat_select.registry.clear();
-        let approvals: Vec<_> = self.chat.approvals.iter().map(|a| self.render_approval(a, cx).into_any_element()).collect();
         let mut items = Vec::new();
         for (i, item) in self.chat.items.iter().enumerate() {
             items.push(self.render_item(i, item, cx).into_any_element());
@@ -56,12 +55,12 @@ impl Shell {
                             )
                         })
                         .children(items)
-                        .children(approvals)
                         .when(self.sharing(), |d| d.child(self.share_card(cx)))
                         .when_some(self.preview.as_ref(), |d, p| d.child(self.preview_card(p, cx)))
                         .child(self.chat_drag_tracker(cx)),
                 )
             })
+            .children(self.approval_drawer(cx))
             .when_some(self.chat_select.menu, |d, (at, item)| d.child(self.render_chat_menu(at, item, cx)))
             .child(
                 div()
@@ -94,6 +93,7 @@ impl Shell {
                             "Strict reads · Open focus page only"
                         }))
                     })
+                    .debug_selector(|| "chat-composer".into())
                     .child(self.input.clone())
                     .when(self.chat.busy, |d| {
                         d.child(
@@ -587,94 +587,6 @@ impl Shell {
                         cx.notify();
                     }))
                     .child("All chats"),
-            )
-    }
-
-    pub(super) fn render_approval(&self, a: &PendingApproval, cx: &mut Context<Self>) -> impl IntoElement {
-        let button = |id: String, label: &'static str, primary: bool| {
-            div()
-                .id(SharedString::from(id))
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .text_xs()
-                .cursor_pointer()
-                .border_1()
-                .border_color(rgb(if primary { theme::ACCENT } else { theme::RULE }))
-                .text_color(rgb(if primary { theme::BG } else { theme::FG }))
-                .bg(rgb(if primary { theme::ACCENT } else { theme::PANE }))
-                .hover(|s| s.opacity(0.85))
-                .child(label)
-        };
-        let (id1, id2, id3) = (a.id.clone(), a.id.clone(), a.id.clone());
-        div()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_3()
-            .rounded_md()
-            .border_1()
-            .border_color(rgb(theme::WARN))
-            .bg(rgb(theme::RAISED))
-            .child(div().text_xs().text_color(rgb(theme::WARN)).child(format!("Approve {}? · F6 to review", a.name)))
-            .child(div().text_xs().text_color(rgb(theme::MUTED)).child(a.reason.clone()))
-            .child(
-                div()
-                    .p_2()
-                    .rounded_sm()
-                    .bg(rgb(theme::BG))
-                    .text_sm()
-                    .text_color(rgb(theme::FG))
-                    .child(a.description.clone()),
-            )
-            .children(a.image.clone().map(|p| {
-                gpui::img(p).w_full().rounded_sm().border_1().border_color(rgb(theme::RULE))
-            }))
-            .child(
-                div()
-                    .flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .child(
-                        button(format!("approve-{}", a.id), "Approve", true)
-                            .on_click(cx.listener(move |this, _, _, cx| this.resolve(&id1, Approval::Approve, cx))),
-                    )
-                    .when(
-                        !router::shares_history(&a.name)
-                            && !a.reason.starts_with("Purchase:")
-                            && !a.reason.contains("unresolved")
-                            && !a.reason.starts_with("Beyond the reviewed")
-                            && a.name != "reorder_proposal"
-                            // Deleting, and anything with nothing to
-                            // remember the answer for, asks every time.
-                            && !router::kind::always_asks(a.kind)
-                            && !a.name.starts_with("file_"),
-                        |d| {
-                            d.child(
-                                button(
-                                    format!("always-{}", a.id),
-                                    // Says what it will cover from now on.
-                                    if a.kind == router::kind::SEND {
-                                        "Always allow sending on this site"
-                                    } else if a.kind == router::kind::CHANGE {
-                                        "Always allow changes on this site"
-                                    } else if a.name.starts_with("browser_") {
-                                        "Always allow on this site"
-                                    } else if a.name.starts_with(rail_mcp::PREFIX) {
-                                        "Always allow this tool"
-                                    } else {
-                                        "Always allow these recipients"
-                                    },
-                                    false,
-                                )
-                                .on_click(cx.listener(move |this, _, _, cx| this.resolve(&id2, Approval::AlwaysAllow, cx))),
-                            )
-                        },
-                    )
-                    .child(
-                        button(format!("deny-{}", a.id), "Deny", false)
-                            .on_click(cx.listener(move |this, _, _, cx| this.resolve(&id3, Approval::Deny, cx))),
-                    ),
             )
     }
 

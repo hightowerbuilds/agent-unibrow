@@ -82,6 +82,13 @@ Each running chat keeps its own tabs, conversation and approvals. Select the
 chat marked as waiting to review a request. These panes share your signed-in
 accounts and files. Only the foreground tabs reopen after a restart.
 
+Permission requests slide up above the chat input, one at a time. Scroll through
+the details, then choose **Deny** or **Allow once**. A separate **Always allow**
+option shows its scope when available. Click a thumbnail to inspect the screenshot.
+**Esc** closes the preview without answering. For keyboard review, press **F6**,
+use **↑/↓** to scroll, **I** to inspect an image, **Tab** to switch from Deny to
+Allow once and **Enter** to confirm. **F8** toggles large text.
+
 Ask for a web playlist, for example “Queue a live video on YouTube, then a
 Bandcamp track, then a Spotify song.” Review up to 30 titles and sites in
 **Queue**. **Play** opens a tab. The queue highlights the current item and

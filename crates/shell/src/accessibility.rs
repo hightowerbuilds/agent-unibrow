@@ -1,7 +1,10 @@
 //! The native shell is drawn by GPUI. Publish a parallel AT-SPI tree for
 //! its primary controls, without exposing chat drafts, passwords or page text.
 use super::*;
+
 use accesskit::{Action, ActionRequest, Live, Node, NodeId, Role, Tree, TreeId, TreeUpdate};
+
+mod approval;
 
 const ROOT: NodeId = NodeId(1);
 const ADDRESS: NodeId = NodeId(2);
@@ -33,6 +36,9 @@ pub(super) struct Access {
     tree: Arc<Mutex<TreeUpdate>>,
     handle: FocusHandle,
     previous: Option<FocusHandle>,
+    pub(super) details: ScrollHandle,
+    image_handle: FocusHandle,
+    image_prior: Option<FocusHandle>,
     current: Option<String>,
     generation: u64,
     approve: bool,
@@ -90,6 +96,9 @@ impl Access {
             tree,
             handle: cx.focus_handle(),
             previous: None,
+            details: ScrollHandle::new(),
+            image_handle: cx.focus_handle(),
+            image_prior: None,
             current: None,
             generation: 100,
             approve: false,
@@ -121,6 +130,12 @@ impl Shell {
     fn access_action(&mut self, request: ActionRequest, window: &mut Window, cx: &mut Context<Self>) {
         let id = request.target_node;
         if !matches!(request.action, Action::Click | Action::Focus) {
+            return;
+        }
+        if self.access.image_prior.is_some() {
+            if id == NodeId(self.access.generation + 3) && request.action == Action::Click {
+                self.close_evidence(window, cx);
+            }
             return;
         }
         match id {
@@ -159,6 +174,7 @@ impl Shell {
         } else if !self.chat.approvals.is_empty() {
             self.access.previous = Some(window.focused(cx).unwrap_or_else(|| self.focus_handle.clone()));
             self.access.approve = false;
+            self.focus_part(CHAT, window, cx);
             window.focus(&self.access.handle);
             cx.notify();
         } else {
@@ -199,9 +215,11 @@ impl Shell {
     pub(super) fn update_access(&mut self, window: &mut Window, cx: &mut Context<Self>) {
         let id = self.chat.approvals.first().map(|a| a.id.clone());
         if id != self.access.current {
+            self.close_evidence(window, cx);
             self.end_review(window, cx);
             self.access.current = id;
-            self.access.generation += 3;
+            self.access.details = ScrollHandle::new();
+            self.access.generation += 4;
         }
         let mut children = vec![
             (ADDRESS, node(Role::TextInput, "Address or search, Control L")),
@@ -244,6 +262,10 @@ impl Shell {
                 focus = NodeId(base + 1 + u64::from(self.access.approve));
             }
         }
+        if self.access.image_prior.is_some() {
+            focus = NodeId(self.access.generation + 3);
+            children = vec![(focus, node(Role::Button, "Close permission preview, Escape"))];
+        }
         let update = tree(children, focus);
         let mut latest = self.access.tree.lock().unwrap();
         if *latest != update {
@@ -252,67 +274,5 @@ impl Shell {
             self.access.adapter.update_if_active(|| update);
         }
         self.access.adapter.update_window_focus_state(window.is_window_active());
-    }
-
-    pub(super) fn review_panel(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
-        self.access.previous.as_ref()?;
-        let a = self.chat.approvals.first()?;
-        let choice = |label: &'static str, approve: bool| {
-            let selected = self.access.approve == approve;
-            div()
-                .id(label)
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .border_2()
-                .border_color(rgb(0xffffff))
-                .bg(rgb(if selected { 0xffffff } else { 0 }))
-                .text_color(rgb(if selected { 0 } else { 0xffffff }))
-                .cursor_pointer()
-                .child(label)
-                .on_click(cx.listener(move |s, _, window, cx| {
-                    s.access.approve = approve;
-                    window.focus(&s.access.handle);
-                    s.review_choose(window, cx)
-                }))
-        };
-        Some(
-            div()
-                .flex()
-                .flex_col()
-                .gap_2()
-                .p_3()
-                .bg(rgb(0))
-                .text_color(rgb(0xffffff))
-                .text_size(px(if self.access.large { 32. } else { 16. }))
-                .track_focus(&self.access.handle)
-                .key_context("ApprovalReview")
-                .on_action(cx.listener(|s, _: &ReviewNext, _, cx| {
-                    s.access.approve = !s.access.approve;
-                    cx.notify();
-                }))
-                .on_action(cx.listener(|s, _: &ReviewChoose, w, cx| s.review_choose(w, cx)))
-                .child(
-                    div()
-                        .id("review-evidence")
-                        .max_h(px(220.))
-                        .overflow_y_scroll()
-                        .child(format!("{}\n{}", a.reason, a.description)),
-                )
-                .child(
-                    div()
-                        .flex()
-                        .flex_wrap()
-                        .items_center()
-                        .gap_2()
-                        .child(choice("Deny", false))
-                        .child(choice("Approve once", true))
-                        .child(
-                            div()
-                                .text_sm()
-                                .child("Tab to switch · Enter to choose · F6 to return · F8 for 200%"),
-                        ),
-                ),
-        )
     }
 }

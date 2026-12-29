@@ -1010,7 +1010,7 @@ impl Render for Shell {
                 this.chat.browser.read(cx).toggle_size(window, cx);
             }
         }));
-        root.track_focus(&self.focus_handle)
+        let content = root.track_focus(&self.focus_handle)
             .on_action(cx.listener(|this, _: &ToggleSidebar, window, cx| this.toggle_sidebar(window, cx)))
             .on_action(cx.listener(|this, _: &ReviewFocus, window, cx| this.review_focus(window,cx)))
             .on_action(cx.listener(|this, _: &LargeText, window, cx| this.toggle_large(window,cx)))
@@ -1087,14 +1087,15 @@ impl Render for Shell {
             .bg(rgb(theme::BG))
             .text_color(rgb(theme::FG))
             .children(self.recovery_bar(cx))
-            .children(self.review_panel(cx))
             .child(
                 div().flex().flex_1().min_h(px(0.)).w_full()
                     .when(beside && self.sidebar.side == SidebarSide::Right, |d| d.flex_row_reverse())
                     .children(sidebar)
                     .when(beside, |d| d.child(self.render_bumper(cx)))
                     .child(self.chat.browser.clone()),
-            )
+            );
+        // A sibling focus path keeps page and approval shortcuts out of the image viewer.
+        div().relative().size_full().child(content).children(self.evidence_modal(window, cx))
     }
 }
 

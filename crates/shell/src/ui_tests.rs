@@ -1142,3 +1142,63 @@ fn studio_opens_from_sidebar_and_preserves_drafts(cx: &mut TestAppContext) {
     click(cx, "studio-ask");
     assert!(shell.read_with(cx, |s, cx| s.input.read(cx).text() == "Existing draft"));
 }
+
+#[gpui::test]
+fn permission_drawer_keeps_its_place_and_only_answers_the_visible_request(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
+    let (first, mut first_rx) = futures::channel::oneshot::channel();
+    let (next, mut next_rx) = futures::channel::oneshot::channel();
+    let (last, mut last_rx) = futures::channel::oneshot::channel();
+    let ask = |id: &str, respond, image: bool| AgentEvent::ApprovalNeeded {
+        id: id.into(), name: "browser_click".into(), description: "Send draft on example.test".into(),
+        reason: "Review this request. ".repeat(120),
+        image: image.then(|| router::ToolImage {
+            mime: "image/png".into(),
+            base64: "iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mNk+A8AAQUBAScY42YAAAAASUVORK5CYII=".into(),
+        }),
+        kind: if image { router::kind::SEND } else { router::kind::ONCE }, respond,
+    };
+    let up = gpui::point(px(0.), px(-45.));
+    shell.update(cx, |s, cx| {
+        s.sidebar.width = sidebar_width::MIN;
+        for i in 0..60 { s.push(ItemKind::Assistant, format!("Message {i}")); }
+        s.on_event(AgentEvent::TurnStarted, cx);
+    });
+    redraw(cx);
+    shell.update(cx, |s, cx| {
+        s.conv_scroll.set_offset(up);
+        s.on_event(ask("first", first, true), cx);
+        s.on_event(ask("second", next, false), cx);
+        s.on_event(ask("third", last, false), cx);
+    });
+    redraw(cx);
+    let drawer = bounds(cx, "permission-drawer");
+    assert!(drawer.size.height <= px(205.), "{drawer:?}");
+    assert!(drawer.bottom() <= bounds(cx, "chat-composer").top() + px(1.));
+    for selector in ["permission-deny", "permission-approve", "permission-thumbnail", "permission-always"] {
+        let b = bounds(cx, selector);
+        assert!(b.left() >= drawer.left() && b.right() <= drawer.right());
+        assert!(b.top() >= drawer.top() && b.bottom() <= drawer.bottom());
+    }
+    assert_eq!(shell.read_with(cx, |s, _| s.conv_scroll.offset()), up);
+    assert!(shell.read_with(cx, |s, _| s.access.details.max_offset().height > px(100.)));
+    click(cx, "permission-thumbnail");
+    assert!(bounds(cx, "evidence-close").left() > drawer.right());
+    click(cx, "permission-approve");
+    assert_eq!(first_rx.try_recv().unwrap(), None, "modal blocks the buttons underneath");
+    click(cx, "evidence-close");
+    assert_eq!(first_rx.try_recv().unwrap(), None);
+    click(cx, "permission-thumbnail");
+    shell.update(cx, |s,cx| s.on_event(AgentEvent::ApprovalWithdrawn { id: "first".into() }, cx));
+    redraw(cx);
+    assert!(first_rx.try_recv().is_err());
+    assert!(shell.read_with(cx, |s,_| s.chat.approvals[0].persistent_label().is_none()));
+    click(cx, "permission-deny");
+    assert_eq!(next_rx.try_recv().unwrap(), Some(Approval::Deny));
+    assert_eq!(last_rx.try_recv().unwrap(), None);
+    assert_eq!(shell.read_with(cx, |s,_| s.chat.status.to_string()), "Waiting for your approval");
+    click(cx, "permission-approve");
+    assert_eq!(last_rx.try_recv().unwrap(), Some(Approval::Approve));
+    assert!(shell.read_with(cx, |s,_| s.chat.approvals.is_empty()));
+}
