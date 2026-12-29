@@ -577,7 +577,7 @@ set path instead of starting from scratch each time.
 - Zoom (Ctrl+= / Ctrl+- / Ctrl+0, Ctrl+wheel, per site, toolbar badge; agent clicks stay accurate) — ✅ **COMPLETED**
 - Reader mode (toolbar Reader button, clean article view) — ✅ **COMPLETED**
 - Screenshot button (toolbar camera: saves the visible page as a PNG in ~/Desktop/unibrow-workspace/Screenshots and copies it with wl-copy/xclip; eval `screenshot-button`) — ✅ **COMPLETED**
-- Workspace folder and sidebar tab (`~/Desktop/unibrow-workspace` with Screenshots, Downloads, Pages, Chats and Files; the Workspace tab lists it with thumbnails, open, rename, delete to the Trash, show in folder; Alt+6; eval `workspace-tab`) — ✅ **COMPLETED**
+- Saved files by profile (Screenshots, Downloads, Pages, Chats and Files). Home → Settings and files → Open saved files opens the folder in the file manager. — ✅ **COMPLETED**
 - Agent saves screenshots to the workspace (`browser_save_screenshot`: the visible page, one element or a region, as PNG in Screenshots; sensitive fields masked; evals `agent-saves-screenshot`, `agent-saves-element-shot`, `agent-saved-shot-masked`) — ✅ **COMPLETED**
 - Sidebar pop out (⤢ / Ctrl+Shift+B: the sidebar becomes a "Sidebar" tab, first in the tab strip, shown full size in a centered column; web tabs keep running live off screen; the tab's × docks it again; pages come forward when one needs the user or a sidebar link opens a page; eval `sidebar-pop-out`) — ✅ **COMPLETED**
 - Translate an article with `/translate <language>`. The selected agent uses article extraction and returns the translation in chat.

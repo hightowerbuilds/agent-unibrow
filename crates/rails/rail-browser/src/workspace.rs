@@ -1,4 +1,4 @@
-//! The Workspace tab browses one folder per profile, with a subfolder
+//! Saved files live in one folder per profile, with a subfolder
 //! per kind of save. Daily and connected profiles have separate Desktop
 //! folders. Other isolated instances keep exports under their data root.
 
@@ -34,17 +34,6 @@ impl Folder {
             Folder::Pages => "Pages",
             Folder::Chats => "Chats",
             Folder::Files => "Files",
-        }
-    }
-
-    /// What goes in it, for the Workspace tab.
-    pub fn about(self) -> &'static str {
-        match self {
-            Folder::Screenshots => "Pictures of pages, from the camera button",
-            Folder::Downloads => "Files downloaded in the browser",
-            Folder::Pages => "Pages saved as PDF, and pages the agent wrote",
-            Folder::Chats => "Chats exported as Markdown",
-            Folder::Files => "Files the agent made",
         }
     }
 

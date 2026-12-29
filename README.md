@@ -130,13 +130,14 @@ Take over and Stop), the agent waiting for you ("Your turn", with what to do and
 or you after taking over ("You have control", with Continue). Icon-only buttons show
 their name when you point at them or reach them with Tab.
 
-Everything the app saves goes to one folder, `~/Desktop/unibrow-workspace`:
-`Screenshots` (the toolbar camera), `Downloads`, `Pages` (pages saved as PDF, and HTML pages the agent wrote with `page_save`), `Chats`
-(exported chats) and `Files` (new files the agent writes, the one place it may create
-files without asking). The sidebar's **Workspace** tab (Alt+6) browses it, with
-thumbnails, open, rename, delete (to the Trash) and show in the file manager. The agent
-can save screenshots there too ("save a screenshot of this page"), with passwords and
-card numbers masked.
+From Home, choose **Settings and files → Open saved files** to open this profile's
+folder in your file manager. The [Elixir launch modes](docs/BEAM_WORKSPACE.md#choose-a-launch-mode)
+use separate folders. The original browser uses `~/Desktop/unibrow-workspace`.
+
+Each folder contains `Screenshots` (the toolbar camera), `Downloads`, `Pages` (PDFs and
+HTML pages created with `page_save`), `Chats` (Markdown exports) and `Files` (where the
+agent can create new files without asking). The agent can save screenshots with
+passwords and card numbers masked.
 
 **Pop out** (⤢ at the top of the sidebar, or Ctrl+Shift+B) turns the sidebar into a tab in
 the tab strip, next to your web tabs, with chat, history and the rest at full size; the

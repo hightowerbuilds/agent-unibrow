@@ -101,7 +101,7 @@ impl Tool for SavePage {
             let shown = if input["open"].as_bool().unwrap_or(true) {
                 match b.bridge.tabs(TabOp::New { url: Some(address.clone()), background: false, muted: false }).await {
                     Ok(_) => " It is open in a new tab.".to_string(),
-                    Err(e) => format!(" It couldn't be opened in a tab ({e}); the user can open it from the Workspace tab."),
+                    Err(e) => format!(" It couldn't be opened in a tab ({e}). Open the saved file directly from the path above."),
                 }
             } else {
                 String::new()

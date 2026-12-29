@@ -30,7 +30,6 @@ mod accessibility;
 mod chat_text;
 mod change_log;
 mod chat_tools;
-mod workspace_tab;
 mod sidebar_width;
 mod explained;
 mod home;
@@ -76,7 +75,7 @@ use trace::{Kind, Trace};
 
 gpui::actions!(
     shell,
-    [ToggleSidebar, ShowChat, ShowHistory, ShowAdProfile, ShowFocus, ShowTrace, ShowExplained, ShowSettings, ShowWorkspace, TogglePopOut, StopAgent, TakeOver, ReviewFocus, ReviewNext, ReviewChoose, LargeText, PrintPage, ReopenTabs, Quit, NewTab, CloseTab, NextTab, PrevTab, FocusAddress, FindInPage, ZoomIn, ZoomOut, ZoomReset]
+    [ToggleSidebar, ShowChat, ShowHistory, ShowAdProfile, ShowFocus, ShowTrace, ShowExplained, ShowSettings, TogglePopOut, StopAgent, TakeOver, ReviewFocus, ReviewNext, ReviewChoose, LargeText, PrintPage, ReopenTabs, Quit, NewTab, CloseTab, NextTab, PrevTab, FocusAddress, FindInPage, ZoomIn, ZoomOut, ZoomReset]
 );
 
 #[cfg(debug_assertions)]
@@ -244,8 +243,6 @@ enum SidebarTab {
     History,
     Focus,
     Bookmarks,
-    /// The workspace folder's files (workspace_tab.rs).
-    Workspace,
     Settings,
 }
 
@@ -316,8 +313,6 @@ struct Shell {
     files_cfg: Arc<rail_files::paths::Config>,
     /// MCP servers from the user's config file, offered as tools.
     mcp: rail_mcp::McpRail,
-    /// The Workspace tab (workspace_tab.rs).
-    workspace: workspace_tab::WorkspaceTab,
     preview: Option<agent_core::control::Plan>,
     operation_filter: Option<String>,
     expanded: HashSet<usize>,
@@ -385,7 +380,6 @@ impl Shell {
         window.focus(&input.focus_handle(cx));
         let (homepage, homepage_subs) = preferences::Homepage::new(cx);
         let (chat_tools, chat_tools_subs) = chat_tools::ChatTools::new(window, cx);
-        let (workspace, workspace_subs) = workspace_tab::WorkspaceTab::new(window, cx);
 
         // Site scope (6.3) checks against the focus sites.
         let mut policy = Policy::load();
@@ -437,7 +431,6 @@ impl Shell {
                 rail_browser::workspace::ensure(),
                 rail_browser::workspace::Folder::Files.dir(),
             )),
-            workspace,
             preview: None,
             operation_filter: None,
             expanded: HashSet::new(),
@@ -473,7 +466,6 @@ impl Shell {
         shell.reload_changes();
         let filter = shell.chat.change_log.filter.clone();
         shell._subscriptions.push(cx.subscribe(&filter, |_: &mut Self, _, _: &Changed, cx| cx.notify()));
-        shell._subscriptions.extend(workspace_subs);
         shell.begin_recovery(window, cx);
         #[cfg(debug_assertions)]
         if router::instance::beam_desktop() {
@@ -699,7 +691,6 @@ impl Shell {
             SidebarTab::History if self.history_sub == HistorySub::Visits => {
                 window.focus(&self.history_filter.focus_handle(cx))
             }
-            SidebarTab::Workspace => self.open_workspace(cx),
             // Loads what the open page shows.
             SidebarTab::Settings => self.show_settings(self.settings_sub, cx),
             _ => {}
@@ -708,7 +699,7 @@ impl Shell {
         cx.notify();
     }
 
-    /// The sidebar tabs (Models, History, Focus, Workspace, Settings).
+    /// The sidebar tabs (Models, History, Focus, Settings).
     fn render_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = |id: &'static str, label: String, selected: bool, badge: Option<String>| {
             div()
@@ -760,9 +751,6 @@ impl Shell {
                         )
                         .on_click(cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::Focus, window, cx))),
                     )
-                    .child(tab("tab-workspace", "Workspace".into(), self.tab == SidebarTab::Workspace, None).on_click(
-                        cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::Workspace, window, cx)),
-                    ))
                     .child(tab("tab-settings", "Settings".into(), self.tab == SidebarTab::Settings, None).on_click(
                         cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::Settings, window, cx)),
                     )),
@@ -913,7 +901,6 @@ impl Shell {
                     (SidebarTab::Bookmarks, "focus-bookmarks", "Bookmarks"),
                 ], page, cx)
             }
-            SidebarTab::Workspace => self.render_workspace(cx).into_any_element(),
             SidebarTab::Settings => self.render_settings(cx),
         };
         let column = div()
@@ -1066,7 +1053,6 @@ impl Render for Shell {
                 this.show_settings(settings_tab::SettingsSub::Explained, cx)
             }))
             .on_action(cx.listener(|this, _: &ShowSettings, window, cx| this.show_tab(SidebarTab::Settings, window, cx)))
-            .on_action(cx.listener(|this, _: &ShowWorkspace, window, cx| this.show_tab(SidebarTab::Workspace, window, cx)))
             .on_action(cx.listener(|this, _: &TogglePopOut, _, cx| this.set_popped_out(!this.sidebar.popped_out, cx)))
             // Dragging the bumper: the sidebar's edge follows the pointer.
             .on_drag_move(cx.listener(|this, e: &gpui::DragMoveEvent<sidebar_width::Resize>, window, cx| {
@@ -1309,7 +1295,6 @@ fn main() -> std::process::ExitCode {
             gpui::KeyBinding::new("alt-3", ShowFocus, None),
             gpui::KeyBinding::new("alt-4", ShowTrace, None),
             gpui::KeyBinding::new("alt-5", ShowExplained, None),
-            gpui::KeyBinding::new("alt-6", ShowWorkspace, None),
             gpui::KeyBinding::new("alt-7", ShowSettings, None),
             gpui::KeyBinding::new("ctrl-shift-b", TogglePopOut, None),
         ]);

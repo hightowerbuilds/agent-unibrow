@@ -2239,16 +2239,18 @@
     "page": "home",
     "secs": 21,
     "env": {
-      "UNIBROW_TEST_PANE": "wait;open:unibrow://home/settings;wait;wait;wait;wait;js:document.getElementById('where').textContent;js:document.title;js:getComputedStyle(document.body).backgroundColor;clicksel:#where .buttons button:nth-child(3);wait"
+      "UNIBROW_TEST_PANE": "wait;open:unibrow://home/settings;wait;wait;wait;wait;js:document.getElementById('where').textContent;js:document.title;js:getComputedStyle(document.body).backgroundColor;clicksel:#where .buttons button:first-child;wait;clicksel:#where .buttons button:nth-child(3);wait"
     },
     "expect": {
       "log_contains": [
         "js => Settings",
         "js => rgb(36, 36, 36)",
         "home-settings/traces",
+        "Open saved files",
         "browsing.sqlite3"
       ],
       "trace_contains": [
+        "Home: opened the workspace folder (test instance: not shown)",
         "Home: opened the traces folder (test instance: not shown)"
       ]
     }
@@ -2692,29 +2694,6 @@
       "log_not_contains": [
         "Couldn't take a screenshot",
         "and copied"
-      ]
-    }
-  },
-  {
-    "name": "workspace-tab",
-    "page": "polish.html",
-    "approve": "deny",
-    "task": "Reply with just the word ready, nothing else.",
-    "env": {
-      "UNIBROW_TEST_PANE": "wait;wait;screenshot;wait",
-      "UNIBROW_TEST_SHELL": "workspace:;workspace:Screenshots;workspace_rename:renamed-shot.png;workspace_delete"
-    },
-    "after_turn": {
-      "wait_trace": "Shell test: done",
-      "timeout": 60
-    },
-    "expect": {
-      "trace_contains": [
-        "workspace /: 5 items [Screenshots/, Downloads/, Pages/, Chats/, Files/]",
-        "workspace /Screenshots: 1 item [localhost-",
-        ".png (thumbnail)]",
-        "to renamed-shot.png; folder has [\\\"renamed-shot.png\\\"]",
-        "workspace deleted renamed-shot.png; folder has 0 items; in Trash: true"
       ]
     }
   },

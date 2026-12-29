@@ -256,18 +256,16 @@ const HISTORY: &[Section] = &[
 
 const FILES: &[Section] = &[
     Section {
-        title: "Your workspace",
+        title: "Saved files",
         blocks: &[Block::Bullets(&[
-            "Open Workspace in the sidebar to find the files saved by this profile. The folders include \
+            "On Home, choose Settings and files → Open saved files to open this profile’s folder in your file manager. It contains \
              Screenshots (the camera button), Downloads, Pages (pages saved as PDF, and pages the agent made for you), Chats (exported chats) and \
              Files (files the agent made).",
-            "The Workspace tab in the sidebar browses it: click a file to open it, a folder to look inside. \
-             Rename, Delete (to the Trash) and Show in folder are on each row.",
             "The agent can save screenshots there too: of the whole page, or just one part of it. Passwords and \
              card numbers show as dots in them, as in every screenshot it takes.",
         ]),
         Block::Examples(&[
-            "Save a screenshot of this page to my workspace",
+            "Save a screenshot of this page",
             "Save a screenshot of just the price chart, named price-history",
         ])],
     },
@@ -275,7 +273,7 @@ const FILES: &[Section] = &[
         title: "Downloads and uploads",
         blocks: &[
             Block::Bullets(&[
-                "Downloads save to the workspace's Downloads folder. The ↓ button in the toolbar lists them.",
+                "Downloads go to the Downloads folder under saved files. The ↓ button in the toolbar lists them.",
                 "The agent can read downloaded text, CSV and PDF files, and save any page as a PDF.",
                 "To upload, tell it the file's full path. It asks before attaching anything.",
             ]),
@@ -350,7 +348,6 @@ const KEYS: &[Section] = &[
             ("Alt+1 … Alt+3", "Models, History, Focus"),
             ("Alt+4", "History → Trace"),
             ("Alt+5", "Settings → Explained (this guide)"),
-            ("Alt+6", "Workspace (your saved files)"),
             ("Alt+7", "Settings"),
             ("Alt+8", "Ad profile dashboard"),
             ("Tab / Shift+Tab", "Move between icon buttons; each shows its name. Enter presses it"),

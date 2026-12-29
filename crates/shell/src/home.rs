@@ -392,7 +392,7 @@ pub fn settings_state(status: &Status) -> Value {
             {"what": "Chats", "path": path(chats::Chats::default_path())},
             {"what": "Browser profile (cookies, logins, site data)", "path": path(rail_browser::profile_dir())},
             {"what": "Traces", "path": folder("traces").map(path)},
-            {"what": "Workspace (screenshots, downloads, saved pages, exported chats, the agent's files)", "path": path(rail_browser::workspace::root())},
+            {"what": "Saved files (screenshots, downloads, saved pages, exported chats, the agent's files)", "path": path(rail_browser::workspace::root())},
             {"what": "Your home page files (user.css, index.html, pictures)", "path": user_folder().map(path)},
         ],
         "folders": ["workspace", "data", "traces", "downloads", "config", "home"],

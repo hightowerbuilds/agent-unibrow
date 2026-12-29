@@ -28,13 +28,14 @@ scripts/beam unibrow.browse https://example.com/ https://example.org/
 | Focus chat or stop a running request | Alt+1 or Escape |
 | Take control of the page from the agent | Alt+T |
 | View history, watched sites or trace | Alt+2, Alt+3 or Alt+4 |
-| Browse saved files or select a model in Settings | Alt+6 or Alt+7 |
+| Open saved files in the file manager | Home → Settings and files → Open saved files |
+| Open Settings | Alt+7 |
 | Review a proposed action | F6 selects Deny. Tab switches choices. Enter confirms. |
 | Toggle maximize | Ctrl+Shift+M |
 
 ## Choose a launch mode
 
-**Standard** starts with the original chat and browser tools. The file tools work inside this profile's `files/` and `workspace/` folders. New exports appear in Workspace. Google, user MCP servers, desktop watch notifications and live commerce tools are off. The experiment's Zinc sandbox remains available.
+**Standard** starts with the original chat and browser tools. The file tools work inside this profile's `files/` and `workspace/` folders. New exports go to the profile’s `workspace/` folder. Google, user MCP servers, desktop watch notifications and live commerce tools are off. The experiment's Zinc sandbox remains available.
 
 **Connected** enables the regular browser's file permissions, desktop watch notifications, commerce and configured services for this launch. Read access extends to ordinary files in your home folder, temporary folders and mounted drives. File protections still apply. New files in the workspace Files folder can be created without a card. Overwrites require review. Configured MCP programs start as your user, so only configure programs you trust.
 

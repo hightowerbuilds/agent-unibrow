@@ -18,9 +18,8 @@
 //! its own), `idle` (waits up to a minute for the agent to finish),
 //! `popout`, `popin` and `openurl:<address>` (Pop out to a tab, back, and
 //! a sidebar link, which shows the page), `sidebarwidth:<px>` (the end of
-//! a drag of the sidebar's edge), the change log's `changes` and
-//! `undo_turn` (change_log.rs), and the Workspace tab's steps
-//! (workspace_tab.rs).
+//! a drag of the sidebar's edge), and the change log's `changes` and
+//! `undo_turn` (change_log.rs).
 
 use crate::text_input::{Changed, Submit, TextInput};
 use crate::{Shell, StopAgent, theme};
@@ -305,23 +304,18 @@ impl Shell {
                         cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
                     }
                 }
-                // `icons` waits (up to 15 s) for the page to be in history
-                // with its icon, `workspace:` for a file and its thumbnails.
-                for _ in 0..30 {
-                    let waiting = this
-                        .update(cx, |s, cx| {
-                            if step == "icons" {
-                                let visits = s.store.history(&browsing::HistoryQuery { limit: 50, ..Default::default() });
-                                !visits.iter().any(|v| s.store.favicon(&v.site).is_some())
-                            } else {
-                                s.workspace_test_waiting(&step, cx)
-                            }
-                        })
-                        .unwrap_or(false);
-                    if !waiting {
-                        break;
+                if step == "icons" {
+                    // Wait up to 15 seconds for the page's history icon.
+                    for _ in 0..30 {
+                        let ready = this.update(cx, |s, _| {
+                            let visits = s.store.history(&browsing::HistoryQuery { limit: 50, ..Default::default() });
+                            visits.iter().any(|v| s.store.favicon(&v.site).is_some())
+                        });
+                        if ready.unwrap_or(true) {
+                            break;
+                        }
+                        cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
                     }
-                    cx.background_executor().timer(std::time::Duration::from_millis(500)).await;
                 }
                 if step == "page_warnings" {
                     // The compositor can stop scheduling frames on the
@@ -442,7 +436,7 @@ impl Shell {
                 format!("interrupt race: busy={} queued={}", self.chat.busy, self.queued_steering().len())
             }
             "idle" => format!("idle: busy={} queued={}", self.chat.busy, self.queued_steering().len()),
-            // tab:<chat|jev|permissions|history|focus|bookmarks|workspace|settings>: as a click on the sidebar tab.
+            // tab:<chat|jev|permissions|history|focus|bookmarks|settings>: as a click on the sidebar tab.
             "tab" => {
                 self.sidebar.open = true;
                 self.tab = match arg {
@@ -451,7 +445,6 @@ impl Shell {
                     "bookmarks" => crate::SidebarTab::Bookmarks,
                     "jev" => crate::SidebarTab::Jev,
                     "permissions" => crate::SidebarTab::Permissions,
-                    "workspace" => crate::SidebarTab::Workspace,
                     "settings" => crate::SidebarTab::Settings,
                     _ => crate::SidebarTab::Chat,
                 };
@@ -511,13 +504,7 @@ impl Shell {
                 let with: Vec<&String> = sites.iter().filter(|s| self.site_icons.has_icon(&self.store, s)).collect();
                 format!("icons: {} of {} visited sites have one {with:?}", with.len(), sites.len())
             }
-            _ => match self.workspace_test_step(name, arg, cx) {
-                Some(line) => line,
-                None => match self.change_log_test_step(name, arg, cx) {
-                    Some(line) => line,
-                    None => format!("unknown step {step:?}"),
-                },
-            },
+            _ => self.change_log_test_step(name, arg, cx).unwrap_or_else(|| format!("unknown step {step:?}")),
         };
         self.chat_test_line(line, cx);
     }

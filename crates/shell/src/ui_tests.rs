@@ -1062,6 +1062,7 @@ fn focus_manages_watches_and_bookmarks_separately_from_models(cx: &mut TestAppCo
         cx.notify();
     });
     let selected = |cx: &mut VisualTestContext| shell.read_with(cx, |s, _| s.tab);
+    assert!(cx.debug_bounds("tab-workspace").is_none());
     assert!(bounds(cx, "tab-settings").right() <= px(sidebar_width::MIN));
     click(cx, "tab-focus");
     assert_eq!(selected(cx), SidebarTab::Focus);
