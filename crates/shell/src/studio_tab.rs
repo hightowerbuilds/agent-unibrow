@@ -5,6 +5,7 @@ use std::path::{Path, PathBuf};
 #[derive(Default)]
 pub(super) struct Library {
     generation: u64,
+    scroll: ScrollHandle,
     clips: Vec<Clip>,
     error: Option<String>,
 }
@@ -116,6 +117,7 @@ impl Shell {
         }
         for (i, clip) in self.videos.clips.iter().enumerate() {
             let path = clip.path.clone();
+            let file = path.file_name().unwrap().to_string_lossy().into_owned();
             clips = clips.child(
                 div()
                     .id(("studio-video", i))
@@ -145,6 +147,17 @@ impl Shell {
                             .child(div().truncate().child(clip.title.clone()))
                             .child(div().text_color(rgb(theme::MUTED)).child(clip.detail.clone())),
                     )
+                    .when(!active && !saving && !self.voice.busy, |row| row.child(
+                        div().id(("narrate", i)).debug_selector(move || format!("narrate-{i}"))
+                            .flex_none().cursor_pointer().px_2().py_1().rounded_md()
+                            .text_color(rgb(theme::ACCENT)).hover(|s|s.bg(rgb(theme::JOINED))).child("Narrate")
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.voice.choose_recording(file.clone());
+                                this.videos.scroll.set_offset(Default::default());
+                                cx.notify();
+                            }))
+                    ))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.chat.browser.update(cx, |pane, cx| pane.play_video(&path, cx));
                     })),
@@ -152,6 +165,7 @@ impl Shell {
         }
         div()
             .id("studio-body")
+            .track_scroll(&self.videos.scroll)
             .flex_1()
             .min_h(px(0.))
             .overflow_y_scroll()
@@ -197,13 +211,19 @@ impl Shell {
                                 .child("Ask the agent for a walkthrough  →")
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     if this.input.read(cx).text().is_empty() {
-                                        this.use_example("Record a Studio walkthrough on this page showing how to ", window, cx);
+                                        let prompt = if this.voice.selected.is_some() {
+                                            "Record a Studio walkthrough, then use studio_narrate with my selected Garble voice to explain how to "
+                                        } else {
+                                            "Record a Studio walkthrough on this page showing how to "
+                                        };
+                                        this.use_example(prompt, window, cx);
                                     } else {
                                         this.show_tab(SidebarTab::Chat, window, cx);
                                     }
                                 })),
                         )
                     })
+                    .when(!active && !saving, |d| d.child(self.voice_panel(cx)))
                     .child(
                         div()
                             .flex()

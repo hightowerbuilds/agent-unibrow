@@ -31,6 +31,8 @@ mod chat_text;
 mod change_log;
 mod chat_tools;
 mod studio_tab;
+mod garble;
+mod voice_panel;
 mod sidebar_width;
 mod explained;
 mod home;
@@ -316,6 +318,7 @@ struct Shell {
     /// MCP servers from the user's config file, offered as tools.
     mcp: rail_mcp::McpRail,
     videos: studio_tab::Library,
+    voice: voice_panel::VoicePanel,
     preview: Option<agent_core::control::Plan>,
     operation_filter: Option<String>,
     expanded: HashSet<usize>,
@@ -431,6 +434,7 @@ impl Shell {
             chat_tools,
             mcp: rail_mcp::McpRail::start(),
             videos: Default::default(),
+            voice: voice_panel::VoicePanel::new(cx),
             files_cfg: Arc::new(rail_files::paths::Config::from_env(
                 rail_browser::workspace::ensure(),
                 rail_browser::workspace::Folder::Files.dir(),

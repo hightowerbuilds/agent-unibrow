@@ -140,6 +140,17 @@ review the site before approving capture. The agent uses `browser_record` to sta
 and stop. Switching tabs, changing origin or reaching five minutes ends capture.
 Agent recordings also stop when the turn ends. Wait for saving to finish before quitting.
 
+**Garble voices** in Studio lets you name and describe a voice. Choose **Create and preview**
+to save a local sample and select that voice. Preview any saved voice or click its name
+to change the selection. Use **Narrate** beside a recording to write up to 1,600 characters
+or ask the agent to draft a script. The agent uses `studio_narrate` and needs fresh script
+approval. The copy uses the selected voice as its only audio track. Speech begins at the
+start and Studio holds the final frame if the script runs longer. The original stays intact.
+
+Narration requires local Garble with its VoxCPM2 engine, GNU timeout, ffprobe and
+FFmpeg with libopus. Studio looks for Garble in `~/Apps/Garble/garble`,
+`~/.local/bin/garble` and then on PATH. Wait for rendering to finish before quitting.
+
 Studio requires FFmpeg with libvpx on PATH. It saves silent VP8 WebM at 12 fps
 in the profile’s `Videos` folder. Recordings are local files and remain after
 chat deletion. Avoid recording sign-ins, payment details or other sensitive pages.

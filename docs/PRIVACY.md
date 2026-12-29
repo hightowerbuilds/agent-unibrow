@@ -129,6 +129,8 @@ Older unlinked session logs, legacy shared `decisions.jsonl` and already orphane
 
 Studio records the page pixels in the selected pane, including embedded content and visible personal data. Screenshot masking does not apply. The agent needs a fresh approval for each recording. Local recordings stay in the current profile’s Videos folder until removed in the file manager.
 
+Garble generates speech locally. The profile’s `studio-voices` directory holds the generated WAV samples and the selected name. Temporary Garble projects are removed when the job finishes. Narrated copies and voice samples survive chat deletion. Typing a script directly in Studio keeps it out of chat. Asking the agent to narrate puts the script and recording name in the agent workflow, subject to the usual provider and history settings. The narration tool returns only the saved filename on success.
+
 ## P4 · Files and temporary credentials
 
 File tools check identity, type and parent location again when using a path. Reads use bounded, nonblocking descriptors and reject links and non-regular targets. Tests cover replacement with identical bytes, changed parents, pipes, sockets, edits, moves and undo. Concurrent changes by another process can still race path operations.

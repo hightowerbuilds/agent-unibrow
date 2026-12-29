@@ -483,6 +483,12 @@ impl Shell {
                     self.chat.routes.failed();
                 }
                 self.log_changes(&id, &changes);
+                if name == garble::TOOL && ok {
+                    self.refresh_videos(cx);
+                    if !self.background_event && let Ok(path) = garble::recording(&content) {
+                        self.chat.browser.update(cx, |b, cx| b.play_video(&path, cx));
+                    }
+                }
                 if name == "web_playlist" && ok {
                     self.chat.browser.update(cx, |b, cx| b.stage_playlist(&content, cx));
                 }

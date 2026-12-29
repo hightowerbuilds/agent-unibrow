@@ -262,6 +262,8 @@ const FILES: &[Section] = &[
             "Studio captures one page, including visible private text. Switching tabs or leaving the site stops recording.",
             "Choose Stop and save to open the silent video in a new tab. Replay it from Studio after restarting the app.",
             "Ask the agent for a walkthrough in chat. Review the page and approve recording before the demonstration begins.",
+            "Under Garble voices, name and describe a voice, then choose Create and preview. Click a voice to select it.",
+            "Choose Narrate beside a recording. Write your script or ask the agent to draft one for approval. A new video opens in a tab.",
         ])],
     },
     Section {
@@ -357,7 +359,7 @@ const KEYS: &[Section] = &[
             ("Alt+1 … Alt+3", "Models, History, Focus"),
             ("Alt+4", "History → Trace"),
             ("Alt+5", "Settings → Explained (this guide)"),
-            ("Alt+6", "Studio (record and replay a tab)"),
+            ("Alt+6", "Studio (record, narrate and replay a tab)"),
             ("Alt+7", "Settings"),
             ("Alt+8", "Ad profile dashboard"),
             ("Tab / Shift+Tab", "Move between icon buttons; each shows its name. Enter presses it"),

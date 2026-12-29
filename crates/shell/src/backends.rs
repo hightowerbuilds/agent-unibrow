@@ -229,6 +229,7 @@ impl Shell {
         registry.add_tool(chats::TaskProgress::new(self.chats.clone(), self.chat.chat_id));
         registry.add_tool(Arc::new(home::Customize));
         registry.add_tool(Arc::new(browser_pane::playlist::Compile));
+        registry.add_tool(Arc::new(crate::garble::Narrate));
         registry.add_tool(Arc::new(browser_pane::studio::Record(self.chat.bridge.clone())));
         for n in &notes {
             self.chat.trace.push(Kind::Info, n.clone(), None);

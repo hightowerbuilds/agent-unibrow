@@ -65,7 +65,7 @@ The configuration paths above follow `XDG_CONFIG_HOME` when set. The first launc
 | Models → Permissions | Set strict reads, action scope and purchase warnings. The agent harness enforces these settings across models in this profile. |
 | Focus → Watched sites | Manage scheduled checks. **Watch this page** starts a draft in Chat when a web page is open and the input is empty. Finish the request and send it to create a watch. |
 | Focus → Bookmarks | Open or remove saved pages. Use ☆ in the toolbar to save one. |
-| Studio | Record the active web page, ask for a walkthrough or reopen a saved video. |
+| Studio | Record a page, design a Garble voice, narrate a saved clip or ask for a narrated walkthrough. |
 | Settings → Credentials | Manage saved website logins. |
 | Settings → Preferences | Manage draft recovery and all remembered site permissions. |
 

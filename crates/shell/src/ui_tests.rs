@@ -1130,6 +1130,10 @@ fn studio_opens_from_sidebar_and_preserves_drafts(cx: &mut TestAppContext) {
     click(cx, "tab-studio");
     assert_eq!(shell.read_with(cx, |s, _| s.tab), SidebarTab::Studio);
     assert!(bounds(cx, "studio-record").right() <= px(sidebar_width::DEFAULT));
+    assert!(bounds(cx, "garble-create").right() <= px(sidebar_width::DEFAULT));
+    click(cx, "garble-new");
+    assert!(bounds(cx, "garble-new").right() <= px(sidebar_width::DEFAULT));
+    click(cx, "garble-new");
     click(cx, "studio-ask");
     assert_eq!(shell.read_with(cx, |s, _| s.tab), SidebarTab::Chat);
     assert!(shell.read_with(cx, |s, cx| s.input.read(cx).text().starts_with("Record a Studio")));
