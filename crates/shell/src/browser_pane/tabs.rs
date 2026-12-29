@@ -129,7 +129,7 @@ impl BrowserPane {
         let mut audio_checks = Vec::new();
         let mut icons_saved = false;
         let active_id = self.tabs.get(self.active).map(|t| t.id);
-        let split_visible = !self.split_shown().is_empty();
+        let visible_split = self.split_shown().to_vec();
         for t in self.tabs.iter_mut() {
             if t.view.is_discarded() {
                 let muted = t.view.is_audio_muted();
@@ -193,7 +193,7 @@ impl BrowserPane {
                 t.audio.checking = false;
             }
             let due = t.audio.last_check.is_none_or(|at| now.duration_since(at) >= AUDIO_CHECK);
-            let visible_web = (Some(t.id) == active_id || (split_visible && self.split.contains(&t.id)))
+            let visible_web = (Some(t.id) == active_id || visible_split.contains(&t.id))
                 && (t.chrome.url.starts_with("https://") || t.chrome.url.starts_with("http://"));
             if due && (t.audio.audible || t.audio.available || visible_web || self.playlist.tab == Some(t.id))
                 && !t.audio.checking && t.chrome.dialog.is_none() {
@@ -546,6 +546,7 @@ impl BrowserPane {
         self.nav_menu = None;
         self.tab_menu = None;
         self.active = index;
+        self.focus_frame_tab(self.tabs[index].id);
         // An already-visible split pane won't get a visibility transition.
         if switched && self.page_focused && self.tabs[index].view.visibility() == Visibility::Shown {
             self.tabs[index].view.set_focus(true);
@@ -673,10 +674,7 @@ impl BrowserPane {
             ids.push(id);
         }
         self.show_page(cx);
-        if let Some(layout) = layout {
-            self.layouts[ids.len() - 2] = layout;
-        }
-        self.set_split(ids, cx)
+        self.set_frame(ids, layout, cx)
     }
 
     pub(super) fn apply_tab_op(&mut self, op: TabOp, cx: &mut Context<Self>) -> Result<(), String> {
@@ -837,7 +835,8 @@ impl BrowserPane {
                 };
                 let id = t.id;
                 let agents = agent_tab == Some(t.id);
-                let paned = self.split.contains(&id);
+                let frame = self.frame_of(id);
+                let paned = frame.is_some();
                 let background = match (paned, active) {
                     (true, true) => theme::JOINED_ACTIVE,
                     (true, false) => theme::JOINED,
@@ -920,7 +919,7 @@ impl BrowserPane {
                     }))
                     .child(icon)
                     .child(div().flex_1().min_w(px(0.)).overflow_hidden().truncate().child(SharedString::from(title)))
-                    .when(paned, |d| d.child(div().flex_none().text_color(rgb(theme::ACCENT)).child("◫")))
+                    .when_some(frame, |d, i| d.child(div().flex_none().text_color(rgb(theme::ACCENT)).child(format!("◫ {}", i + 1))))
                     // The tab the agent is working in.
                     .when(agents, |d| {
                         d.child(

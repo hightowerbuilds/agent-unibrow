@@ -71,6 +71,16 @@ defmodule Unibrow.DesktopTest do
     added = Store.plan(row, ["https://three.test/", "https://four.test/"])
     assert Enum.take(added["keys"], 2) == row["keys"]
     assert %{"active" => 2, "split" => [2, 3], "muted" => [1]} = added["session"]
+    assert [%{"tabs" => [0, 1], "focused" => 1}, %{"tabs" => [2, 3]}] = added["session"]["frames"]
+    resized = put_in(added, ["session", "frames", Access.at(0), "widths"], %{"2" => [0.35]})
+    Store.save(root, resized)
+    assert Store.load(root) == resized
+    refute Store.valid?(put_in(resized, ["session", "frames", Access.at(0), "tabs"], [1, 2]))
+    refute Store.valid?(put_in(resized, ["session", "frames", Access.at(0), "focused"], 3))
+
+    refute Store.valid?(
+             put_in(resized, ["session", "frames", Access.at(0), "widths"], %{"2" => []})
+           )
   end
 
   @tag :tmp_dir

@@ -18,6 +18,8 @@ pub(crate) struct Session {
     active: usize,
     muted: Vec<usize>,
     split: Vec<usize>,
+    #[serde(skip_serializing_if = "Vec::is_empty")]
+    frames: Vec<frames::Frame<usize>>,
     #[serde(deserialize_with = "read_layouts")]
     layouts: Option<Layouts>,
     pub clean: bool,
@@ -48,15 +50,28 @@ pub(super) fn restorable(raw: &str) -> String {
 
 const TAB_LIMIT: usize = 100;
 
-#[cfg(debug_assertions)]
 impl Session {
+    fn valid_frames(&self) -> bool {
+        // Legacy sessions have only the selected split.
+        if self.frames.is_empty() { return true; }
+        let mut seen = std::collections::HashSet::new();
+        self.frames.iter().any(|f| f.tabs == self.split) && self.frames.iter().all(|f| {
+            split::Layout::choices(f.tabs.len()).iter().any(|&(l, _)| l == f.layout)
+                && f.tabs.contains(&f.focused)
+                && (!f.tabs.contains(&self.active) || (f.tabs == self.split && f.focused == self.active))
+                && f.tabs.iter().all(|&i| i < self.urls.len() && seen.insert(i))
+                && f.widths.valid()
+        })
+    }
+
+    #[cfg(debug_assertions)]
     pub(super) fn valid_desktop(&self) -> bool {
         let valid = |indices: &[usize]| indices.iter().enumerate().all(|(i, n)| {
             *n < self.urls.len() && !indices[..i].contains(n)
         });
         self.active < self.urls.len() && self.urls.len() <= TAB_LIMIT
             && matches!(self.split.len(), 0 | 2..=MAX_SPLIT)
-            && valid(&self.split) && valid(&self.muted)
+            && valid(&self.split) && valid(&self.muted) && self.valid_frames()
             && self.urls.iter().all(|url| restorable(url) == *url)
             && self.layouts.is_none_or(|layouts| layouts.iter().enumerate().all(|(i, l)| {
                 split::Layout::choices(i + 2).iter().any(|(kind, _)| kind == l)
@@ -93,20 +108,24 @@ impl BrowserPane {
     }
 
     pub(super) fn session_with_url(&self, mut url: impl FnMut(&Tab) -> Option<String>) -> Option<Session> {
-        let split: Vec<_> = self.split.iter().filter_map(|id| self.index_of(*id)).collect();
+        let split: Vec<_> = self.split().iter().filter_map(|id| self.index_of(*id)).collect();
         let indices = saved_indices(self.tabs.len(), self.active, &split);
         Some(Session {
             urls: indices.iter().map(|&i| url(&self.tabs[i])).collect::<Option<_>>()?,
             muted: indices.iter().enumerate().filter_map(|(pos, &i)| self.tabs[i].view.is_audio_muted().then_some(pos)).collect(),
             active: indices.binary_search(&self.active).unwrap_or(0),
             split: split.iter().filter_map(|i| indices.binary_search(i).ok()).collect(),
+            // Only keep complete frames if the session hits the tab cap.
+            frames: self.frames.iter().filter_map(|frame| {
+                frame.remap(|id| indices.binary_search(&self.index_of(id)?).ok())
+            }).collect(),
             layouts: Some(self.layouts),
             clean: false,
         })
     }
 
     pub(crate) fn restore(&mut self, state: &Session, cx: &mut Context<Self>) -> Result<(), String> {
-        if state.urls.is_empty() || state.urls.len() > TAB_LIMIT || state.active >= state.urls.len() {
+        if state.urls.is_empty() || state.urls.len() > TAB_LIMIT || state.active >= state.urls.len() || !state.valid_frames() {
             return Err("Invalid saved tab list.".into());
         }
         let replace = self.tabs.len() == 1 && (self.chrome.url == HOME || self.chrome.url == crate::preferences::homepage());
@@ -129,23 +148,52 @@ impl BrowserPane {
         if replace {
             self.close_tab(0, cx);
         }
-        let mut panes = Vec::new();
-        for i in &state.split {
-            if let Some(id) = ids.get(*i).filter(|id| !panes.contains(*id)) {
-                panes.push(*id);
+        if router::instance::beam_desktop() || !state.split.is_empty() {
+            self.layouts = state.layouts.unwrap_or(split::DEFAULT_LAYOUTS);
+        }
+        if !state.frames.is_empty() {
+            for frame in &state.frames {
+                if frame.tabs == state.split {
+                    self.selected_frame = self.frames.len();
+                }
+                self.frames.push(frame.remap(|i| ids.get(i).copied()).ok_or("Invalid saved frame.")?);
             }
-        }
-        if router::instance::beam_desktop() && panes.is_empty() {
-            self.layouts = state.layouts.unwrap_or(split::DEFAULT_LAYOUTS);
-        }
-        if (2..=MAX_SPLIT).contains(&panes.len()) {
-            self.layouts = state.layouts.unwrap_or(split::DEFAULT_LAYOUTS);
-            self.set_split(panes, cx)?;
+        } else if (2..=MAX_SPLIT).contains(&state.split.len()) {
+            let panes = state.split.iter().map(|&i| ids.get(i).copied()).collect::<Option<Vec<_>>>();
+            self.set_split(panes.ok_or("Invalid saved split.")?, cx)?;
         }
         if let Some(i) = self.index_of(ids[state.active]) {
             self.activate(i, cx);
         }
         Ok(())
+    }
+}
+
+#[test]
+fn saved_frames_validate_membership_focus_and_widths() {
+    let state = serde_json::json!({
+        "urls": [HOME, HOME, HOME, HOME],
+        "active": 1, "split": [0, 1],
+        "frames": [
+            {"tabs": [0, 1], "focused": 1, "layout": "Columns", "widths": {"2": [0.35]}},
+            {"tabs": [3, 2], "focused": 2, "layout": "Rows", "widths": {}}
+        ]
+    });
+    let decode = |value: &serde_json::Value| serde_json::from_value::<Session>(value.clone()).unwrap();
+    let saved = decode(&state);
+    assert!(saved.valid_frames());
+    let encoded = serde_json::to_string(&saved).unwrap();
+    assert_eq!(serde_json::from_str::<Session>(&encoded).unwrap().frames, saved.frames);
+    for (path, invalid) in [
+        ("/frames/1/tabs/0", serde_json::json!(0)),
+        ("/frames/0/focused", serde_json::json!(0)),
+        ("/frames/1/layout", serde_json::json!("Grid")),
+        ("/frames/0/widths/2", serde_json::json!([])),
+        ("/frames/0/widths/2", serde_json::json!([1.1])),
+    ] {
+        let mut broken = state.clone();
+        *broken.pointer_mut(path).unwrap() = invalid;
+        assert!(!decode(&broken).valid_frames());
     }
 }
 

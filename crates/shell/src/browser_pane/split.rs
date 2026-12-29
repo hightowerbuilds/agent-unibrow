@@ -1,5 +1,5 @@
 //! Joined tabs share one layout for rendering, resizing and input.
-//! The split is a group of tabs. It's on screen while the active tab is one
+//! The split is the selected frame. It's on screen while the active tab is one
 //! of them; clicking a tab outside it shows that tab alone, and clicking a
 //! tab in it brings the grid back. The active tab is the focused pane: it
 //! gets the keyboard and drives the toolbar, and a click in another pane
@@ -15,8 +15,62 @@ use gpui::AnyElement;
 use rail_browser::bridge::MAX_SPLIT;
 /// Height of a pane's header, logical px.
 const HEADER: f32 = 24.0;
-/// Space between panes.
+/// Rows have a small gap. Columns reserve a draggable gutter so that the
+/// handle never covers a page's scrollbar.
 const GAP: f32 = 2.0;
+const GUTTER: f32 = 8.;
+const MIN_WIDTH: f32 = 120.;
+
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub(super) struct Divider {
+    cols: usize,
+    index: usize,
+}
+
+/// Store divider positions as fractions of the available width. Rows with
+/// matching column counts line up, even after the window changes size.
+#[derive(Clone, Debug, Default, PartialEq, serde::Serialize, serde::Deserialize)]
+#[serde(transparent)]
+pub(super) struct Widths {
+    cuts: std::collections::BTreeMap<usize, Vec<f32>>,
+}
+
+impl Widths {
+    pub(super) fn valid(&self) -> bool {
+        self.cuts.iter().all(|(&cols, cuts)| {
+            (2..=MAX_SPLIT).contains(&cols) && cuts.len() == cols - 1
+                && cuts.iter().all(|x| *x > 0. && *x < 1.)
+                && cuts.windows(2).all(|pair| pair[0] < pair[1])
+        })
+    }
+
+    fn min_step(span: f32, cols: usize) -> f32 {
+        // Leave room to drag even in a narrow window with five columns.
+        (MIN_WIDTH + GUTTER).min((span / cols as f32 * 0.65).floor())
+    }
+
+    // Column starts, counting a trailing gutter after the last column.
+    fn edges(&self, cols: usize, width: f32) -> [f32; MAX_SPLIT + 1] {
+        let span = width + GUTTER;
+        let min = Self::min_step(span, cols);
+        let mut edges = [0.; MAX_SPLIT + 1];
+        for i in 1..cols {
+            let fraction = self.cuts.get(&cols).map_or(i as f32 / cols as f32, |v| v[i - 1]);
+            let limit = span - min * (cols - i) as f32;
+            edges[i] = (fraction * span).round().min(limit).max(edges[i - 1] + min);
+        }
+        edges[cols] = span;
+        edges
+    }
+
+    fn move_to(&mut self, Divider { cols, index }: Divider, width: f32, x: f32) {
+        let span = width + GUTTER;
+        let min = Self::min_step(span, cols);
+        let mut edges = self.edges(cols, width);
+        edges[index] = (x + GUTTER / 2.).round().clamp(edges[index - 1] + min, edges[index + 1] - min);
+        self.cuts.insert(cols, edges[1..cols].iter().map(|x| x / span).collect());
+    }
+}
 
 /// Where a pane's page goes, in logical px from the page area's corner
 /// (its header sits just above).
@@ -26,6 +80,7 @@ pub(super) struct Cell {
     pub y: f32,
     pub w: f32,
     pub h: f32,
+    right: Option<Divider>,
 }
 
 impl Cell {
@@ -37,11 +92,14 @@ impl Cell {
 pub(super) use rail_browser::bridge::{SplitLayout as Layout, DEFAULT_LAYOUTS};
 
 trait PaneGeometry {
-    fn cells(self, n: usize, w: f32, h: f32, gap: f32, header: f32) -> Vec<Cell>;
+    fn cells(self, n: usize, w: f32, h: f32, gap: f32, header: f32) -> Vec<Cell> where Self: Sized {
+        self.arrange(n, w, h, gap, header, None)
+    }
+    fn arrange(self, n: usize, w: f32, h: f32, gap: f32, header: f32, widths: Option<&Widths>) -> Vec<Cell>;
 }
 
 impl PaneGeometry for Layout {
-    fn cells(self, n: usize, w: f32, h: f32, gap: f32, header: f32) -> Vec<Cell> {
+    fn arrange(self, n: usize, w: f32, h: f32, gap: f32, header: f32, widths: Option<&Widths>) -> Vec<Cell> {
         // Each pane has its own horizontal and vertical track count. A
         // full-width or full-height pane simply occupies one whole track.
         let track = |size: f32, index: usize, count: usize| {
@@ -66,9 +124,15 @@ impl PaneGeometry for Layout {
                 Self::Right if i == 1 => (1, 2, 0, 1),
                 Self::Right => (0, 2, i.saturating_sub(1), n - 1),
             };
-            let (x, width) = track(w, col, cols);
+            let (x, width) = if let Some(widths) = widths {
+                let edges = widths.edges(cols, w);
+                (edges[col], edges[col + 1] - edges[col] - GUTTER)
+            } else {
+                track(w, col, cols)
+            };
             let (y, height) = track(h, row, rows);
-            Cell { x, y: y + header, w: width.max(1.), h: (height - header).max(1.) }
+            let right = (col + 1 < cols).then_some(Divider { cols, index: col + 1 });
+            Cell { x, y: y + header, w: width.max(1.), h: (height - header).max(1.), right }
         }).collect()
     }
 }
@@ -110,8 +174,8 @@ impl BrowserPane {
     /// fills the page.
     pub(super) fn split_shown(&self) -> &[u32] {
         let active = self.tabs.get(self.active).map(|t| t.id);
-        if self.split.len() >= 2 && !self.fullscreen && active.is_some_and(|a| self.split.contains(&a)) {
-            &self.split
+        if !self.fullscreen && active.is_some_and(|a| self.split().contains(&a)) {
+            self.split()
         } else {
             &[]
         }
@@ -126,7 +190,7 @@ impl BrowserPane {
     pub(super) fn split_cells(&self) -> Vec<(usize, Cell)> {
         let shown = self.split_shown();
         let Some(b) = self.geometry.get().bounds.filter(|_| !shown.is_empty()) else { return Vec::new() };
-        let cells = self.layout().cells(shown.len(), f32::from(b.size.width), f32::from(b.size.height), GAP, HEADER);
+        let cells = self.layout().arrange(shown.len(), f32::from(b.size.width), f32::from(b.size.height), GAP, HEADER, Some(&self.frames[self.selected_frame].widths));
         shown.iter().zip(cells).filter_map(|(id, c)| Some((self.index_of(*id)?, c))).collect()
     }
 
@@ -135,7 +199,7 @@ impl BrowserPane {
         let cells = self.split_cells();
         if cells.is_empty() {
             let b = self.geometry.get().bounds?;
-            return (i == self.active).then(|| Cell { x: 0.0, y: 0.0, w: f32::from(b.size.width), h: f32::from(b.size.height) });
+            return (i == self.active).then(|| Cell { x: 0.0, y: 0.0, w: f32::from(b.size.width), h: f32::from(b.size.height), right: None });
         }
         cells.into_iter().find(|(j, _)| *j == i).map(|(_, c)| c)
     }
@@ -155,7 +219,7 @@ impl BrowserPane {
     /// Window point `p` in tab `i`'s page.
     pub(super) fn local_in(&self, i: usize, p: gpui::Point<Pixels>) -> (f32, f32) {
         let origin = self.geometry.get().bounds.map(|b| b.origin).unwrap_or_default();
-        let c = self.cell_of(i).unwrap_or(Cell { x: 0.0, y: 0.0, w: 0.0, h: 0.0 });
+        let c = self.cell_of(i).unwrap_or(Cell { x: 0.0, y: 0.0, w: 0.0, h: 0.0, right: None });
         (f32::from(p.x - origin.x) - c.x, f32::from(p.y - origin.y) - c.y)
     }
 
@@ -216,6 +280,10 @@ impl BrowserPane {
     /// Shows `ids` side by side (the agent's split, or the toolbar's),
     /// focusing the first.
     pub(super) fn set_split(&mut self, ids: Vec<u32>, cx: &mut Context<Self>) -> Result<(), String> {
+        self.set_frame(ids, None, cx)
+    }
+
+    pub(super) fn set_frame(&mut self, ids: Vec<u32>, layout: Option<Layout>, cx: &mut Context<Self>) -> Result<(), String> {
         if ids.len() < 2 || ids.len() > MAX_SPLIT {
             return Err(format!("Split view shows 2 to {MAX_SPLIT} tabs."));
         }
@@ -226,7 +294,22 @@ impl BrowserPane {
         if ids.iter().enumerate().any(|(i, id)| ids[..i].contains(id)) {
             return Err("Choose distinct tabs for each pane.".into());
         }
-        self.split = ids;
+        if let Some(index) = self.frames.iter().position(|f| f.tabs == ids) {
+            if let Some(layout) = layout {
+                self.frames[index].layout = layout;
+            }
+        } else {
+            // An explicit browser_tabs arrangement may reuse existing tabs.
+            // Leave unrelated frames intact.
+            for &id in &ids {
+                self.split_forget(id);
+            }
+            self.frames.push(frames::Frame {
+                layout: layout.unwrap_or(self.layouts[ids.len() - 2]),
+                focused: ids[0], tabs: ids, widths: Widths::default(),
+            });
+        }
+        self.focus_frame_tab(self.tabs[first].id);
         if first != self.active {
             self.activate(first, cx);
         } else {
@@ -237,16 +320,10 @@ impl BrowserPane {
 
     /// Back to one tab on screen, the focused one.
     pub(super) fn unsplit(&mut self, cx: &mut Context<Self>) {
-        self.split.clear();
-        self.screen_changed(cx);
-    }
-
-    /// A tab closed: it leaves the split, which ends with fewer than two.
-    pub(super) fn split_forget(&mut self, id: u32) {
-        self.split.retain(|s| *s != id);
-        if self.split.len() < 2 {
-            self.split.clear();
+        if !self.split_shown().is_empty() {
+            self.remove_frame(self.selected_frame);
         }
+        self.screen_changed(cx);
     }
 
     /// Membership survives a solo detour. Joining from outside the group
@@ -254,24 +331,26 @@ impl BrowserPane {
     pub(super) fn toggle_split_member(&mut self, id: u32, cx: &mut Context<Self>) {
         let Some(active) = self.tabs.get(self.active).map(|t| t.id) else { return };
         let Some(index) = self.index_of(id) else { return };
-        if self.split.contains(&id) {
-            let other = self.split.iter().copied().find(|s| *s != id);
+        if let Some(frame) = self.frame_of(id) {
+            let other = self.frames[frame].tabs.iter().copied().find(|s| *s != id);
             self.split_forget(id);
             if id == active && let Some(i) = other.and_then(|n| self.index_of(n)) {
                 self.activate(i, cx);
                 return;
             }
-        } else if self.split.len() >= MAX_SPLIT {
+        } else if self.frame_of(active).is_none() && id != active {
+            let _ = self.set_split(vec![active, id], cx);
+            return;
+        } else if self.split().len() >= MAX_SPLIT {
             self.notice = Some((format!("Join up to {MAX_SPLIT} tabs"), Instant::now()));
             cx.notify();
             return;
-        } else if self.split.is_empty() {
-            if id == active { return; }
-            self.split = vec![active, id];
-        } else {
-            let outside = !self.split.contains(&active);
-            self.split.push(id);
-            if outside && index != self.active {
+        } else if !self.frames.is_empty() {
+            let outside = !self.split().contains(&active);
+            let frame = &mut self.frames[self.selected_frame];
+            frame.tabs.push(id);
+            frame.layout = self.layouts[frame.tabs.len() - 2];
+            if outside {
                 self.activate(index, cx);
                 return;
             }
@@ -287,7 +366,7 @@ impl BrowserPane {
             return;
         }
         let Some(active) = self.tabs.get(self.active).map(|t| t.id) else { return };
-        if !self.split.is_empty() {
+        if !self.split().is_empty() {
             self.toggle_split_member(active, cx);
             return;
         }
@@ -303,17 +382,14 @@ impl BrowserPane {
     }
 
     pub(super) fn layout(&self) -> Layout {
-        let n = self.split.len();
-        let index = n.saturating_sub(2);
-        self.layouts.get(index).copied()
-            .filter(|l| Layout::choices(n).iter().any(|(kind, _)| kind == l))
-            .unwrap_or_else(|| DEFAULT_LAYOUTS.get(index).copied().unwrap_or_default())
+        self.frames.get(self.selected_frame).map(|frame| frame.layout).unwrap_or_default()
     }
 
     pub(super) fn choose_layout(&mut self, layout: Layout, cx: &mut Context<Self>) {
         let n = self.split_shown().len();
         if Layout::choices(n).iter().any(|(kind, _)| *kind == layout) {
             self.layouts[n - 2] = layout;
+            self.frames[self.selected_frame].layout = layout;
             self.screen_changed(cx);
         }
         self.tab_menu = None;
@@ -370,12 +446,12 @@ impl BrowserPane {
     pub(super) fn change_membership(&mut self, cx: &mut Context<Self>) {
         let Some((id, _)) = self.tab_menu.take() else { return };
         let Some(index) = self.index_of(id) else { return };
-        if self.tabs.len() < 2 || (!self.split.contains(&id) && self.split.len() >= MAX_SPLIT) {
+        if self.tabs.len() < 2 {
             cx.notify();
             return;
         }
         self.show_page(cx);
-        if index == self.active && self.split.is_empty() {
+        if index == self.active && self.split().is_empty() {
             self.toggle_split(cx);
         } else {
             self.toggle_split_member(id, cx);
@@ -394,14 +470,16 @@ impl BrowserPane {
             }));
         {
             let i = self.index_of(id)?;
-            let member = self.split.contains(&id);
+            let member = self.frame_of(id).is_some();
             let active = i == self.active;
-            let enabled = member || (self.split.len() < MAX_SPLIT && self.tabs.len() > 1);
+            let starts_frame = !member && !active && n == 0 && !self.frames.is_empty();
+            let enabled = member || starts_frame || (self.split().len() < MAX_SPLIT && self.tabs.len() > 1);
             let label = match (member, enabled, active) {
                 (true, _, _) => "Separate tab",
-                (_, false, _) if self.split.len() == MAX_SPLIT => "Join · 5 tabs maximum",
+                (_, false, _) if self.split().len() == MAX_SPLIT => "Join · 5 tabs maximum",
                 (_, false, _) => "Join · open another tab",
-                (_, _, _) if !self.split.is_empty() => "Join group",
+                (_, _, _) if starts_frame => "Join in new frame",
+                (_, _, _) if !self.frames.is_empty() => "Join group",
                 (_, _, true) => "Join adjacent tab",
                 _ => "Join tabs",
             };
@@ -435,7 +513,7 @@ impl BrowserPane {
         let on = !self.split_shown().is_empty();
         let color = rgb(if on { theme::ACCENT } else { theme::MUTED });
         let half = || div().w(px(7.)).h(px(12.)).border_1().border_color(color).rounded_sm();
-        let label = match (on, self.split.len()) {
+        let label = match (on, self.split().len()) {
             (true, _) => "Close split view",
             (_, 0) => "Split view",
             (_, MAX_SPLIT) => "Group full · 5 tabs",
@@ -457,11 +535,43 @@ impl BrowserPane {
             .child(half())
     }
 
+    pub(super) fn resize_split(&mut self, ev: &gpui::DragMoveEvent<Divider>, _: &mut Window, cx: &mut Context<Self>) {
+        let divider = *ev.drag(cx);
+        if !self.split_cells().iter().any(|(_, cell)| cell.right == Some(divider)) {
+            return;
+        }
+        let x = f32::from(ev.event.position.x - ev.bounds.left());
+        self.frames[self.selected_frame].widths.move_to(divider, f32::from(ev.bounds.size.width), x);
+        // The browser pump applies the new viewport sizes on its next tick.
+        cx.stop_propagation();
+        cx.notify();
+    }
+
+    fn divider(&self, i: usize, c: Cell, divider: Divider, cx: &mut Context<Self>) -> AnyElement {
+        div().id(("split-divider", i))
+            .debug_selector(move || format!("split-divider-{i}"))
+            .absolute().left(px(c.x + c.w)).top(px(c.y - HEADER))
+            .w(px(GUTTER)).h(px(c.h + HEADER))
+            .flex().items_center().justify_center()
+            .cursor(gpui::CursorStyle::ResizeLeftRight)
+            .bg(rgb(theme::PANE)).hover(|s| s.bg(rgb(theme::JOINED_ACTIVE)))
+            .child(div().w(px(3.)).h(px(36.)).rounded_full().bg(rgb(theme::ACCENT)))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .on_drag(divider, |_, _, _, cx| cx.new(|_| crate::sidebar_width::Ghost))
+            .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
+                if ev.click_count() == 2 {
+                    this.frames[this.selected_frame].widths.cuts.remove(&divider.cols);
+                    cx.notify();
+                }
+            }))
+            .into_any_element()
+    }
+
     /// The panes of the split shown: each a header and the tab's page.
     pub(super) fn split_panes(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
         self.split_cells()
             .into_iter()
-            .map(|(i, c)| {
+            .flat_map(|(i, c)| {
                 let t = &self.tabs[i];
                 let id = t.id;
                 let focused = i == self.active;
@@ -504,7 +614,7 @@ impl BrowserPane {
                             }))
                             .child("✕"),
                     );
-                div()
+                let pane = div()
                     .absolute()
                     .left(px(c.x))
                     .top(px(c.y - HEADER))
@@ -529,7 +639,8 @@ impl BrowserPane {
                         pane.child(div().absolute().top(px(80.)).left(px(40.)).bg(rgb(0x000080))
                             .text_color(rgb(0xffffff)).p_2().child("GPU texture"))
                     })
-                    .into_any_element()
+                    .into_any_element();
+                std::iter::once(pane).chain(c.right.map(|d| self.divider(i, c, d, cx)))
             })
             .collect()
     }
@@ -572,11 +683,53 @@ mod tests {
     }
 
     #[test]
+    fn dragging_a_column_only_resizes_its_neighbors_and_scales_with_the_window() {
+        let mut widths = Widths::default();
+        let columns = |w, widths: &Widths| Layout::Columns.arrange(3, w, 600., GAP, HEADER, Some(widths));
+        let initial = columns(1000., &widths);
+        let divider = initial[0].right.unwrap();
+        widths.move_to(divider, 1000., 200.);
+        let moved = columns(1000., &widths);
+        assert_eq!(moved[0].w, 196.);
+        assert_eq!(moved[1].x, 204.);
+        assert_eq!(moved[2], initial[2]);
+        assert_eq!(columns(2008., &widths)[1].x, 408.);
+        widths.move_to(divider, 1000., -100.);
+        assert_eq!(columns(1000., &widths)[0].w, MIN_WIDTH);
+        widths.move_to(divider, 1000., 1500.);
+        assert_eq!(columns(1000., &widths)[1].w, MIN_WIDTH);
+    }
+
+    #[test]
+    fn grid_dividers_align_matching_rows_and_leave_other_rows_alone() {
+        for n in [3, 4, 5] {
+            let grid = |widths: &Widths| Layout::Grid.arrange(n, 1200., 600., GAP, HEADER, Some(widths));
+            let mut widths = Widths::default();
+            let before = grid(&widths);
+            widths.move_to(before[0].right.unwrap(), 1200., 280.);
+            let after = grid(&widths);
+            assert_eq!(after[0].w, 276.);
+            if n == 4 {
+                assert_eq!(after[0].w, after[2].w);
+                assert_eq!(after[1].x, after[3].x);
+            } else {
+                assert_eq!(before[n.div_ceil(2)..], after[n.div_ceil(2)..]);
+            }
+        }
+    }
+
+    #[test]
     fn panes_cover_odd_and_even_sizes_without_overlap() {
         for n in 2..=MAX_SPLIT {
             for &(layout, _) in Layout::choices(n) {
                 for (w,h) in [(801.,603.), (1110.,550.), (312.,240.)] {
-                    let cells = layout.cells(n,w,h,GAP,HEADER);
+                    let mut widths = Widths::default();
+                    for cell in layout.arrange(n,w,h,GAP,HEADER,Some(&widths)) {
+                        if let Some(divider) = cell.right {
+                            widths.move_to(divider, w, if divider.index % 2 == 0 { -w } else { 2. * w });
+                        }
+                    }
+                    let cells = layout.arrange(n,w,h,GAP,HEADER,Some(&widths));
                     assert_eq!(cells.len(),n);
                     for (i,c) in cells.iter().enumerate() {
                         assert!(c.x >= 0. && c.y >= HEADER && c.x + c.w <= w && c.y + c.h <= h);

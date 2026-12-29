@@ -41,9 +41,28 @@ defmodule Unibrow.Desktop.Store do
         "split" => split
       })
 
+    # Opening another group on launch keeps the previous frames. Upgrade a
+    # single legacy split on demand, retaining its last focused member.
+    next =
+      if length(urls) > 1 and session["split"] != [] do
+        previous = Map.get_lazy(session, "frames", fn -> [frame(session)] end)
+        Map.put(next, "frames", previous ++ [frame(next)])
+      else
+        next
+      end
+
     row = %{"keys" => keys ++ Enum.map(urls, fn _ -> key() end), "session" => next}
     unless valid?(row), do: raise("Invalid startup URLs")
     row
+  end
+
+  defp frame(%{"split" => tabs, "active" => active, "layouts" => layouts}) do
+    %{
+      "tabs" => tabs,
+      "focused" => if(active in tabs, do: active, else: hd(tabs)),
+      "layout" => Enum.at(layouts, length(tabs) - 2),
+      "widths" => %{}
+    }
   end
 
   def valid?(
@@ -61,7 +80,7 @@ defmodule Unibrow.Desktop.Store do
         } = row
       )
       when is_list(keys) and is_list(urls) and is_list(split) and is_list(muted) and
-             is_list(layouts) and is_integer(active) and map_size(session) == 6 and
+             is_list(layouts) and is_integer(active) and
              map_size(row) == 2 do
     n = length(urls)
 
@@ -72,6 +91,7 @@ defmodule Unibrow.Desktop.Store do
     n in 1..100 and length(keys) == n and keys == Enum.uniq(keys) and
       Enum.all?(keys, &(is_binary(&1) and Regex.match?(~r/\A[0-9a-f]{32}\z/, &1))) and
       indices.([active]) and indices.(split) and length(split) in [0, 2, 3, 4, 5] and
+      valid_frames?(session, indices) and
       indices.(muted) and
       length(layouts) == length(@layouts) and
       Enum.zip(layouts, @layouts) |> Enum.all?(fn {l, options} -> l in options end) and
@@ -79,6 +99,39 @@ defmodule Unibrow.Desktop.Store do
   end
 
   def valid?(_), do: false
+
+  defp valid_frames?(
+         %{"frames" => frames, "split" => split, "active" => active} = session,
+         indices
+       )
+       when map_size(session) == 7 and is_list(frames) and length(frames) in 1..50 do
+    Enum.all?(frames, fn
+      %{"tabs" => tabs, "focused" => focus, "layout" => layout, "widths" => widths} = f
+      when map_size(f) == 4 and is_list(tabs) and length(tabs) in 2..5 and is_binary(layout) ->
+        focus in tabs and layout?(length(tabs), layout) and valid_widths?(widths) and
+          (active not in tabs or (tabs == split and focus == active))
+
+      _ ->
+        false
+    end) and Enum.any?(frames, &(&1["tabs"] == split)) and
+      indices.(Enum.flat_map(frames, & &1["tabs"]))
+  end
+
+  defp valid_frames?(session, _), do: map_size(session) == 6
+
+  defp valid_widths?(widths) when is_map(widths) do
+    Enum.all?(widths, fn
+      {key, cuts} when key in ~w(2 3 4 5) and is_list(cuts) ->
+        length(cuts) == String.to_integer(key) - 1 and
+          Enum.all?(cuts, &(is_number(&1) and &1 > 0 and &1 < 1)) and
+          cuts == Enum.sort(Enum.uniq(cuts))
+
+      _ ->
+        false
+    end)
+  end
+
+  defp valid_widths?(_), do: false
 
   # Native session::restorable is the first filter and runs again on restore.
   def address?(@home), do: true

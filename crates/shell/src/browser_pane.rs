@@ -30,6 +30,7 @@ mod file_drop;
 mod ime;
 pub(crate) mod session;
 mod split;
+mod frames;
 
 use crate::text_input::{Changed, Submit, TextInput};
 use crate::theme;
@@ -562,8 +563,9 @@ pub struct BrowserPane {
     /// Old frames waiting to be released from the GPU atlas.
     retired: Vec<Arc<RenderImage>>,
     geometry: Rc<Cell<Geometry>>,
-    /// Tabs shown side by side (split.rs), when the active tab is one.
-    split: Vec<u32>,
+    frames: Vec<frames::Frame<u32>>,
+    /// Last selected frame, also the target of Join group from a solo tab.
+    selected_frame: usize,
     #[cfg(debug_assertions)]
     trial_inset: bool,
     #[cfg(debug_assertions)]
@@ -744,7 +746,8 @@ impl BrowserPane {
             popup: None,
             retired: Vec::new(),
             geometry: Rc::new(Cell::new(Geometry::default())),
-            split: Vec::new(),
+            frames: Vec::new(),
+            selected_frame: 0,
             #[cfg(debug_assertions)]
             trial_inset: false,
             #[cfg(debug_assertions)]
@@ -1441,6 +1444,7 @@ impl BrowserPane {
                 }
             }))
             .cursor(cursor)
+            .on_drag_move(cx.listener(Self::resize_split))
             .on_mouse_down(MouseButton::Left, cx.listener(Self::on_mouse_down))
             .on_mouse_down(MouseButton::Right, cx.listener(Self::on_mouse_down))
             .on_mouse_down(MouseButton::Middle, cx.listener(Self::on_mouse_down))
@@ -1455,7 +1459,12 @@ impl BrowserPane {
             .child(
                 canvas(
                     move |bounds, window, _| {
-                        geometry.set(Geometry { bounds: Some(bounds), scale: window.scale_factor() });
+                        let measured = Geometry { bounds: Some(bounds), scale: window.scale_factor() };
+                        // The frame bar can change the page height before a
+                        // Chromium paint arrives. Relayout using the new bounds.
+                        if geometry.replace(measured) != measured && split {
+                            window.request_animation_frame();
+                        }
                     },
                     // Frames are device pixels, drawn at logical size.
                     move |bounds, _, window, cx| {
@@ -1581,6 +1590,7 @@ impl Render for BrowserPane {
             return root.child(self.page(window, cx));
         }
         root = root.child(self.tab_strip(cx)).children(self.tab_menu_view(cx));
+        root = root.children(self.frame_bar(cx));
         // Popped out and selected: the sidebar in place of the page.
         if let Some(body) = self.sidebar_tab_body() {
             return root.child(body);

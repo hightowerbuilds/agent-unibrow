@@ -193,14 +193,27 @@ the session expired, the page carries a "Session:" note saying so, how to sign i
 saved login through the app, or a handoff to you) and which page to go back to. The agent
 is told to say so plainly rather than retry.
 
-Right-click another tab and choose **Join tabs**. Add more with **Join group**
-or Ctrl+click, up to five tabs. Joined tabs share a teal tint. Click any
-teal tab to bring the group back. **Separate tab** leaves the page open.
+### Frames
+
+Right-click another tab and choose **Join tabs** to create your first frame.
+Use **Join group** or Ctrl+click to add pages, up to five per frame.
+
+- **+ New frame** pairs two ungrouped tabs, starting with the current tab if
+  it's ungrouped. If needed, Unibrow opens new tabs at your homepage.
+- To choose both pages yourself, select an ungrouped tab and Ctrl+click
+  another ungrouped tab.
+- Click **Frame 1**, **Frame 2**, and so on to return to each frame's last
+  focused page. Clicking a numbered teal tab opens its frame and focuses that tab.
+- **Separate tab** removes one page. **Close split view** dissolves the
+  current frame. Both leave the pages open.
 
 The dots at the top right show one dot per pane. Choose columns or rows
 for two tabs. With three to five, you can also choose a grid or a larger
 pane on the left, right, or top. Unibrow remembers the layout for each
-group size. Click a pane to focus it.
+group size. Click a pane to focus it. Drag the vertical divider between
+joined pages left or right to resize them. Double-click a divider to
+restore equal column widths. Each frame keeps its own layout and widths.
+
 The agent can use the same layouts. Try either request in chat.
 
 - “Open these four URLs in a square, in the order I give them.” Paste the
@@ -213,7 +226,7 @@ The agent can use the same layouts. Try either request in chat.
 reuse a tab ID. Setting `muted: true` silences that tab before loading the site.
 Use **Unmute** on the tab to hear it. The tab list reports pane positions,
 mute and detected media playback. `browser_view_tabs` shows several pages at once.
-With session recovery enabled, restoring tabs also restores the layout and mute
+With session recovery enabled, restoring tabs also restores frames, divider widths and mute
 settings. It does not replay the agent's clicks.
 
 ## Run

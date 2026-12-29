@@ -106,8 +106,31 @@ defmodule Unibrow.Desktop.Check do
           urls
         )
 
+      frames =
+        launch(five_root, exe, fn pid ->
+          ^saved = wait(pid, urls).row
+          [a, b, c, d, e] = saved["keys"]
+          :ok = Desktop.command(pid, {:split, [a, b], "Rows"})
+          :ok = Desktop.command(pid, {:focus, b})
+          :ok = Desktop.command(pid, {:split, [e, c, d], "Left"})
+          :ok = Desktop.command(pid, {:focus, d})
+          row = Desktop.state(pid).row
+
+          [
+            %{"tabs" => [4, 2, 3], "focused" => 3, "layout" => "Left"},
+            %{"tabs" => [0, 1], "focused" => 1, "layout" => "Rows"}
+          ] = row["session"]["frames"]
+
+          row
+        end)
+
       launch(five_root, exe, fn pid ->
-        ^saved = wait(pid, urls).row
+        ^frames = Desktop.state(pid).row
+        [_, b | _] = frames["keys"]
+        :ok = Desktop.command(pid, {:focus, b})
+        %{"split" => [0, 1], "active" => 1} = Desktop.state(pid).row["session"]
+        :ok = Desktop.command(pid, {:split, [], nil})
+        [%{"tabs" => [4, 2, 3]}] = Desktop.state(pid).row["session"]["frames"]
       end)
 
       IO.puts(

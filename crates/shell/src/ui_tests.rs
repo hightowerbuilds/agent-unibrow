@@ -79,6 +79,87 @@ fn traced(shell: &Entity<Shell>, cx: &mut VisualTestContext, text: &str) -> usiz
 }
 
 #[gpui::test]
+fn frames_keep_focus_layout_and_widths_and_close_independently(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
+    cx.simulate_resize(size(px(1400.), px(900.)));
+    let browser = shell.read_with(cx, |s, _| s.chat.browser.clone());
+    browser.update(cx, |pane, cx| pane.test_tabs(6, cx));
+    let session = |cx: &mut VisualTestContext| {
+        browser.read_with(cx, |pane, _| serde_json::to_value(pane.session()).unwrap())
+    };
+    click(cx, "icon:Split view");
+    click(cx, "browser-tab-1");
+    let start = bounds(cx, "split-divider-0").center();
+    let left = gpui::MouseButton::Left;
+    cx.simulate_mouse_down(start, left, Modifiers::none());
+    for dx in [10., 100.] {
+        cx.simulate_mouse_move(start + gpui::point(px(dx), px(0.)), left, Modifiers::none());
+    }
+    cx.simulate_mouse_up(start + gpui::point(px(100.), px(0.)), left, Modifiers::none());
+    click(cx, "icon:New frame");
+    assert_eq!(session(cx)["split"], serde_json::json!([2, 3]));
+    click(cx, "icon:Stacked rows");
+    click(cx, "browser-tab-3");
+    click(cx, "frame-0");
+    assert_eq!(session(cx)["active"], 1);
+    assert_eq!(session(cx)["frames"][0]["layout"], "Columns");
+    assert_eq!(bounds(cx, "split-divider-0").center().x, start.x + px(100.));
+    click(cx, "frame-1");
+    assert_eq!(session(cx)["active"], 3);
+    assert_eq!(session(cx)["frames"][1]["layout"], "Rows");
+    click(cx, "browser-tab-4");
+    let tab = bounds(cx, "browser-tab-5").center();
+    cx.simulate_click(tab, Modifiers { control: true, ..Default::default() });
+    assert_eq!(session(cx)["frames"].as_array().unwrap().len(), 3);
+    click(cx, "browser-tab-1");
+    assert_eq!(session(cx)["split"], serde_json::json!([0, 1]));
+    click(cx, "icon:Close split view");
+    assert_eq!(session(cx)["urls"].as_array().unwrap().len(), 6);
+    click(cx, "frame-1");
+    let close = bounds(cx, "browser-tab-2").center();
+    cx.simulate_mouse_up(close, gpui::MouseButton::Middle, Modifiers::none());
+    assert_eq!(session(cx)["frames"].as_array().unwrap().len(), 1);
+    assert_eq!(session(cx)["split"], serde_json::json!([3, 4]));
+    assert_eq!(session(cx)["active"], 3);
+}
+
+#[gpui::test]
+fn dragging_joined_pages_moves_the_boundary_without_switching_tabs(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
+    cx.simulate_resize(size(px(1400.), px(900.)));
+    let browser = shell.read_with(cx, |s, _| s.chat.browser.clone());
+    browser.update(cx, |pane, cx| pane.test_tabs(3, cx));
+    let tab = bounds(cx, "browser-tab-1").center();
+    cx.simulate_click(tab, Modifiers { control: true, ..Default::default() });
+    // Let the page measure its new height below the frame bar.
+    redraw(cx);
+    let original = bounds(cx, "split-divider-0").center();
+    let active = |cx: &mut VisualTestContext| {
+        browser.read_with(cx, |pane, _| serde_json::to_value(pane.session()).unwrap()["active"].as_u64().unwrap())
+    };
+    for delta in [110., -85.] {
+        let start = bounds(cx, "split-divider-0").center();
+        let end = original + gpui::point(px(delta), px(0.));
+        let left = gpui::MouseButton::Left;
+        cx.simulate_mouse_down(start, left, Modifiers::none());
+        cx.simulate_mouse_move(start + gpui::point(px(9.), px(0.)), left, Modifiers::none());
+        cx.simulate_mouse_move(end, left, Modifiers::none());
+        cx.simulate_mouse_up(end, left, Modifiers::none());
+        assert_eq!(bounds(cx, "split-divider-0").center(), end);
+        assert_eq!(active(cx), 0);
+        cx.simulate_click(end + gpui::point(px(10.), px(0.)), Modifiers::none());
+        assert_eq!(active(cx), 1);
+        cx.simulate_click(end - gpui::point(px(10.), px(0.)), Modifiers::none());
+        assert_eq!(active(cx), 0);
+        click(cx, "browser-tab-2");
+        click(cx, "browser-tab-0");
+        assert_eq!(bounds(cx, "split-divider-0").center(), end);
+    }
+}
+
+#[gpui::test]
 fn joined_tabs_keep_the_group_and_layout_controls_fit_narrow_windows(cx: &mut TestAppContext) {
     let _serial = serial();
     let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
