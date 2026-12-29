@@ -305,6 +305,7 @@ impl BrowserPane {
                 self.split_forget(id);
             }
             self.frames.push(frames::Frame {
+                name: String::new(),
                 layout: layout.unwrap_or(self.layouts[ids.len() - 2]),
                 focused: ids[0], tabs: ids, widths: Widths::default(),
             });
@@ -347,9 +348,7 @@ impl BrowserPane {
             return;
         } else if !self.frames.is_empty() {
             let outside = !self.split().contains(&active);
-            let frame = &mut self.frames[self.selected_frame];
-            frame.tabs.push(id);
-            frame.layout = self.layouts[frame.tabs.len() - 2];
+            self.add_to_frame(self.selected_frame, id);
             if outside {
                 self.activate(index, cx);
                 return;
@@ -583,6 +582,8 @@ impl BrowserPane {
                 let title = if t.chrome.title.is_empty() { t.chrome.url.clone() } else { t.chrome.title.clone() };
                 let header = div()
                     .id(("split-header", id as usize))
+                    .debug_selector(move || format!("pane-header-{i}"))
+                    .on_drag(frames::TabDrag::new(id, &title), frames::TabDrag::preview)
                     .h(px(HEADER))
                     .flex()
                     .items_center()

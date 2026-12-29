@@ -566,6 +566,8 @@ pub struct BrowserPane {
     frames: Vec<frames::Frame<u32>>,
     /// Last selected frame, also the target of Join group from a solo tab.
     selected_frame: usize,
+    frame_name: Entity<TextInput>,
+    renaming_frame: Option<usize>,
     #[cfg(debug_assertions)]
     trial_inset: bool,
     #[cfg(debug_assertions)]
@@ -654,9 +656,18 @@ impl BrowserPane {
     ) -> Self {
         let address = cx.new(|cx| TextInput::new("Search or enter address", cx));
         let find_input = cx.new(|cx| TextInput::new("Find in page", cx));
+        let frame_name = cx.new(|cx| TextInput::new("Frame name", cx));
         let page_focus = cx.focus_handle();
         let address_focus = address.focus_handle(cx);
         let subscriptions = vec![
+            cx.subscribe_in(&frame_name, window, |this: &mut Self, _, ev: &Submit, window, cx| {
+                this.finish_frame_name(Some(&ev.0), window, cx);
+            }),
+            cx.on_blur(&frame_name.focus_handle(cx), window, |this: &mut Self, _, cx| {
+                if this.renaming_frame.take().is_some() {
+                    cx.notify();
+                }
+            }),
             cx.observe_window_activation(window, |this: &mut Self, window, _| {
                 this.foreground = window.is_window_active();
                 if !this.foreground { this.cancel_manual(); }
@@ -748,6 +759,8 @@ impl BrowserPane {
             geometry: Rc::new(Cell::new(Geometry::default())),
             frames: Vec::new(),
             selected_frame: 0,
+            frame_name,
+            renaming_frame: None,
             #[cfg(debug_assertions)]
             trial_inset: false,
             #[cfg(debug_assertions)]

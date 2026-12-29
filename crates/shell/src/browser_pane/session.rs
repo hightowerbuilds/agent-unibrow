@@ -60,7 +60,7 @@ impl Session {
                 && f.tabs.contains(&f.focused)
                 && (!f.tabs.contains(&self.active) || (f.tabs == self.split && f.focused == self.active))
                 && f.tabs.iter().all(|&i| i < self.urls.len() && seen.insert(i))
-                && f.widths.valid()
+                && f.widths.valid() && f.valid_name()
         })
     }
 
@@ -175,16 +175,20 @@ fn saved_frames_validate_membership_focus_and_widths() {
         "urls": [HOME, HOME, HOME, HOME],
         "active": 1, "split": [0, 1],
         "frames": [
-            {"tabs": [0, 1], "focused": 1, "layout": "Columns", "widths": {"2": [0.35]}},
+            {"tabs": [0, 1], "focused": 1, "name": "Research 📚", "layout": "Columns", "widths": {"2": [0.35]}},
             {"tabs": [3, 2], "focused": 2, "layout": "Rows", "widths": {}}
         ]
     });
     let decode = |value: &serde_json::Value| serde_json::from_value::<Session>(value.clone()).unwrap();
     let saved = decode(&state);
     assert!(saved.valid_frames());
+    assert_eq!(saved.frames[0].name, "Research 📚");
+    assert!(saved.frames[1].name.is_empty());
     let encoded = serde_json::to_string(&saved).unwrap();
     assert_eq!(serde_json::from_str::<Session>(&encoded).unwrap().frames, saved.frames);
     for (path, invalid) in [
+        ("/frames/0/name", serde_json::json!("x".repeat(49))),
+        ("/frames/0/name", serde_json::json!("two\nlines")),
         ("/frames/1/tabs/0", serde_json::json!(0)),
         ("/frames/0/focused", serde_json::json!(0)),
         ("/frames/1/layout", serde_json::json!("Grid")),

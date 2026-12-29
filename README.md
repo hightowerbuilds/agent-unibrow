@@ -204,6 +204,12 @@ Use **Join group** or Ctrl+click to add pages, up to five per frame.
   another ungrouped tab.
 - Click **Frame 1**, **Frame 2**, and so on to return to each frame's last
   focused page. Clicking a numbered teal tab opens its frame and focuses that tab.
+- Choose **Rename** or double-click a frame label. Enter a name up to 48
+  characters and press Enter. Escape cancels. Clear the field and click
+  **Save** to restore the numbered label.
+- Drag a tab from the top strip or a page's header onto a frame label.
+  The moved page opens in that frame. Moving one page out of a pair
+  leaves its partner open as a solo tab. Full frames reject the drop.
 - **Separate tab** removes one page. **Close split view** dissolves the
   current frame. Both leave the pages open.
 

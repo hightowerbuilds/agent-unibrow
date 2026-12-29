@@ -879,6 +879,9 @@ impl BrowserPane {
                 div()
                     .id(("tab", t.id as usize))
                     .debug_selector(move || format!("browser-tab-{i}"))
+                    .when(!self.frames.is_empty(), |tab| {
+                        tab.on_drag(frames::TabDrag::new(id, &title), frames::TabDrag::preview)
+                    })
                     .group("tab")
                     .flex()
                     .items_center()

@@ -107,8 +107,9 @@ defmodule Unibrow.Desktop.Store do
        when map_size(session) == 7 and is_list(frames) and length(frames) in 1..50 do
     Enum.all?(frames, fn
       %{"tabs" => tabs, "focused" => focus, "layout" => layout, "widths" => widths} = f
-      when map_size(f) == 4 and is_list(tabs) and length(tabs) in 2..5 and is_binary(layout) ->
-        focus in tabs and layout?(length(tabs), layout) and valid_widths?(widths) and
+      when is_list(tabs) and length(tabs) in 2..5 and is_binary(layout) ->
+        valid_name?(f) and focus in tabs and layout?(length(tabs), layout) and
+          valid_widths?(widths) and
           (active not in tabs or (tabs == split and focus == active))
 
       _ ->
@@ -118,6 +119,13 @@ defmodule Unibrow.Desktop.Store do
   end
 
   defp valid_frames?(session, _), do: map_size(session) == 6
+
+  defp valid_name?(%{"name" => name} = frame) when map_size(frame) == 5 and is_binary(name) do
+    length(String.codepoints(name)) <= 48 and String.trim(name) == name and
+      not Regex.match?(~r/\p{Cc}/u, name)
+  end
+
+  defp valid_name?(frame), do: map_size(frame) == 4
 
   defp valid_widths?(widths) when is_map(widths) do
     Enum.all?(widths, fn

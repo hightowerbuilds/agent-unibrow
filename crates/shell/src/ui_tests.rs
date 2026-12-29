@@ -79,6 +79,89 @@ fn traced(shell: &Entity<Shell>, cx: &mut VisualTestContext, text: &str) -> usiz
 }
 
 #[gpui::test]
+fn frame_names_save_cancel_and_reset(cx: &mut TestAppContext) {
+    let _serial = serial();
+    cx.update(|cx| cx.bind_keys([gpui::KeyBinding::new("escape", StopAgent, None)]));
+    let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
+    cx.simulate_resize(size(px(1400.), px(900.)));
+    let browser = shell.read_with(cx, |s, _| s.chat.browser.clone());
+    browser.update(cx, |pane, cx| pane.test_tabs(4, cx));
+    let frames = |cx: &mut VisualTestContext| {
+        browser.read_with(cx, |pane, _| serde_json::to_value(pane.session()).unwrap()["frames"].clone())
+    };
+    click(cx, "icon:Split view");
+    click(cx, "icon:Rename frame");
+    cx.simulate_keystrokes("w o r k enter");
+    assert_eq!(frames(cx)[0]["name"], "work");
+    click(cx, "icon:New frame");
+    assert_eq!(frames(cx).as_array().unwrap().len(), 2);
+    let target = bounds(cx, "frame-0").center();
+    cx.simulate_mouse_down(target, gpui::MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(target, gpui::MouseButton::Right, Modifiers::none());
+    cx.simulate_keystrokes("x enter");
+    assert_eq!(frames(cx)[0]["name"], "x");
+    click(cx, "icon:Rename frame");
+    cx.simulate_keystrokes("z escape");
+    assert!(frames(cx)[1].get("name").is_none());
+    click(cx, "icon:Rename frame");
+    cx.simulate_keystrokes("n e w s");
+    click(cx, "icon:Save frame name");
+    assert_eq!(frames(cx)[1]["name"], "news", "{}", frames(cx));
+    click(cx, "frame-0");
+    click(cx, "icon:Rename frame");
+    cx.simulate_keystrokes("backspace");
+    click(cx, "icon:Save frame name");
+    assert!(frames(cx)[0].get("name").is_none());
+    assert_eq!(frames(cx)[1]["name"], "news");
+}
+
+#[gpui::test]
+fn dragging_tabs_and_pane_headers_between_frames(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
+    cx.simulate_resize(size(px(1800.), px(950.)));
+    let browser = shell.read_with(cx, |s, _| s.chat.browser.clone());
+    browser.update(cx, |pane, cx| pane.test_tabs(8, cx));
+    let session = |cx: &mut VisualTestContext| {
+        browser.read_with(cx, |pane, _| serde_json::to_value(pane.session()).unwrap())
+    };
+    let drag = |cx: &mut VisualTestContext, from, to| {
+        let start = bounds(cx, from).center();
+        let end = bounds(cx, to).center();
+        let left = gpui::MouseButton::Left;
+        cx.simulate_mouse_down(start, left, Modifiers::none());
+        cx.simulate_mouse_move(start + gpui::point(px(10.), px(0.)), left, Modifiers::none());
+        cx.simulate_mouse_move(end, left, Modifiers::none());
+        cx.simulate_mouse_up(end, left, Modifiers::none());
+        cx.run_until_parked();
+    };
+    click(cx, "icon:Split view");
+    click(cx, "icon:New frame");
+    click(cx, "icon:Rename frame");
+    cx.simulate_keystrokes("n e w s enter");
+    drag(cx, "browser-tab-4", "frame-0");
+    assert_eq!(session(cx)["split"], serde_json::json!([0, 1, 4]));
+    assert_eq!(session(cx)["active"], 4);
+    drag(cx, "pane-header-4", "frame-1");
+    assert_eq!(session(cx)["split"], serde_json::json!([2, 3, 4]));
+    assert_eq!(session(cx)["frames"][0]["focused"], 0);
+    // Dissolving the first frame shifts the destination's index.
+    drag(cx, "browser-tab-1", "frame-1");
+    assert_eq!(session(cx)["frames"][0]["name"], "news");
+    assert_eq!(session(cx)["split"], serde_json::json!([2, 3, 4, 1]));
+    assert_eq!(session(cx)["active"], 1);
+    assert_eq!(session(cx)["urls"].as_array().unwrap().len(), 8);
+    drag(cx, "browser-tab-5", "frame-0");
+    click(cx, "icon:New frame");
+    let before = session(cx);
+    assert_eq!(before["split"], serde_json::json!([6, 7]));
+    drag(cx, "browser-tab-7", "frame-0");
+    assert_eq!(session(cx), before);
+    drag(cx, "browser-tab-6", "frame-1");
+    assert_eq!(session(cx), before);
+}
+
+#[gpui::test]
 fn frames_keep_focus_layout_and_widths_and_close_independently(cx: &mut TestAppContext) {
     let _serial = serial();
     let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));

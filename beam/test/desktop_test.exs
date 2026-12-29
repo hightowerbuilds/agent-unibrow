@@ -73,8 +73,15 @@ defmodule Unibrow.DesktopTest do
     assert %{"active" => 2, "split" => [2, 3], "muted" => [1]} = added["session"]
     assert [%{"tabs" => [0, 1], "focused" => 1}, %{"tabs" => [2, 3]}] = added["session"]["frames"]
     resized = put_in(added, ["session", "frames", Access.at(0), "widths"], %{"2" => [0.35]})
+    resized = put_in(resized, ["session", "frames", Access.at(1), "name"], "Research 📚")
     Store.save(root, resized)
     assert Store.load(root) == resized
+
+    for bad <- ["x\ny", String.duplicate("x", 49), 123] do
+      refute Store.valid?(put_in(resized, ["session", "frames", Access.at(1), "name"], bad))
+    end
+
+    refute Store.valid?(put_in(resized, ["session", "frames", Access.at(0), "unknown"], true))
     refute Store.valid?(put_in(resized, ["session", "frames", Access.at(0), "tabs"], [1, 2]))
     refute Store.valid?(put_in(resized, ["session", "frames", Access.at(0), "focused"], 3))
 
