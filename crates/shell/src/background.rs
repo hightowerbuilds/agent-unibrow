@@ -217,7 +217,7 @@ impl Shell {
             .push(cx.subscribe(&change_log.filter, |_, _, _: &Changed, cx| cx.notify()));
         self.background.insert(
             id,
-            ChatSession::idle(id, browser, bridge, change_log, self.chat.settings.clone(), &self.chats),
+            ChatSession::idle(id, browser, bridge, change_log, self.chat_settings(id), &self.chats),
         );
         self.activate_live(id, cx);
         window.focus(&self.input.focus_handle(cx));

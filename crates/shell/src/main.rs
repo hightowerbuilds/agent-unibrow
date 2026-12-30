@@ -352,6 +352,9 @@ struct Shell {
     recovery: desktop::Recovery,
     access: accessibility::Access,
     conv_scroll: ScrollHandle,
+    tabs_scroll: ScrollHandle,
+    /// The chat and number of tabs last scrolled to.
+    shown_tab: std::cell::Cell<(chats::ChatId, usize)>,
     /// Text selection in the conversation, and its focus (for Ctrl+C).
     chat_select: chat_text::ChatSelect,
     chat_focus: FocusHandle,
@@ -375,6 +378,9 @@ impl Shell {
             .or_else(|| chats.open_chats().last().map(|c| c.id))
             .unwrap_or_else(|| chats.create());
         chats.mark_active(chat_id);
+        let settings = Settings::load();
+        backends::adopt_models(&chats, &settings);
+        let settings = backends::settings_for(&chats, chat_id, settings);
         let input = cx.new(|cx| {
             let mut t = TextInput::new(idle_placeholder(BackendKind::ClaudeCode), cx)
                 .with_colors(theme::chat::USER, theme::chat::SECONDARY);
@@ -405,7 +411,7 @@ impl Shell {
             browser,
             bridge.clone(),
             change_log::ChangeLog::new(cx),
-            Settings::load(),
+            settings,
             &chats,
         );
         if let Some(err) = cleanup_error {
@@ -466,6 +472,8 @@ impl Shell {
             recovery: desktop::Recovery::default(),
             access: accessibility::Access::new(window,cx),
             conv_scroll: ScrollHandle::new(),
+            tabs_scroll: ScrollHandle::new(),
+            shown_tab: Default::default(),
             chat_select: Default::default(),
             chat_focus: cx.focus_handle(),
             trace_scroll: ScrollHandle::new(),
@@ -506,7 +514,7 @@ impl Shell {
         // Test hook: saved chats to start with, "title|message;title|message".
         if let Some(spec) = test_hooks::var("UNIBROW_TEST_CHATS") {
             for (title, text) in spec.split(';').filter_map(|c| c.split_once('|')) {
-                let id = shell.chats.create();
+                let id = shell.create_chat();
                 shell.chats.append(id, "user", text);
                 shell.chats.rename(id, title);
             }

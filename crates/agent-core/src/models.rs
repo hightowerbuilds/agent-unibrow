@@ -21,10 +21,12 @@ fn choice(id: &str, label: &str, note: &str) -> ModelChoice {
 /// [`opencode_models`], which runs a command.
 pub fn known(kind: BackendKind) -> Vec<ModelChoice> {
     match kind {
+        // Claude Code picks the version for each name; these are what it runs
+        // as of 2.1.358.
         BackendKind::ClaudeCode => vec![
-            choice("fable", "Fable 5.1", "Most capable"),
-            choice("opus", "Opus 5.5", "Deep work"),
-            choice("sonnet", "Sonnet 5.5", "Fast and capable"),
+            choice("fable", "Fable 5.2", "Most capable"),
+            choice("opus", "Opus 5.6", "Deep work"),
+            choice("sonnet", "Sonnet 5.6", "Fast and capable"),
             choice("haiku", "Haiku 5.5", "Fastest"),
         ],
         BackendKind::AnthropicApi => vec![
@@ -93,7 +95,7 @@ mod tests {
 
     #[test]
     fn claude_models_have_names() {
-        assert_eq!(label(BackendKind::ClaudeCode, "sonnet", &[]), "Sonnet 5.5");
+        assert_eq!(label(BackendKind::ClaudeCode, "sonnet", &[]), "Sonnet 5.6");
         assert_eq!(label(BackendKind::AnthropicApi, "claude-haiku-5-5", &[]), "Haiku 5.5");
         assert_eq!(label(BackendKind::OpenCode, "x/y", &[]), "x/y");
         assert!(known(BackendKind::Codex).iter().any(|c| c.id.is_empty()), "Codex always offers its default");

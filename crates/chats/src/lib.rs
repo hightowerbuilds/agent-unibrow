@@ -44,6 +44,11 @@ pub struct Chat {
     pub open: bool,
     /// Which backend the resume handle belongs to (`claude_code`, …).
     pub backend: Option<String>,
+    /// The agent and model chosen for this chat (`claude_code`, `opus`).
+    /// The agent differs from `backend` until its first reply. `None` in
+    /// chats saved before each had its own.
+    pub agent: Option<String>,
+    pub model: Option<String>,
     pub resume: Option<Value>,
     pub items: usize,
 }
@@ -235,7 +240,9 @@ impl Chats {
                  last_active INTEGER NOT NULL,
                  open INTEGER NOT NULL DEFAULT 1,
                  backend TEXT,
-                 resume TEXT
+                 resume TEXT,
+                 agent TEXT,
+                 model TEXT
              );
              CREATE TABLE IF NOT EXISTS drafts(chat_id INTEGER PRIMARY KEY REFERENCES chats(id) ON DELETE CASCADE, body TEXT NOT NULL);
              CREATE TABLE IF NOT EXISTS items (
@@ -264,6 +271,10 @@ impl Chats {
         // gain the columns, which then fail as duplicates.
         for col in ["replica TEXT", "lamport INTEGER"] {
             let _ = conn.execute(&format!("ALTER TABLE items ADD COLUMN {col}"), []);
+        }
+        // Likewise each chat's own agent and model.
+        for col in ["agent TEXT", "model TEXT"] {
+            let _ = conn.execute(&format!("ALTER TABLE chats ADD COLUMN {col}"), []);
         }
         let revision = AtomicU64::new(conn.total_changes());
         Ok(Self { record_actions: true, conn: Mutex::new(conn), revision })
@@ -298,7 +309,7 @@ impl Chats {
     fn query(&self, filter: &str) -> Vec<Chat> {
         let sql = format!(
             "SELECT c.id, c.title, c.created, c.updated, c.open, c.backend, c.resume,
-                    (SELECT COUNT(*) FROM items i WHERE i.chat_id = c.id)
+                    (SELECT COUNT(*) FROM items i WHERE i.chat_id = c.id), c.agent, c.model
              FROM chats c {filter}"
         );
         let c = self.conn();
@@ -314,6 +325,8 @@ impl Chats {
                 backend: r.get(5)?,
                 resume: resume.and_then(|s| serde_json::from_str(&s).ok()),
                 items: r.get::<_, i64>(7)? as usize,
+                agent: r.get(8)?,
+                model: r.get(9)?,
             })
         })
         .map(|rows| rows.filter_map(Result::ok).collect())
@@ -426,6 +439,11 @@ impl Chats {
         let path = free_path(dir, &export_file_name(&router::privacy::redact(&chat.title)));
         std::fs::write(&path, text).map_err(|e| format!("can't write {}: {e}", path.display()))?;
         Ok(path)
+    }
+
+    /// Chooses the chat's agent and model.
+    pub fn set_model(&self, id: ChatId, agent: &str, model: &str) {
+        let _ = self.conn().execute("UPDATE chats SET agent = ?2, model = ?3 WHERE id = ?1", params![id, agent, model]);
     }
 
     pub fn set_resume(&self, id: ChatId, backend: &str, resume: Option<&Value>) {

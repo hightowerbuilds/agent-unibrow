@@ -9,11 +9,105 @@ pub(super) struct ModelMenu {
     pub(super) open: bool,
     /// None shows just the list of agents.
     pub(super) agent: Option<BackendKind>,
+    /// Picking a model starts a chat with it instead of changing this one's.
+    pub(super) new_chat: bool,
+    /// Model names by agent and model, as looking them up can read a file.
+    labels: std::cell::RefCell<std::collections::HashMap<(BackendKind, String), SharedString>>,
     /// Loaded on first use and shared with Settings and Home.
     pub(super) opencode_models: Option<Vec<ModelChoice>>,
 }
 
+fn kind_from_key(key: &str) -> Option<BackendKind> {
+    BackendKind::ALL.into_iter().find(|k| backend_key(*k) == key)
+}
+
+/// Gives chats saved before each had its own agent and model the ones they
+/// would have run with: the agent that knows the conversation, if any.
+pub(super) fn adopt_models(chats: &chats::Chats, settings: &Settings) {
+    for chat in chats.all().into_iter().filter(|c| c.agent.is_none()) {
+        let kind = chat
+            .backend
+            .as_deref()
+            .and_then(kind_from_key)
+            .filter(|k| *k != BackendKind::AnthropicApi)
+            .unwrap_or(settings.backend);
+        chats.set_model(chat.id, &backend_key(kind), settings.model(kind));
+    }
+}
+
+/// `settings` with the agent and model chat `id` uses.
+pub(super) fn settings_for(chats: &chats::Chats, id: chats::ChatId, mut settings: Settings) -> Settings {
+    if let Some(chat) = chats.get(id)
+        && let Some(kind) = chat.agent.as_deref().and_then(kind_from_key)
+    {
+        settings.backend = kind;
+        if let Some(model) = chat.model {
+            settings.set_model(kind, model);
+        }
+    }
+    settings
+}
+
 impl Shell {
+    pub(super) fn chat_settings(&self, id: chats::ChatId) -> Settings {
+        settings_for(&self.chats, id, self.chat.settings.clone())
+    }
+
+    /// Saves the agent and model of the chat on screen, which the next new
+    /// chat also starts with.
+    fn keep_model(&self) {
+        let s = &self.chat.settings;
+        self.chats.set_model(self.chat.chat_id, &backend_key(s.backend), s.model(s.backend));
+        s.save();
+    }
+
+    /// A saved chat with the agent and model of the one on screen.
+    pub(super) fn create_chat(&self) -> chats::ChatId {
+        let id = self.chats.create();
+        let s = &self.chat.settings;
+        self.chats.set_model(id, &backend_key(s.backend), s.model(s.backend));
+        id
+    }
+
+    /// A chat's agent and model, as its tab shows them.
+    pub(super) fn chat_model(&self, chat: &chats::Chat) -> Option<SharedString> {
+        let kind = chat.agent.as_deref().and_then(kind_from_key)?;
+        let model = chat.model.clone().unwrap_or_default();
+        let mut labels = self.model_menu.labels.borrow_mut();
+        let label = labels.entry((kind, model)).or_insert_with_key(|(kind, model)| {
+            let name = agent_core::models::label(*kind, model, self.model_menu.opencode_models.as_deref().unwrap_or(&[]));
+            format!("{} · {name}", kind.label()).into()
+        });
+        Some(label.clone())
+    }
+
+    /// Whether the user has said anything in this chat yet.
+    fn chat_started(&self) -> bool {
+        self.chat.items.iter().any(|i| i.kind == ItemKind::User)
+    }
+
+    /// Starts a chat with this agent and model. A chat nothing was said in
+    /// yet becomes that chat.
+    pub(super) fn new_chat_with(&mut self, kind: BackendKind, model: String, window: &mut Window, cx: &mut Context<Self>) {
+        self.model_menu.open = false;
+        if !self.chat.busy && !self.chat_started() {
+            self.chat_list_open = false;
+            self.select_model(kind, model, cx);
+            window.focus(&self.input.focus_handle(cx));
+            return;
+        }
+        if self.chat.busy && !self.can_leave_running() && self.busy_guard(cx) {
+            return;
+        }
+        let id = self.chats.create();
+        self.chats.set_model(id, &backend_key(kind), &model);
+        self.switch_from_strip(id, window, cx);
+        if self.chat.chat_id == id {
+            self.chat.settings.save();
+        }
+        window.focus(&self.input.focus_handle(cx));
+    }
+
     pub(super) fn ask_for_key(&mut self, message: &str, cx: &mut Context<Self>) {
         self.save_draft(cx);
         self.input.update(cx, |i, cx| i.set_text("", cx));
@@ -70,12 +164,14 @@ impl Shell {
         }
         self.end_agent(cx);
         self.chat.settings.backend = kind;
-        self.chat.settings.save();
+        self.keep_model();
         self.refresh_placeholder(cx);
         // The chat stays; the new backend gets a recap with the next message.
         self.chat.pending_recap = self.chats.recap(self.chat.chat_id, RECAP_CHARS);
         let model = self.model_label(kind);
-        self.push(ItemKind::System, format!("Switched to {} · {model}. You can review any chat recap before sharing.", kind.label()));
+        if self.chat_started() {
+            self.push(ItemKind::System, format!("Switched to {} · {model}. You can review any chat recap before sharing.", kind.label()));
+        }
         self.chat.trace.push(Kind::Info, format!("Switched agent to {} · {model}", kind.label()), None);
         self.start_backend(cx);
         cx.notify();
@@ -95,14 +191,16 @@ impl Shell {
         }
         self.end_agent(cx);
         self.chat.settings.set_model(kind, id);
-        self.chat.settings.save();
+        self.keep_model();
         let model = self.model_label(kind);
         if kind == BackendKind::AnthropicApi {
             // The API conversation is tied to the model that wrote it.
             self.skip_resume = true;
             self.chat.pending_recap = self.chats.recap(self.chat.chat_id, RECAP_CHARS);
-            self.push(ItemKind::System, format!("Switched to {model}. You can review any chat recap before sharing."));
-        } else {
+            if self.chat_started() {
+                self.push(ItemKind::System, format!("Switched to {model}. You can review any chat recap before sharing."));
+            }
+        } else if self.chat_started() {
             self.push(ItemKind::System, format!("Switched to {model}. It carries on with this chat."));
         }
         self.chat.trace.push(Kind::Info, format!("Switched model to {} · {model}", kind.label()), None);
@@ -117,9 +215,19 @@ impl Shell {
     pub(super) fn toggle_model_menu(&mut self, cx: &mut Context<Self>) {
         self.model_menu.open = !self.model_menu.open;
         self.model_menu.agent = None;
+        self.model_menu.new_chat = false;
         if self.model_menu.open {
             self.load_opencode_models(cx);
         }
+        cx.notify();
+    }
+
+    /// The model menu, to start a chat with the model picked.
+    pub(super) fn open_new_chat_menu(&mut self, cx: &mut Context<Self>) {
+        self.model_menu.open = true;
+        self.model_menu.agent = Some(self.chat.settings.backend);
+        self.model_menu.new_chat = true;
+        self.load_opencode_models(cx);
         cx.notify();
     }
 
@@ -132,6 +240,7 @@ impl Shell {
                 let models = task.await;
                 let _ = this.update(cx, |this, cx| {
                     this.model_menu.opencode_models = Some(models);
+                    this.model_menu.labels.borrow_mut().clear();
                     cx.notify();
                 });
             })

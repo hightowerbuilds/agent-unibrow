@@ -108,7 +108,7 @@ impl Shell {
         if t.renaming == Some(id) && !t.rename_in_list {
             self.rename_box(140., cx)
         } else {
-            div().child(title).into_any_element()
+            div().w_full().truncate().child(title).into_any_element()
         }
     }
 
@@ -192,7 +192,8 @@ impl Shell {
             c.updated.format("%b %-d").to_string()
         };
         let meta = format!(
-            "{} message{} · {when}{}",
+            "{}{} message{} · {when}{}",
+            self.chat_model(&c).map(|m| format!("{m} · ")).unwrap_or_default(),
             c.items,
             if c.items == 1 { "" } else { "s" },
             if active { " · open now" } else if c.open { " · in the strip" } else { "" }
@@ -337,6 +338,10 @@ impl Shell {
         let (name, arg) = step.split_once(':').unwrap_or((step, ""));
         let id = self.chat.chat_id;
         let line = match name {
+            "newchatmenu" => {
+                self.open_new_chat_menu(cx);
+                "Opened the new chat menu".into()
+            }
             "recovery" => {
                 self.toggle_recovery(cx);
                 "Changed recovery setting".into()

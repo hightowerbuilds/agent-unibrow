@@ -183,7 +183,7 @@ impl Shell {
         let mut page = Self::settings_page("settings-models")
             .child(Self::settings_heading("AGENT AND MODEL"))
             .child(Self::settings_note(format!(
-                "In use: {} · {}. Picking another switches right away; the chat stays.",
+                "This chat uses {} · {}. Picking another changes this chat only. New chats start with the same choice.",
                 current.0.label(),
                 self.model_label(current.0)
             )));

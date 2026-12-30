@@ -125,7 +125,12 @@ Approving one of these requests gives no access to the ad profile.
 See [Repeat visits](docs/REPEAT_WORKFLOWS.md) for dated supplier quotes, playbook repair,
 watch recovery, order shortcuts and the measured cost of each route.
 
-Open **Settings** with **Alt+7**. **Models** selects the agent and model.
+Each chat keeps its own agent and model, shown under its title on its tab. **+ New**
+starts a chat with the current one's model, and **▾** beside it lets you pick another.
+The **Model** button at the bottom changes the chat you're in. A working chat carries on
+while you use another.
+
+Open **Settings** with **Alt+7**. **Models** selects the agent and model for this chat.
 **Credentials** shows setup status without exposing keys. **Explained**
 (**Alt+5**) includes the in-app guide and shortcuts.
 

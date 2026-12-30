@@ -64,3 +64,25 @@ fn drafts_require_opt_in_and_follow_the_chat() {
     db.save_desktop(None).unwrap();
     assert!(db.draft(b).is_empty() && db.desktop_state().is_none());
 }
+
+#[test]
+fn chats_from_before_models_were_kept_gain_the_columns() {
+    let file = std::env::temp_dir().join(format!("unibrow-chat-models-{}.sqlite3", std::process::id()));
+    let _ = std::fs::remove_file(&file);
+    let old = rusqlite::Connection::open(&file).unwrap();
+    old.execute_batch(
+        "CREATE TABLE chats (id INTEGER PRIMARY KEY, title TEXT NOT NULL DEFAULT 'New chat', created INTEGER NOT NULL,
+             updated INTEGER NOT NULL, last_active INTEGER NOT NULL, open INTEGER NOT NULL DEFAULT 1, backend TEXT, resume TEXT);
+         INSERT INTO chats(title, created, updated, last_active, backend) VALUES('Old', 1, 1, 1, 'codex');",
+    )
+    .unwrap();
+    drop(old);
+    let db = Chats::open(rusqlite::Connection::open(&file).unwrap()).unwrap();
+    let chat = db.all().remove(0);
+    assert_eq!((chat.title.as_str(), chat.backend.as_deref(), chat.agent), ("Old", Some("codex"), None));
+    db.set_model(chat.id, "claude_code", "opus");
+    let chat = db.get(chat.id).unwrap();
+    assert_eq!((chat.agent.as_deref(), chat.model.as_deref(), chat.backend.as_deref()), (Some("claude_code"), Some("opus"), Some("codex")));
+    drop(db);
+    let _ = std::fs::remove_file(&file);
+}

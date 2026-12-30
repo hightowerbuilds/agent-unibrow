@@ -1270,3 +1270,90 @@ fn share_decisions_stay_above_the_input_for_jev_and_model(cx: &mut TestAppContex
     click(cx, "share-send");
     assert!(shell.read_with(cx, |s, cx| !s.sharing() && !s.chat.busy && s.input.read(cx).text() == "Original"));
 }
+
+/// The agent and model a chat runs with, and what its tab says.
+fn model_of(shell: &Entity<Shell>, cx: &mut VisualTestContext) -> (chats::ChatId, BackendKind, String, String) {
+    shell.read_with(cx, |s, _| {
+        let (id, settings) = (s.chat.chat_id, &s.chat.settings);
+        let tab = s.chat_model(&s.chats.get(id).unwrap()).unwrap().to_string();
+        (id, settings.backend, settings.model(settings.backend).to_string(), tab)
+    })
+}
+
+#[gpui::test]
+fn each_chat_keeps_its_own_agent_and_model(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
+    // An empty chat takes the model without a note about switching.
+    cx.update(|window, cx| shell.update(cx, |s, cx| {
+        let id = s.create_chat();
+        s.switch_chat(id, cx);
+        s.new_chat_with(BackendKind::ClaudeCode, "sonnet".into(), window, cx);
+        assert_eq!(s.chat.chat_id, id);
+        assert!(s.chat.items.iter().all(|i| !i.text.contains("Switched")));
+        s.push(ItemKind::User, "Plan a trip".into());
+    }));
+    let first = model_of(&shell, cx);
+    assert_eq!((first.1, first.2.as_str()), (BackendKind::ClaudeCode, "sonnet"));
+    assert!(first.3.starts_with("Claude Code · Sonnet"), "{}", first.3);
+
+    // The arrow beside + New offers models for another chat.
+    click(cx, "chat-new-with");
+    assert!(shell.read_with(cx, |s, _| s.model_menu.open && s.model_menu.new_chat));
+    cx.update(|window, cx| shell.update(cx, |s, cx| s.new_chat_with(BackendKind::Codex, String::new(), window, cx)));
+    let second = model_of(&shell, cx);
+    assert_ne!(first.0, second.0);
+    assert_eq!((second.1, second.3.as_str()), (BackendKind::Codex, "Codex · Default"));
+    assert_eq!(placeholder(&shell, cx), "Ask Codex to do something…");
+    shell.update(cx, |s, _| s.push(ItemKind::User, "Fix a bug".into()));
+
+    // Idle chats change over with their own model, both ways.
+    shell.update(cx, |s, cx| s.switch_chat(first.0, cx));
+    assert_eq!(model_of(&shell, cx), first);
+    assert_eq!(placeholder(&shell, cx), "Ask Claude to do something…");
+    // Changing this one leaves the other alone.
+    shell.update(cx, |s, cx| s.select_model(BackendKind::ClaudeCode, "haiku".into(), cx));
+    shell.update(cx, |s, cx| s.switch_chat(second.0, cx));
+    assert_eq!(model_of(&shell, cx), second);
+
+    // A chat left working runs beside one with another model.
+    cx.update(|window, cx| shell.update(cx, |s, cx| {
+        s.set_busy(true, "Working", cx);
+        s.switch_from_strip(first.0, window, cx);
+        assert_eq!((s.chat.settings.backend, s.chat.settings.claude_model.as_str()), (BackendKind::ClaudeCode, "haiku"));
+        assert!(s.background[&second.0].busy);
+        assert_eq!(s.background[&second.0].settings.backend, BackendKind::Codex);
+        s.route_event(second.0, AgentEvent::Done { stop_reason: "end_turn".into(), model: None, usage: serde_json::Value::Null }, cx);
+        s.switch_chat(second.0, cx);
+        s.prepare_exit(cx);
+    }));
+
+    // Opened again, both still have theirs.
+    let (again, cx) = cx.add_window_view(|window, cx| {
+        Shell::new(Err("not started in tests".into()), Arc::new(Browsing::in_memory()), window, cx)
+    });
+    cx.run_until_parked();
+    again.update(cx, |s, cx| s.switch_chat(first.0, cx));
+    assert_eq!(model_of(&again, cx).2, "haiku");
+    again.update(cx, |s, cx| s.switch_chat(second.0, cx));
+    assert_eq!(model_of(&again, cx), second);
+    again.update(cx, |s, cx| s.switch_backend(BackendKind::ClaudeCode, cx));
+}
+
+#[test]
+fn older_chats_keep_the_agent_that_knows_them() {
+    let chats = chats::Chats::in_memory();
+    let (codex, fresh) = (chats.create(), chats.create());
+    chats.set_resume(codex, "codex", Some(&serde_json::json!({"codex_thread": "t"})));
+    let settings = Settings { claude_model: "sonnet".into(), codex_model: "a-model".into(), ..Default::default() };
+    backends::adopt_models(&chats, &settings);
+    let used = |id| {
+        let s = backends::settings_for(&chats, id, settings.clone());
+        (s.backend, s.model(s.backend).to_string())
+    };
+    assert_eq!(used(codex), (BackendKind::Codex, "a-model".into()));
+    assert_eq!(used(fresh), (BackendKind::ClaudeCode, "sonnet".into()));
+    // Once chosen, later defaults don't change it.
+    backends::adopt_models(&chats, &Settings { claude_model: "haiku".into(), ..Default::default() });
+    assert_eq!(used(fresh).1, "sonnet");
+}

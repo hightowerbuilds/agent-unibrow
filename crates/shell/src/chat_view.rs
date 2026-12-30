@@ -49,6 +49,9 @@ pub(super) fn detail_indicator(scroll: ScrollHandle) -> impl IntoElement {
     .w(px(3.))
 }
 
+/// Just below the button.
+const NEW_CHAT_MENU_TOP: f32 = 114.;
+
 impl Shell {
     pub(super) fn render_chat(&self, cx: &mut Context<Self>) -> impl IntoElement {
         // Refilled as this frame's message texts prepaint.
@@ -232,11 +235,15 @@ impl Shell {
     /// switches to it.
     pub(super) fn render_model_menu(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let current = (self.chat.settings.backend, self.chat.settings.model(self.chat.settings.backend).to_string());
+        let new_chat = self.model_menu.new_chat;
         let mut rows: Vec<gpui::AnyElement> = vec![];
+        if new_chat {
+            rows.push(div().px_3().py_1().text_xs().text_color(rgb(theme::MUTED)).child("Start a new chat with").into_any_element());
+        }
         // The API-key backend is left out of the menu for now.
         for kind in BackendKind::ALL.into_iter().filter(|k| *k != BackendKind::AnthropicApi) {
             let expanded = self.model_menu.agent == Some(kind);
-            let in_use = current.0 == kind;
+            let in_use = current.0 == kind && !new_chat;
             let plan = match kind {
                 BackendKind::ClaudeCode => "Your Claude plan",
                 BackendKind::Codex => "Your ChatGPT plan",
@@ -299,7 +306,13 @@ impl Shell {
                         .text_sm()
                         .cursor_pointer()
                         .hover(|s| s.bg(rgb(theme::HOVER)))
-                        .on_click(cx.listener(move |this, _, _, cx| this.select_model(kind, id.clone(), cx)))
+                        .on_click(cx.listener(move |this, _, window, cx| {
+                            if new_chat {
+                                this.new_chat_with(kind, id.clone(), window, cx)
+                            } else {
+                                this.select_model(kind, id.clone(), cx)
+                            }
+                        }))
                         .child(div().w(px(12.)).text_color(rgb(theme::ACCENT)).child(if selected { "✓" } else { "" }))
                         .child(div().text_color(rgb(if selected { theme::ACCENT } else { theme::FG })).child(m.label))
                         .child(div().flex_1())
@@ -313,7 +326,8 @@ impl Shell {
             .absolute()
             .left(px(8.))
             .right(px(8.))
-            .bottom(px(48.))
+            // Under the button that opened it.
+            .map(|d| if new_chat { d.top(px(NEW_CHAT_MENU_TOP)) } else { d.bottom(px(48.)) })
             .max_h(px(520.))
             .overflow_y_scroll()
             .py_1()
@@ -449,6 +463,9 @@ impl Shell {
         self.read_exception = false;
         self.save_draft(cx);
         self.chat.chat_id = id;
+        // Each chat has its own agent and model.
+        self.chat.settings = self.chat_settings(id);
+        self.refresh_placeholder(cx);
         self.load_draft(cx);
         self.chat.jev_context.clear();
         self.chat.change_log.told_agent.clear();
@@ -489,7 +506,7 @@ impl Shell {
             return;
         }
         if self.chat.busy && !self.can_leave_running() && self.busy_guard(cx) { return; }
-        let id = self.chats.create();
+        let id = self.create_chat();
         self.switch_from_strip(id, window, cx);
         window.focus(&self.input.focus_handle(cx));
     }
@@ -511,7 +528,7 @@ impl Shell {
             && !self.recovery.memory.contains_key(&id);
         if id == self.chat.chat_id {
             let open: Vec<chats::ChatId> = self.chats.open_chats().iter().map(|c| c.id).filter(|c| *c != id).collect();
-            let next = open.last().copied().unwrap_or_else(|| self.chats.create());
+            let next = open.last().copied().unwrap_or_else(|| self.create_chat());
             self.switch_chat(next, cx);
         }
         if id == self.chat.chat_id { return; }
@@ -538,62 +555,17 @@ impl Shell {
         let chip = |id: SharedString| {
             div().id(id).flex().items_center().gap_1().px_2().py(px(3.)).rounded_md().text_xs().bg(rgb(theme::RAISED))
         };
-        div()
+        // Keep the tab of the chat on screen in view.
+        if let Some(ix) = open.iter().position(|c| c.id == self.chat.chat_id)
+            && self.shown_tab.replace((self.chat.chat_id, open.len())) != (self.chat.chat_id, open.len())
+        {
+            self.tabs_scroll.scroll_to_item(ix);
+        }
+        let buttons = div()
             .flex()
             .items_center()
             .gap_1()
-            .px_3()
-            .py_2()
-            .border_b_1()
-            .border_color(rgb(theme::RULE))
-            .child(
-                div()
-                    .id("chat-tabs")
-                    .flex()
-                    .flex_1()
-                    .min_w(px(0.))
-                    .gap_1()
-                    .overflow_x_scroll()
-                    .children(open.iter().map(|c| {
-                        let active = c.id == self.chat.chat_id;
-                        let id = c.id;
-                        let title: String = if c.title.chars().count() > 22 {
-                            c.title.chars().take(21).collect::<String>() + "…"
-                        } else {
-                            c.title.clone()
-                        };
-                        chip(SharedString::from(format!("chat-{id}")))
-                            .flex_none()
-                            .when(active, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
-                            .text_color(rgb(if active { theme::FG } else { theme::MUTED }))
-                            .when(!active, |d| d.cursor_pointer().hover(|s| s.bg(rgb(theme::HOVER)).text_color(rgb(theme::FG))))
-                            // Double-click the title to rename the chat.
-                            .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, window, cx| {
-                                if ev.click_count() >= 2 {
-                                    this.start_rename(id, false, window, cx);
-                                } else {
-                                    this.switch_from_strip(id, window, cx);
-                                }
-                            }))
-                            .when(self.background.get(&id).is_some_and(|chat| chat.waiting(cx)), |d|
-                                d.child(div().text_color(rgb(theme::WARN)).child("Your turn")))
-                            .when((active && self.chat.busy) || self.background.get(&id).is_some_and(|chat| chat.busy), |d| d.child(div().text_color(rgb(theme::ACCENT)).child("●")))
-                            .child(self.strip_title(id, title, cx))
-                            .child(
-                                self.icons.button(SharedString::from(format!("chat-close-{id}")), "Close chat", cx)
-                                    .px(px(3.))
-                                    .rounded_sm()
-                                    .text_color(rgb(theme::MUTED))
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(rgb(theme::HOVER)).text_color(rgb(theme::FG)))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.close_chat(id, false, cx);
-                                    }))
-                                    .child("×"),
-                            )
-                    })),
-            )
+            .child(div().flex_1().text_xs().text_color(rgb(theme::MUTED)).child("Chats"))
             .child(
                 chip("chat-new".into()).debug_selector(|| "chat-new".into())
                     .flex_none()
@@ -602,6 +574,21 @@ impl Shell {
                     .hover(|s| s.bg(rgb(theme::HOVER)))
                     .on_click(cx.listener(|this, _, window, cx| this.new_chat(window, cx)))
                     .child("+ New"),
+            )
+            .child(
+                self.icons.button("chat-new-with", "New chat with another model", cx)
+                    .debug_selector(|| "chat-new-with".into())
+                    .flex_none()
+                    .px_1()
+                    .py(px(3.))
+                    .rounded_md()
+                    .text_xs()
+                    .bg(rgb(theme::RAISED))
+                    .text_color(rgb(theme::FG))
+                    .cursor_pointer()
+                    .hover(|s| s.bg(rgb(theme::HOVER)))
+                    .on_click(cx.listener(|this, _, _, cx| this.open_new_chat_menu(cx)))
+                    .child("▾"),
             )
             .child(
                 chip("chat-all".into())
@@ -616,6 +603,78 @@ impl Shell {
                         cx.notify();
                     }))
                     .child("All chats"),
+            );
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap_1()
+            .px_3()
+            .py_2()
+            .border_b_1()
+            .border_color(rgb(theme::RULE))
+            .child(buttons)
+            .child(
+                div()
+                    .id("chat-tabs")
+                    .flex()
+                    .flex_wrap()
+                    .gap_1()
+                    // Three rows, then it scrolls.
+                    .max_h(px(140.))
+                    .overflow_y_scroll()
+                    .track_scroll(&self.tabs_scroll)
+                    .children(open.iter().map(|c| {
+                        let active = c.id == self.chat.chat_id;
+                        let id = c.id;
+                        chip(SharedString::from(format!("chat-{id}")))
+                            .debug_selector(move || format!("chat-{id}"))
+                            // Two to a row in a sidebar of the usual width.
+                            .flex_1()
+                            .min_w(px(140.))
+                            .max_w(px(260.))
+                            .border_b_2()
+                            .border_color(theme::tint(theme::ACCENT, if active { 255 } else { 0 }))
+                            .when(!active, |d| d.bg(theme::panel()))
+                            .when(active, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
+                            .text_color(rgb(if active { theme::FG } else { theme::MUTED }))
+                            .when(!active, |d| d.cursor_pointer().hover(|s| s.bg(rgb(theme::HOVER)).text_color(rgb(theme::FG))))
+                            // Double-click the title to rename the chat.
+                            .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, window, cx| {
+                                if ev.click_count() >= 2 {
+                                    this.start_rename(id, false, window, cx);
+                                } else {
+                                    this.switch_from_strip(id, window, cx);
+                                }
+                            }))
+                            .when(self.background.get(&id).is_some_and(|chat| chat.waiting(cx)), |d|
+                                d.child(div().text_color(rgb(theme::WARN)).child("Your turn")))
+                            .when((active && self.chat.busy) || self.background.get(&id).is_some_and(|chat| chat.busy), |d| d.child(div().text_color(rgb(theme::ACCENT)).child("●")))
+                            // The title, over the agent and model this chat uses.
+                            .child(
+                                div().flex().flex_col().flex_1().min_w(px(0.)).child(self.strip_title(id, c.title.clone(), cx)).children(self.chat_model(c).map(|m| {
+                                    div()
+                                        .truncate()
+                                        .text_size(px(10.))
+                                        .font_weight(gpui::FontWeight::NORMAL)
+                                        .text_color(rgb(if active { theme::ACCENT } else { theme::chat::SECONDARY }))
+                                        .child(m)
+                                })),
+                            )
+                            .child(
+                                self.icons.button(SharedString::from(format!("chat-close-{id}")), "Close chat", cx)
+                                    .px(px(3.))
+                                    .rounded_sm()
+                                    .text_color(rgb(theme::MUTED))
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(rgb(theme::HOVER)).text_color(rgb(theme::FG)))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.close_chat(id, false, cx);
+                                    }))
+                                    .child("×"),
+                            )
+                    })),
             )
     }
 
