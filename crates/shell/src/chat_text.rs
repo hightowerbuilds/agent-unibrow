@@ -20,7 +20,7 @@ use gpui::{
     App, AvailableSpace, Bounds, ClipboardItem, Context, DispatchPhase, ElementId, Focusable, FontStyle, FontWeight,
     GlobalElementId, KeyBinding, KeyDownEvent, LayoutId, MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent,
     Pixels, Point, SharedString, TextRun, UnderlineStyle, WhiteSpace, Window, WrappedLine, actions, anchored, canvas,
-    deferred, div, fill, point, prelude::*, px, rgb, rgba,
+    deferred, div, fill, point, prelude::*, px, rgb,
 };
 use unicode_segmentation::UnicodeSegmentation;
 
@@ -34,7 +34,7 @@ pub const CONTEXT: &str = "ChatLog";
 
 /// Selection highlight: the accent at 25%, as in the text input.
 pub fn selection_color() -> gpui::Rgba {
-    rgba((theme::ACCENT << 8) | 0x40)
+    theme::tint(theme::ACCENT, 0x40)
 }
 
 pub fn bind_keys(cx: &mut App) {

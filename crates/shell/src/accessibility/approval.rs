@@ -60,7 +60,7 @@ impl Shell {
             .py_2()
             .border_t_1()
             .border_color(rgb(theme::WARN))
-            .bg(rgb(if reviewing { 0 } else { theme::RAISED }))
+            .bg(if reviewing { rgb(0).into() } else { theme::panel() })
             .text_color(rgb(theme::FG))
             .text_size(px(if self.access.large {
                 32.
@@ -134,7 +134,7 @@ impl Shell {
                             .child(div().child(action.to_owned()))
                             .child(
                                 div()
-                                    .text_color(rgb(if reviewing { 0xffffff } else { 0xc2cdd5 }))
+                                    .text_color(rgb(if reviewing { 0xffffff } else { 0xc4d9cf }))
                                     .child(a.reason.clone()),
                             )
                             .child(div().text_color(rgb(theme::MUTED)).child(profile.to_owned())),

@@ -178,7 +178,7 @@ impl BrowserPane {
             .justify_end()
             .gap_1()
             .p_2()
-            .bg(rgb(theme::PANE))
+            .bg(theme::toolbar())
             .border_b_1()
             .border_color(rgb(theme::RULE))
             .child(navigation)

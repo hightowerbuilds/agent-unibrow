@@ -1,16 +1,23 @@
 :root {
-  --bg: #242424;
-  --pane: #2b2b2b;
-  --raised: #343434;
-  --rule: #454545;
-  --fg: #e6ecf0;
-  --muted: #9aa9b6;
-  --accent: #5fc8c0;
+  --bg: #121b1b;
+  --pane: #1a2927;
+  --raised: #263a36;
+  --rule: #3b524c;
+  --fg: #e9f5ef;
+  --muted: #adc4bb;
+  --accent: #54dda4;
   color-scheme: dark;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; background: var(--bg); color: var(--fg); }
-body { font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif; }
+body {
+  min-height: 100vh;
+  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  background-image:
+    radial-gradient(ellipse 86% 76% at 95% 0%, color-mix(in srgb, var(--accent) 15%, transparent), transparent 80%),
+    linear-gradient(145deg, color-mix(in srgb, var(--accent) 5%, transparent), transparent 55%);
+  background-attachment: fixed;
+}
 main { max-width: 860px; margin: 0 auto; padding: 56px 16px 64px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; align-content: start; }
 main > * { grid-column: 1 / -1; min-width: 0; }
 main > .half { grid-column: auto; }
@@ -24,9 +31,14 @@ section { margin-top: 34px; }
   flex: 1; min-width: 0; font: inherit; color: var(--fg); background: var(--pane);
   border: 1px solid var(--rule); border-radius: 10px; padding: 11px 14px; outline: none;
 }
-#askform input:focus { border-color: var(--accent); }
+#askform input::placeholder { color: var(--muted); }
+#askform input:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in srgb, var(--accent) 13%, transparent);
+}
 #askform button {
-  font: inherit; color: var(--bg); background: var(--accent); border: 0; border-radius: 10px;
+  font: inherit; color: var(--bg); border: 0; border-radius: 10px;
+  background: linear-gradient(115deg, color-mix(in srgb, var(--accent) 88%, var(--fg)), var(--accent));
   padding: 0 18px; cursor: pointer; font-weight: 600;
 }
 .hint { color: var(--muted); margin: 0 0 8px; }
@@ -57,7 +69,7 @@ button.small[disabled] { opacity: 0.6; cursor: default; }
 a.rowmain:hover { background: var(--pane); }
 .rows .main { grid-column: 2; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .rows .meta { grid-column: 2; color: var(--muted); font-size: 13px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.rows .meta.warn { color: var(--warn, #e0a65a); }
+.rows .meta.warn { color: var(--warn, #f2b866); }
 .iconbox { grid-row: 1 / span 2; width: 24px; height: 24px; position: relative; }
 .iconbox .icon { width: 20px; height: 20px; margin: 2px; display: none; }
 .iconbox .letter {
@@ -105,4 +117,12 @@ section[hidden] { display: none; }
 .layout-opts { display: flex; gap: 16px; flex-wrap: wrap; align-items: center; margin-bottom: 12px; }
 .layout-opts select, .layout-opts input[type=color] { font: inherit; color: var(--fg); background: var(--bg); border: 1px solid var(--rule); border-radius: 6px; }
 
+#askform input, .guide button, .cards button, .pins li, #customizer {
+  background: linear-gradient(120deg, color-mix(in srgb, var(--pane) 84%, var(--accent) 5%),
+                                    color-mix(in srgb, var(--pane) 72%, transparent));
+  box-shadow: inset 0 1px 0 color-mix(in srgb, var(--fg) 4%, transparent);
+}
+.guide button:hover, .cards button:hover, .pins li:hover {
+  background-color: color-mix(in srgb, var(--accent) 24%, transparent);
+}
 :focus-visible { outline: 2px solid var(--accent); outline-offset: 3px; }

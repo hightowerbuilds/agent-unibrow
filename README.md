@@ -241,7 +241,7 @@ Use **Join group** or Ctrl+click to add pages, up to five per frame.
 - To choose both pages yourself, select an ungrouped tab and Ctrl+click
   another ungrouped tab.
 - Click **Frame 1**, **Frame 2**, and so on to return to each frame's last
-  focused page. Clicking a numbered teal tab opens its frame and focuses that tab.
+  focused page. Clicking a numbered emerald tab opens its frame and focuses that tab.
 - Choose **Rename** or double-click a frame label. Enter a name up to 48
   characters and press Enter. Escape cancels. Clear the field and click
   **Save** to restore the numbered label. You can also ask the agent to

@@ -843,7 +843,7 @@ impl BrowserPane {
                 let background = match (paned, active) {
                     (true, true) => theme::JOINED_ACTIVE,
                     (true, false) => theme::JOINED,
-                    (false, true) => theme::PANE,
+                    (false, true) => theme::RAISED,
                     (false, false) => theme::BG,
                 };
                 // A popup window shows which tab opened it.
@@ -898,9 +898,10 @@ impl BrowserPane {
                     .rounded_t_md()
                     .text_xs()
                     .bg(rgb(background))
+                    .when(active && !paned, |d| d.bg(theme::panel()))
                     .text_color(rgb(if active || paned { theme::FG } else { theme::MUTED }))
                     .border_t_2()
-                    .border_color(rgb(if agents || paned { theme::ACCENT } else { background }))
+                    .border_color(rgb(if agents || paned { theme::ACCENT } else if active { theme::RULE } else { background }))
                     .when(!active, |d| d.cursor_pointer().hover(move |s| s.bg(rgb(if paned { theme::JOINED_ACTIVE } else { theme::RAISED }))))
                     .on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();

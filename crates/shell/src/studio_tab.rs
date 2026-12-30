@@ -87,14 +87,12 @@ impl Shell {
             .rounded_md()
             .py_2()
             .text_sm()
-            .bg(rgb(if active {
-                theme::ERROR
-            } else if saving {
-                theme::RULE
+            .bg(if active || saving {
+                rgb(if active { theme::ERROR } else { theme::RULE }).into()
             } else {
-                theme::ACCENT
-            }))
-            .text_color(rgb(theme::BG))
+                theme::primary()
+            })
+            .text_color(rgb(if saving { theme::FG } else { theme::BG }))
             .child(label)
             .when(!saving, |d| {
                 d.cursor_pointer()

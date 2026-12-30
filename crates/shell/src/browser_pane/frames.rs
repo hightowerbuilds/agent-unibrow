@@ -355,7 +355,7 @@ impl BrowserPane {
                 .gap_2()
                 .px_2()
                 .py_1()
-                .bg(rgb(theme::PANE))
+                .bg(theme::toolbar())
                 .text_xs()
                 .child(
                     div()

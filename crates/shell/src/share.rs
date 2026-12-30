@@ -87,7 +87,7 @@ impl Shell {
             .py_2()
             .border_t_1()
             .border_color(rgb(theme::WARN))
-            .bg(rgb(theme::RAISED))
+            .bg(theme::panel())
             .text_xs()
             .child(div().text_color(rgb(theme::WARN)).child(format!("Send to {recipient}?")))
             .child(div().text_color(rgb(theme::FG)).truncate().child(summary))

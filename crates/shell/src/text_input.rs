@@ -16,7 +16,7 @@ use gpui::{
     EntityInputHandler, EventEmitter, FocusHandle, Focusable, GlobalElementId, KeyBinding, LayoutId,
     MouseButton, MouseDownEvent, MouseMoveEvent, MouseUpEvent, PaintQuad, Pixels, Point, ShapedLine,
     SharedString, Style, TextAlign, TextRun, UTF16Selection, UnderlineStyle, Window, WrappedLine, actions,
-    div, fill, point, prelude::*, px, relative, rgb, rgba, size,
+    div, fill, point, prelude::*, px, relative, rgb, size,
 };
 use unicode_segmentation::*;
 
@@ -717,7 +717,7 @@ impl Element for TextElement {
                 input.display_offset(input.cursor_offset()),
             )
         };
-        let selection_color = rgba(0x5fc8c040);
+        let selection_color = theme::tint(theme::ACCENT, 0x40);
 
         if input.wraps() {
             let lh = window.line_height();

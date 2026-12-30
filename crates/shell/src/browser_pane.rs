@@ -1430,7 +1430,7 @@ impl BrowserPane {
                     .border_2()
                     .rounded_sm()
                     .border_color(rgb(theme::ACCENT))
-                    .bg(gpui::rgba(0x5fc8c022))
+                    .bg(theme::tint(theme::ACCENT, 0x22))
                     .into_any_element(),
                 div()
                     .absolute()

@@ -29,13 +29,11 @@ pub(super) fn decision_button(id: SharedString, primary: bool, review: Option<bo
         .rounded_md()
         .cursor_pointer()
         .border_color(rgb(if selected || reviewing { accent } else { theme::RULE }))
-        .bg(rgb(if selected {
-            accent
-        } else if reviewing {
-            0
+        .bg(if selected && !reviewing {
+            theme::primary()
         } else {
-            theme::PANE
-        }))
+            rgb(if selected { accent } else if reviewing { 0 } else { theme::PANE }).into()
+        })
         .text_color(rgb(if selected { theme::BG } else { theme::FG }))
         .hover(|d| d.opacity(0.8))
 }
@@ -133,7 +131,7 @@ impl Shell {
                                 .px_3()
                                 .py_1()
                                 .rounded_md()
-                                .bg(rgb(theme::ACCENT))
+                                .bg(theme::primary())
                                 .text_sm()
                                 .text_color(rgb(theme::BG))
                                 .cursor_pointer()
@@ -356,7 +354,7 @@ impl Shell {
                     .px_3()
                     .py_2()
                     .rounded_md()
-                    .bg(rgb(theme::RAISED))
+                    .bg(theme::panel())
                     .text_color(rgb(theme::FG))
                     .child(text),
             ),
@@ -590,7 +588,7 @@ impl Shell {
                         chip(SharedString::from(format!("chat-{id}")))
                             .flex_none()
                             .border_color(rgb(if active { theme::ACCENT } else { theme::RULE }))
-                            .bg(rgb(if active { theme::RAISED } else { theme::PANE }))
+                            .bg(rgb(if active { theme::JOINED } else { theme::PANE }))
                             .text_color(rgb(if active { theme::FG } else { theme::MUTED }))
                             .when(!active, |d| d.cursor_pointer().hover(|s| s.text_color(rgb(theme::FG))))
                             // Double-click the title to rename the chat.

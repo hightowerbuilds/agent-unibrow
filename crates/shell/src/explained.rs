@@ -335,7 +335,7 @@ const RESEARCH: &[Section] = &[
             Block::Bullets(&[
                 "Right-click another tab and choose Join tabs. Choose Join group to add more, up to five. Separate tab keeps the page open.",
                 "Ctrl+click also toggles a pane. The toolbar split button starts or ends a group.",
-                "Joined tabs share a teal tint. Choose a layout at the top right. Each dot represents one pane.",
+                "Joined tabs share an emerald tint. Choose a layout at the top right. Each dot represents one pane.",
                 "The pane you click in has the focus: the keyboard and the toolbar act on it. ✕ on a pane's header \
                  takes it out of the split. Clicking a tab outside the split shows it alone; clicking back on a split \
                  tab brings the grid back.",
