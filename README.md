@@ -152,6 +152,26 @@ review the site before approving capture. The agent uses `browser_record` to sta
 and stop. Switching tabs, changing origin or reaching five minutes ends capture.
 Agent recordings also stop when the turn ends. Wait for saving to finish before quitting.
 
+**Make a YouTube report** in Studio opens a draft. Add a topic or links and send
+it. For each excerpt the agent opens a public YouTube watch page in the foreground
+and asks to use `studio_clip`. Review the video and time range. Approve only
+material you may reuse. Keep the player fully visible at normal speed. Studio
+seeks, plays and pauses it, recording 1–20 seconds of the visible player at a
+time. Overlays can appear in the recording. The agent receives four sampled
+frames and any visible captions, with no source audio or speech transcription.
+The source stays open for the next take. Switching tabs or pressing **Cancel**
+discards the current take. This workflow excludes live streams, ads and protected
+video. Open Shorts as ordinary watch pages when available.
+
+The agent can use `studio_report` to order, repeat and trim up to 20 saved cuts
+(0.5–60 seconds each, five minutes total). Start offsets are relative to each local
+recording. Review the edit list and original captions before rendering. A new
+silent 720p WebM opens in a tab. YouTube clips retain a source link and adjusted
+timestamp in the video as long as their generated filenames are intact. The
+original files stay in Studio. For spoken commentary, select a Garble voice
+before starting or choose **Narrate** on the finished report. Report editing
+needs FFmpeg with drawtext and libvpx, GNU timeout and ffprobe.
+
 **Garble voices** in Studio lets you name and describe a voice. Choose **Create and preview**
 to save a local sample and select that voice. Preview any saved voice or click its name
 to change the selection. Use **Narrate** beside a recording to write up to 1,600 characters

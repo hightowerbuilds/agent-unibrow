@@ -74,7 +74,9 @@ impl Shell {
     pub(super) fn render_studio(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let (recording, saving) = self.chat.browser.read(cx).studio_status();
         let active = recording.is_some();
+        let taking = self.chat.browser.read(cx).taking_clip();
         let label = match recording {
+            Some(seconds) if taking => format!("■   Cancel clip    {}:{:02}", seconds / 60, seconds % 60),
             Some(seconds) => format!("■   Stop and save    {}:{:02}", seconds / 60, seconds % 60),
             None if saving => "Saving video…".into(),
             None => "●   Record active tab".into(),
@@ -184,13 +186,17 @@ impl Shell {
                                 div()
                                     .flex()
                                     .justify_between()
-                                    .child(if active { "Recording" } else { "Tab recording" })
-                                    .child(div().text_color(rgb(theme::MUTED)).child("WebM  ·  Silent  ·  5 min max")),
+                                    .child(if taking { "YouTube clip" } else if active { "Recording" } else { "Tab recording" })
+                                    .child(div().text_color(rgb(theme::MUTED)).child(if taking { "WebM  ·  Silent  ·  20 s max" } else { "WebM  ·  Silent  ·  5 min max" })),
                             )
                             .child(action)
                             .child(
                                 div().text_color(rgb(theme::MUTED)).child(
-                                    "Records visible page content, including private text. Switching tabs or leaving this site stops recording.",
+                                    if taking {
+                                        "Keep the player visible. Switching tabs or cancelling discards this take."
+                                    } else {
+                                        "Records visible page content, including private text. Switching tabs or leaving this site stops recording."
+                                    },
                                 ),
                             ),
                     )
@@ -217,6 +223,24 @@ impl Shell {
                                 })),
                         )
                     })
+                    .when(!active && !saving, |d| d.child(
+                        theme::action("studio-report", true)
+                            .debug_selector(|| "studio-report".into())
+                            .p_3()
+                            .child("Make a YouTube report  →")
+                            .on_click(cx.listener(|this, _, window, cx| {
+                                if this.input.read(cx).text().is_empty() {
+                                    let voice = if this.voice.selected.is_some() {
+                                        " Then narrate the report with my selected Garble voice."
+                                    } else { "" };
+                                    this.use_example(&format!(
+                                        "Make a Studio video report. Review the YouTube sources, capture approved excerpts with studio_clip, then use studio_report to trim, order and caption them. Cite each source and timestamp.{voice} Topic or links: "
+                                    ), window, cx);
+                                } else {
+                                    this.show_tab(SidebarTab::Chat, window, cx);
+                                }
+                            })),
+                    ))
                     .when(!active && !saving, |d| d.child(self.voice_panel(cx)))
                     .child(
                         div()

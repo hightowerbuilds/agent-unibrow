@@ -485,7 +485,7 @@ impl Shell {
                     self.chat.routes.failed();
                 }
                 self.log_changes(&id, &changes);
-                if name == garble::TOOL && ok {
+                if (name == garble::TOOL || name == crate::report::TOOL) && ok {
                     self.refresh_videos(cx);
                     if !self.background_event && let Ok(path) = garble::recording(&content) {
                         self.chat.browser.update(cx, |b, cx| b.play_video(&path, cx));

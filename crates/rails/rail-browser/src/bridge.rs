@@ -168,6 +168,7 @@ pub struct CodeCard {
 }
 
 pub enum StudioOp {
+    Clip { tab: u32, url: String, start: u32, seconds: u32 },
     Start { tab: u32, url: String },
     Stop,
 }

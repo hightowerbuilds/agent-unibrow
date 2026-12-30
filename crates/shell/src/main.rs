@@ -31,6 +31,7 @@ mod chat_text;
 mod change_log;
 mod chat_tools;
 mod studio_tab;
+mod report;
 mod garble;
 mod voice_panel;
 mod sidebar_width;
@@ -684,7 +685,7 @@ impl Shell {
     fn use_example(&mut self, text: &str, window: &mut Window, cx: &mut Context<Self>) {
         self.tab = SidebarTab::Chat;
         self.sidebar.open = true;
-        self.input.update(cx, |i, cx| i.set_text(text, cx));
+        self.input.update(cx, |i, cx| i.set_draft(text, cx));
         window.focus(&self.input.focus_handle(cx));
         cx.notify();
     }

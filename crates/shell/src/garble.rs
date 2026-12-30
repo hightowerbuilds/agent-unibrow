@@ -69,7 +69,7 @@ pub fn list() -> Vec<String> {
 
 // Keep scripts, intermediate audio and published media private to this user.
 // The scratch directory shares a filesystem with the output for atomic publication.
-fn scratch(dir: &Path) -> Result<tempfile::TempDir> {
+pub(crate) fn scratch(dir: &Path) -> Result<tempfile::TempDir> {
     let mut builder = tempfile::Builder::new();
     #[cfg(unix)]
     {
@@ -79,7 +79,7 @@ fn scratch(dir: &Path) -> Result<tempfile::TempDir> {
     builder.prefix(".garble-").tempdir_in(dir).map_err(|e| e.to_string())
 }
 
-fn publish(source: &Path, dest: &Path) -> Result<()> {
+pub(crate) fn publish(source: &Path, dest: &Path) -> Result<()> {
     #[cfg(unix)]
     {
         use std::os::unix::fs::PermissionsExt;
@@ -100,7 +100,7 @@ fn executable() -> PathBuf {
     "garble".into()
 }
 
-fn run(mut cmd: Command, stage: &str) -> Result<()> {
+pub(crate) fn run(mut cmd: Command, stage: &str) -> Result<()> {
     let result = cmd.stdin(Stdio::null()).output().map_err(|e| format!("{stage}: {e}"))?;
     if !result.status.success() {
         let stderr = String::from_utf8_lossy(&result.stderr);
@@ -110,7 +110,7 @@ fn run(mut cmd: Command, stage: &str) -> Result<()> {
     Ok(())
 }
 
-fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
+pub(crate) fn command(program: impl AsRef<std::ffi::OsStr>) -> Command {
     let mut cmd = Command::new("timeout");
     cmd.args(["-k", "10s", "10m"]).arg(program);
     cmd
@@ -219,7 +219,7 @@ pub fn recording(file: &str) -> Result<PathBuf> {
     Ok(path)
 }
 
-fn duration(path: &Path) -> Result<f64> {
+pub(crate) fn duration(path: &Path) -> Result<f64> {
     let format = if path.extension().is_some_and(|s| s == "webm") {
         "matroska"
     } else {

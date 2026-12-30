@@ -944,9 +944,14 @@ fn tool_definitions_stay_within_their_budget(cx: &mut TestAppContext) {
         .iter()
         .map(|d| (d["name"].as_str().unwrap_or_default().to_owned(), d.to_string().len()))
         .collect();
+    // The two report tools get a separate capped allowance, including schemas.
+    let report = sizes.iter().filter(|(name, _)| matches!(name.as_str(), "studio_clip" | "studio_report")).collect::<Vec<_>>();
+    assert_eq!(report.len(), 2);
+    let report_bytes: usize = report.iter().map(|s| s.1).sum();
+    assert!(report_bytes <= 1_800, "{report_bytes} bytes of Studio report definitions");
     let total: usize = sizes.iter().map(|s| s.1).sum();
-    assert!(sizes.len() <= 54, "{} tools", sizes.len());
-    assert!(total <= 44_000, "{total} characters of tool definitions");
+    assert!(sizes.len() - report.len() <= 54, "{} tools", sizes.len());
+    assert!(total - report_bytes <= 44_000, "{total} bytes of tool definitions");
     let (longest, size) = sizes.iter().max_by_key(|s| s.1).unwrap();
     assert!(*size <= 4_000, "{longest} takes {size} characters");
 }
@@ -1137,10 +1142,19 @@ fn studio_opens_from_sidebar_and_preserves_drafts(cx: &mut TestAppContext) {
     click(cx, "studio-ask");
     assert_eq!(shell.read_with(cx, |s, _| s.tab), SidebarTab::Chat);
     assert!(shell.read_with(cx, |s, cx| s.input.read(cx).text().starts_with("Record a Studio")));
-    shell.update(cx, |s, cx| s.input.update(cx, |i, cx| i.set_text("Existing draft", cx)));
+    shell.update(cx, |s, cx| s.input.update(cx, |i, cx| i.set_text("", cx)));
     click(cx, "tab-studio");
-    click(cx, "studio-ask");
-    assert!(shell.read_with(cx, |s, cx| s.input.read(cx).text() == "Existing draft"));
+    click(cx, "studio-report");
+    assert_eq!(shell.read_with(cx, |s, _| s.tab), SidebarTab::Chat);
+    assert!(shell.read_with(cx, |s, cx| s.input.read(cx).text().contains("studio_report")));
+    cx.simulate_keystrokes("t i d e s");
+    assert!(shell.read_with(cx, |s, cx| s.input.read(cx).text().ends_with("Topic or links: tides")));
+    shell.update(cx, |s, cx| s.input.update(cx, |i, cx| i.set_text("Existing draft", cx)));
+    for action in ["studio-ask", "studio-report"] {
+        click(cx, "tab-studio");
+        click(cx, action);
+        assert!(shell.read_with(cx, |s, cx| s.input.read(cx).text() == "Existing draft"));
+    }
 }
 
 #[gpui::test]

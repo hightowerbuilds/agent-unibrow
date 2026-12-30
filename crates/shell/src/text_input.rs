@@ -155,6 +155,12 @@ impl TextInput {
         cx.notify();
     }
 
+    /// Prefill a prompt and leave the caret ready for the topic or link.
+    pub fn set_draft(&mut self, text: &str, cx: &mut Context<Self>) {
+        self.set_text(text, cx);
+        self.move_to(text.len(), cx);
+    }
+
     /// Replaces the contents with `text`, all of it selected (typing
     /// replaces it), e.g. a title being renamed.
     pub fn set_text_selected(&mut self, text: &str, cx: &mut Context<Self>) {

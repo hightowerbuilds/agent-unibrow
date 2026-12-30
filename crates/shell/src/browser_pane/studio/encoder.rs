@@ -27,16 +27,28 @@ fn pixels(frame: &RenderImage, (w, h): (u32, u32)) -> Result<std::borrow::Cow<'_
     Ok(out.into_raw().into())
 }
 
-pub(super) fn encode(dir: &Path, rx: Receiver<Sample>) -> Result<PathBuf, String> {
-    let (_, first) = rx.recv().map_err(|_| "No page image to record.")?;
+pub(super) fn encode(dir: &Path, rx: Receiver<Sample>, timed: bool) -> Result<tempfile::NamedTempFile, String> {
+    let (_, first, crop) = rx.recv().map_err(|_| "No page image to record.")?;
     let size @ (w, h) = dimensions(&first);
     if w < 2 || h < 2 {
         return Err("Page too small to record.".into());
     }
-    let mut tmp = tempfile::Builder::new()
+    let tmp = tempfile::Builder::new()
         .prefix(".studio-")
         .tempfile_in(dir)
         .map_err(|e| format!("Cannot create recording: {e}"))?;
+    let filter = if let Some([x, y, width, height]) = crop {
+        let even = |v: f64| (v as u32) & !1;
+        format!(
+            "crop={}:{}:{}:{},format=yuv420p",
+            even(width * w as f64),
+            even(height * h as f64),
+            even(x * w as f64),
+            even(y * h as f64)
+        )
+    } else {
+        "pad=ceil(iw/2)*2:ceil(ih/2)*2,format=yuv420p".to_owned()
+    };
     let mut child = Command::new("ffmpeg")
         .args([
             "-nostdin",
@@ -55,7 +67,7 @@ pub(super) fn encode(dir: &Path, rx: Receiver<Sample>) -> Result<PathBuf, String
             "pipe:0",
             "-an",
             "-vf",
-            "pad=ceil(iw/2)*2:ceil(ih/2)*2,format=yuv420p",
+            &filter,
             "-c:v",
             "libvpx",
             "-deadline",
@@ -83,7 +95,7 @@ pub(super) fn encode(dir: &Path, rx: Receiver<Sample>) -> Result<PathBuf, String
         let mut slot = 0;
         let mut bytes = pixels(&current, size)?;
         // Fill gaps between samples so encoder backpressure doesn't speed up the video.
-        for (next, frame) in rx {
+        for (next, frame, _) in rx {
             for _ in slot..next {
                 write(&bytes)?;
             }
@@ -94,7 +106,8 @@ pub(super) fn encode(dir: &Path, rx: Receiver<Sample>) -> Result<PathBuf, String
                 bytes = pixels(&current, size)?;
             }
         }
-        for _ in slot..(slot + 1).max(FPS) {
+        let end = if timed { slot + 1 } else { (slot + 1).max(FPS) };
+        for _ in slot..end {
             write(&bytes)?;
         }
         Ok(())
@@ -104,9 +117,18 @@ pub(super) fn encode(dir: &Path, rx: Receiver<Sample>) -> Result<PathBuf, String
     if !status.success() || tmp.as_file().metadata().map_err(|e| e.to_string())?.len() == 0 {
         return Err("Studio couldn't encode the video. Check FFmpeg, libvpx and available disk space.".into());
     }
-    let name = rail_browser::workspace::stamped("Studio");
+    Ok(tmp)
+}
+
+pub(super) fn publish(mut tmp: tempfile::NamedTempFile, prefix: &str) -> Result<PathBuf, String> {
+    let dir = tmp.path().parent().unwrap().to_owned();
+    let name = rail_browser::workspace::stamped(prefix);
     for n in 1..=1000 {
-        let file = if n == 1 { format!("{name}.webm") } else { format!("{name}-{n}.webm") };
+        let file = if n == 1 {
+            format!("{name}.webm")
+        } else {
+            format!("{name}-{n}.webm")
+        };
         let dest = dir.join(file);
         match tmp.persist_noclobber(&dest) {
             Ok(_) => return Ok(dest),
