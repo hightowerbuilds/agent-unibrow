@@ -303,6 +303,7 @@ struct Shell {
     skip_resume: bool,
     jev: jev_learning::JevState,
     recap_preview: Option<share::Request>,
+    share_scroll: ScrollHandle,
     read_exception: bool,
     /// The playbook (id) whose versions are listed in the site view.
     playbook_versions_open: Option<i64>,
@@ -425,6 +426,7 @@ impl Shell {
             skip_resume: false,
             jev: jev_learning::JevState::new(jev_jobs),
             recap_preview: None,
+            share_scroll: ScrollHandle::new(),
             read_exception: test_hooks::var("UNIBROW_TEST_STRICT").as_deref() == Some("once"),
             confirm_delete: None,
             playbook_versions_open: None,

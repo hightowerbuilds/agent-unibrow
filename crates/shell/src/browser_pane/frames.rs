@@ -1,10 +1,8 @@
 //! A frame owns its arrangement. The tabs themselves stay in the normal
 //! strip and keep their browser, history and stable ID across switches.
 use super::*;
-use rail_browser::bridge::MAX_SPLIT;
+use rail_browser::bridge::{MAX_FRAME_NAME, MAX_SPLIT};
 use serde::{Deserialize, Serialize};
-
-const MAX_NAME: usize = 48;
 
 pub(super) struct TabDrag {
     id: u32,
@@ -58,7 +56,7 @@ fn clean_name(text: &str) -> String {
     text.trim()
         .chars()
         .filter(|c| !c.is_control())
-        .take(MAX_NAME)
+        .take(MAX_FRAME_NAME)
         .collect::<String>()
         .trim()
         .to_owned()
@@ -195,6 +193,16 @@ impl BrowserPane {
         let frame = &mut self.frames[index];
         frame.tabs.push(id);
         frame.layout = self.layouts[frame.tabs.len() - 2];
+    }
+
+    pub(super) fn rename_tab_frame(&mut self, id: u32, name: &str, cx: &mut Context<Self>) -> Result<(), String> {
+        let index = self.frame_of(id).ok_or_else(|| format!("Tab {id} is not in a frame. List tabs to check membership."))?;
+        if self.renaming_frame == Some(index) {
+            return Err("The user is editing this frame name.".into());
+        }
+        self.frames[index].name = clean_name(name);
+        cx.notify();
+        Ok(())
     }
 
     fn rename_frame(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {

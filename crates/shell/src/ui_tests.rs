@@ -1202,3 +1202,57 @@ fn permission_drawer_keeps_its_place_and_only_answers_the_visible_request(cx: &m
     assert_eq!(last_rx.try_recv().unwrap(), Some(Approval::Approve));
     assert!(shell.read_with(cx, |s,_| s.chat.approvals.is_empty()));
 }
+
+#[gpui::test]
+fn share_decisions_stay_above_the_input_for_jev_and_model(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
+    cx.simulate_resize(size(px(1200.), px(680.)));
+    let browser = shell.read_with(cx, |s, _| s.chat.browser.clone());
+    browser.update(cx, |b, cx| b.test_tabs(2, cx));
+    shell.update(cx, |s, cx| {
+        s.sidebar.width = sidebar_width::MIN;
+        for i in 0..60 { s.push(ItemKind::Assistant, format!("History {i}")); }
+        s.scroll_to_bottom();
+        cx.notify();
+    });
+    redraw(cx);
+    let up = gpui::point(px(0.), px(-40.));
+    let site = browsing::jev_sites::JevSite {
+        site: "example.test".into(), status: "ready".into(), skills: Default::default(),
+        log: Vec::new(), updated: 0, enabled: true,
+    };
+    for target in [Some(site), None] {
+        shell.update(cx, |s, cx| {
+            s.input.update(cx, |i, cx| i.set_text("", cx));
+            s.conv_scroll.set_offset(up);
+            s.prepare_message(share::Request {
+                text: "Explain this page. ".repeat(200),
+                display: None, site: target, page: Some(s.chat.browser.read(cx).location().0),
+            }, cx);
+        });
+        redraw(cx);
+        let drawer = bounds(cx, "share-drawer");
+        assert!(drawer.size.height <= px(195.), "{drawer:?}");
+        assert!(drawer.bottom() <= bounds(cx, "chat-composer").top() + px(1.));
+        for id in ["share-stop", "share-send"] {
+            let b = bounds(cx, id);
+            assert!(b.left() >= drawer.left() && b.right() <= drawer.right());
+            assert!(b.top() >= drawer.top() && b.bottom() <= drawer.bottom());
+        }
+        assert!(shell.read_with(cx, |s, _| s.share_scroll.max_offset().height > px(100.)));
+        assert_eq!(shell.read_with(cx, |s, _| s.conv_scroll.offset()), up);
+        click(cx, "share-stop");
+        assert!(shell.read_with(cx, |s, cx| !s.sharing() && s.input.read(cx).text() == "Explain this page. ".repeat(200)));
+    }
+    // A change of page while this drawer is visible still invalidates the decision.
+    shell.update(cx, |s, cx| {
+        s.input.update(cx, |i, cx| i.set_text("", cx));
+        s.prepare_message(share::Request {
+            text: "Request".into(), display: Some("Original".into()), site: None,
+            page: Some("https://example.test/previous".into()),
+        }, cx);
+    });
+    click(cx, "share-send");
+    assert!(shell.read_with(cx, |s, cx| !s.sharing() && !s.chat.busy && s.input.read(cx).text() == "Original"));
+}

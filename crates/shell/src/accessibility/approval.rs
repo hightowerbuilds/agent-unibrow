@@ -1,6 +1,5 @@
 //! The front request in the active chat owns the drawer, keyboard review and image viewer.
 use super::*;
-use gpui::{Animation, AnimationExt};
 
 impl PendingApproval {
     pub(crate) fn persistent_label(&self) -> Option<&'static str> {
@@ -41,31 +40,10 @@ impl Shell {
         // Put the requested action ahead of the profile metadata added in turns.rs.
         let (profile, action) = a.description.split_once('\n').unwrap_or(("", &a.description));
         let button = |allow: bool| {
-            let selected = if reviewing { self.access.approve == allow } else { allow };
-            let accent = if reviewing { 0xffffff } else { theme::ACCENT };
             let id = a.id.clone();
             let key = if allow { "approve" } else { "deny" };
-            div()
-                .id(SharedString::from(format!("{key}-{id}")))
+            chat_view::decision_button(format!("{key}-{id}").into(), allow, reviewing.then_some(self.access.approve))
                 .debug_selector(move || format!("permission-{key}"))
-                .flex_1()
-                .flex()
-                .justify_center()
-                .items_center()
-                .py_1()
-                .border_1()
-                .rounded_md()
-                .cursor_pointer()
-                .border_color(rgb(if selected || reviewing { accent } else { theme::RULE }))
-                .bg(rgb(if selected {
-                    accent
-                } else if reviewing {
-                    0
-                } else {
-                    theme::PANE
-                }))
-                .text_color(rgb(if selected { theme::BG } else { theme::FG }))
-                .hover(|d| d.opacity(0.8))
                 .child(if allow { "Allow once" } else { "Deny" })
                 .on_click(
                     cx.listener(move |s, _, _, cx| s.resolve(&id, if allow { Approval::Approve } else { Approval::Deny }, cx)),
@@ -161,7 +139,7 @@ impl Shell {
                             )
                             .child(div().text_color(rgb(theme::MUTED)).child(profile.to_owned())),
                     )
-                    .child(detail_indicator(self.access.details.clone()))
+                    .child(chat_view::detail_indicator(self.access.details.clone()))
                     .when_some(a.image.clone(), |row, path| {
                         let id = a.id.clone();
                         row.child(
@@ -206,22 +184,7 @@ impl Shell {
                     ),
                 )
             });
-        // Clip the entrance above the composer. A fresh request gets a fresh
-        // animation and scroll position, even when the queue never empties.
-        Some(
-            div().flex_none().overflow_hidden().child(
-                drawer.with_animation(
-                    SharedString::from(format!("approval-slide-{}", a.id)),
-                    Animation::new(if cfg!(test) {
-                        Duration::from_nanos(1)
-                    } else {
-                        Duration::from_millis(190)
-                    })
-                    .with_easing(|t| 1. - (1. - t).powi(3)),
-                    |d, t| d.top(px((1. - t) * 180.)).opacity(t),
-                ),
-            ),
-        )
+        Some(chat_view::slide_up(format!("approval-slide-{}", a.id).into(), drawer))
     }
 
     fn open_evidence(&mut self, window: &mut Window, cx: &mut Context<Self>) {
@@ -325,23 +288,4 @@ impl Shell {
                 ),
         )
     }
-}
-
-// ScrollHandle is updated in prepaint, so even the first frame shows when there is more to read.
-fn detail_indicator(scroll: ScrollHandle) -> impl IntoElement {
-    gpui::canvas(
-        |_, _, _| {},
-        move |bounds, _, window, _| {
-            let max = scroll.max_offset().height;
-            if max > px(0.) {
-                let height = bounds.size.height;
-                let thumb = (height * (height / (height + max))).max(px(10.)).min(height);
-                let top = (height - thumb) * (-scroll.offset().y / max).clamp(0., 1.);
-                window.paint_quad(gpui::fill(bounds, rgb(theme::RULE)));
-                let bar = Bounds::new(bounds.origin + gpui::point(px(0.), top), size(bounds.size.width, thumb));
-                window.paint_quad(gpui::fill(bar, rgb(theme::MUTED)));
-            }
-        },
-    )
-    .w(px(3.))
 }

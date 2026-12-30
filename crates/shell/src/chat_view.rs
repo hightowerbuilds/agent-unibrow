@@ -2,6 +2,62 @@
 //! the model bar and menu, and the trace.
 
 use super::*;
+use gpui::{Animation, AnimationExt};
+
+// Both kinds of decision stay above the composer, outside the transcript.
+pub(super) fn slide_up(id: SharedString, drawer: gpui::Stateful<gpui::Div>) -> impl IntoElement {
+    let duration = if cfg!(test) { Duration::from_nanos(1) } else { Duration::from_millis(190) };
+    div().flex_none().overflow_hidden().child(drawer.with_animation(
+        id,
+        Animation::new(duration).with_easing(|t| 1. - (1. - t).powi(3)),
+        |d, t| d.top(px((1. - t) * 180.)).opacity(t),
+    ))
+}
+
+// Keyboard review uses high contrast and selects Deny until the user switches.
+pub(super) fn decision_button(id: SharedString, primary: bool, review: Option<bool>) -> gpui::Stateful<gpui::Div> {
+    let reviewing = review.is_some();
+    let selected = review.map_or(primary, |allow| allow == primary);
+    let accent = if reviewing { 0xffffff } else { theme::ACCENT };
+    div().id(id)
+        .flex_1()
+        .flex()
+        .justify_center()
+        .items_center()
+        .py_1()
+        .border_1()
+        .rounded_md()
+        .cursor_pointer()
+        .border_color(rgb(if selected || reviewing { accent } else { theme::RULE }))
+        .bg(rgb(if selected {
+            accent
+        } else if reviewing {
+            0
+        } else {
+            theme::PANE
+        }))
+        .text_color(rgb(if selected { theme::BG } else { theme::FG }))
+        .hover(|d| d.opacity(0.8))
+}
+
+// ScrollHandle is updated in prepaint, so even the first frame shows when there is more to read.
+pub(super) fn detail_indicator(scroll: ScrollHandle) -> impl IntoElement {
+    gpui::canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let max = scroll.max_offset().height;
+            if max > px(0.) {
+                let height = bounds.size.height;
+                let thumb = (height * (height / (height + max))).max(px(10.)).min(height);
+                let top = (height - thumb) * (-scroll.offset().y / max).clamp(0., 1.);
+                window.paint_quad(gpui::fill(bounds, rgb(theme::RULE)));
+                let bar = Bounds::new(bounds.origin + gpui::point(px(0.), top), size(bounds.size.width, thumb));
+                window.paint_quad(gpui::fill(bar, rgb(theme::MUTED)));
+            }
+        },
+    )
+    .w(px(3.))
+}
 
 impl Shell {
     pub(super) fn render_chat(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -55,12 +111,12 @@ impl Shell {
                             )
                         })
                         .children(items)
-                        .when(self.sharing(), |d| d.child(self.share_card(cx)))
                         .when_some(self.preview.as_ref(), |d, p| d.child(self.preview_card(p, cx)))
                         .child(self.chat_drag_tracker(cx)),
                 )
             })
             .children(self.approval_drawer(cx))
+            .when(self.chat.approvals.is_empty(), |d| d.children(self.share_drawer(cx)))
             .when_some(self.chat_select.menu, |d, (at, item)| d.child(self.render_chat_menu(at, item, cx)))
             .child(
                 div()

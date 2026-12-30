@@ -680,9 +680,10 @@ impl BrowserPane {
 
     pub(super) fn apply_tab_op(&mut self, op: TabOp, cx: &mut Context<Self>) -> Result<(), String> {
         // Any tab choice settles where the agent works.
-        let picks = !matches!(op, TabOp::List | TabOp::Close { .. });
+        let picks = !matches!(op, TabOp::List | TabOp::Close { .. } | TabOp::RenameFrame { .. });
         let r = match op {
             TabOp::List => Ok(()),
+            TabOp::RenameFrame { id, name } => self.rename_tab_frame(id, &name, cx),
             TabOp::New { url, background, muted } => {
                 // The agent's own blank tab: it has nothing to do on home.
                 let url = url.map(|u| normalize_address(&u)).unwrap_or_else(|| "about:blank".to_string());
@@ -746,6 +747,7 @@ impl BrowserPane {
                 active: i == self.active,
                 agent: Some(i) == agent,
                 opener: t.opener,
+                frame: self.frame_of(t.id).map(|index| (index + 1, self.frames[index].name.clone())),
                 pane: self.split_shown().iter().position(|id| *id == t.id).map(|index| (self.layout(), index)),
                 muted: t.view.is_audio_muted(),
                 playing: t.audio.playing,

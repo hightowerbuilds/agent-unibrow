@@ -82,6 +82,11 @@ Each running chat keeps its own tabs, conversation and approvals. Select the
 chat marked as waiting to review a request. These panes share your signed-in
 accounts and files. Only the foreground tabs reopen after a restart.
 
+When a message needs a sharing decision, a panel above the chat input shows
+the destination (Jev or the selected model) and what will be shared. Scroll
+the details as needed. **Send** and **Cancel** stay visible. Cancel restores
+your message for editing.
+
 Permission requests slide up above the chat input, one at a time. Scroll through
 the details, then choose **Deny** or **Allow once**. A separate **Always allow**
 option shows its scope when available. Click a thumbnail to inspect the screenshot.
@@ -239,7 +244,9 @@ Use **Join group** or Ctrl+click to add pages, up to five per frame.
   focused page. Clicking a numbered teal tab opens its frame and focuses that tab.
 - Choose **Rename** or double-click a frame label. Enter a name up to 48
   characters and press Enter. Escape cancels. Clear the field and click
-  **Save** to restore the numbered label.
+  **Save** to restore the numbered label. You can also ask the agent to
+  rename a frame by number or by one of its pages. It can rename a background
+  frame without changing your active page or layout.
 - Drag a tab from the top strip or a page's header onto a frame label.
   The moved page opens in that frame. Moving one page out of a pair
   leaves its partner open as a solo tab. Full frames reject the drop.

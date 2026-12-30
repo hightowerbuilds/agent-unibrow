@@ -122,6 +122,10 @@ impl Shell {
         let broad = self.chat.pending_recap.is_some() || !self.chat.jev_context.is_empty() || request.page.is_some();
         if !self.strict_reads() && broad && test_hooks::var("UNIBROW_TEST_SHARE").is_none() {
             self.recap_preview = Some(request);
+            self.share_scroll = ScrollHandle::new();
+            if self.sidebar.popped_out {
+                self.chat.browser.update(cx, |b, cx| b.show_sidebar_tab(cx));
+            }
             self.set_busy(false, "", cx);
             self.tab = SidebarTab::Chat;
             self.chat_list_open = false;

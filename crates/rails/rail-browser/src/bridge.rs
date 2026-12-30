@@ -58,6 +58,7 @@ pub struct Rect {
 }
 
 pub const MAX_SPLIT: usize = 5;
+pub const MAX_FRAME_NAME: usize = 48;
 
 /// Shared by the layout picker, saved sessions and browser_tabs. Keep
 /// the original serde spellings for sessions written by older builds.
@@ -129,6 +130,8 @@ pub struct TabInfo {
     pub opener: Option<u32>,
     /// On screen in split view, next to the active tab.
     pub pane: Option<(SplitLayout, usize)>,
+    /// Display number and optional custom name, even for a background frame.
+    pub frame: Option<(usize, String)>,
     pub muted: bool,
     pub playing: bool,
 }
@@ -144,6 +147,8 @@ pub enum TabOp {
     /// Work in this tab without showing it to the user.
     Use { id: u32 },
     Close { id: u32 },
+    /// Identify a frame by a member tab, since frame numbers can change.
+    RenameFrame { id: u32, name: String },
     /// Show these tabs side by side (2 to 5, the first is focused). The
     /// agent then works in the focused one, as after a switch.
     Split { panes: Vec<SplitPane>, layout: Option<SplitLayout> },

@@ -10,7 +10,7 @@
 //! that opened them.
 
 use super::{Browser, arg_str, check_keys};
-use crate::bridge::{MAX_SPLIT, PageState, PaneSource, SplitLayout, SplitPane, TabInfo, TabOp};
+use crate::bridge::{MAX_FRAME_NAME, MAX_SPLIT, PageState, PaneSource, SplitLayout, SplitPane, TabInfo, TabOp};
 use futures::future::BoxFuture;
 use router::{Effect, Tool, ToolImage, ToolOutput, ToolResult};
 use serde_json::{Value, json};
@@ -31,10 +31,13 @@ pub(super) fn tab_list(tabs: &[TabInfo]) -> String {
             let split = t.pane.map(|(layout, index)| {
                 format!(" (on screen in split view, {} pane {})", layout.name(), index + 1)
             }).unwrap_or_default();
+            let frame = t.frame.as_ref().map(|(number, name)| {
+                if name.is_empty() { format!(" (Frame {number})") } else { format!(" (Frame {number} · {name:?})") }
+            }).unwrap_or_default();
             let mute = if t.muted { " (muted)" } else { "" };
             let media = if t.playing { " (media playing)" } else { "" };
             format!(
-                "{}{} tab {}: {title} — {}{popup}{split}{mute}{media}",
+                "{}{} tab {}: {title} — {}{popup}{frame}{split}{mute}{media}",
                 if t.active { "→" } else { " " },
                 if t.agent { "★" } else { " " },
                 t.id,
@@ -60,13 +63,13 @@ impl Tool for Tabs {
          inspect the pages, unsplit to return to one. Open a new tab to look \
          something up without losing the current page. Popup windows a page opens (sign-in popups) are tabs \
          too, marked with the tab that opened them; they close themselves when done. \
-         For simultaneous pages use browser_tabs with action split and an ordered panes array. Each pane is {url: ...} for a new page or {tab: ...} for an existing tab. Preserve the requested order. Use columns or rows for 2–5 pages. For 3–5, grid fills two rows, left or right stacks the smaller panes beside a large one (large pane second for right), and top puts the first above the rest. For quiet live news, put muted:true on each stream from the start, including any new tabs used to find live videos. Verify the channel and live status. Check browser_tabs list after loading. If playback was requested and a player is paused, use action use on its tab and the ordinary browser tools to press Play without changing the focused pane. Recheck playback and report any stream still waiting for the user. A muted tab alone doesn't prove the stream is playing."
+         To name a frame, list tabs and use rename_frame with a member tab id and name. This preserves focus. For split preserve the requested pane order. Use columns or rows for 2–5 pages. For 3–5, grid fills two rows, left or right stacks the smaller panes beside a large one (large pane second for right), and top puts the first above the rest. For quiet live news, put muted:true on each stream from the start, including any new tabs used to find live videos. Verify the channel and live status. Check browser_tabs list after loading. If playback was requested and a player is paused, use action use on its tab and the ordinary browser tools to press Play without changing the focused pane. Recheck playback and report any stream still waiting for the user. A muted tab alone doesn't prove the stream is playing."
     }
     fn input_schema(&self) -> Value {
         json!({
             "type": "object",
             "properties": {
-                "action": {"type": "string", "enum": ["list", "new", "switch", "use", "close", "split", "unsplit"],
+                "action": {"type": "string", "enum": ["list", "new", "switch", "use", "close", "split", "unsplit", "rename_frame"],
                            "description": "use: work in a tab without showing it to the user. split: provide panes or tabs, plus an optional layout."},
                 "url": {"type": "string", "description": "For new: what to open (default: blank)."},
                 "background": {"type": "boolean", "description": "For new: open it as your own tab in the background, leaving the user on theirs."},
@@ -80,7 +83,8 @@ impl Tool for Tabs {
                         "tab":{"type":"integer","description":"An open tab id."},
                         "muted":{"type":"boolean","description":"Mute this tab before loading. Omit to preserve existing audio settings. Does not start playback."}
                     }}},
-                "tab": {"type": "integer", "description": "For switch/use/close: the tab id from the list."},
+                "tab": {"type": "integer", "description": "For switch/use/close/rename_frame: tab id from list."},
+                "name": {"type":"string","maxLength":MAX_FRAME_NAME,"description":"For rename_frame. Empty resets the numbered label."},
                 "tabs": {"type": "array", "items": {"type": "integer"}, "minItems": 2, "maxItems": MAX_SPLIT,
                          "description": "For split with existing tabs only: ordered tab ids instead of panes."}
             },
@@ -99,6 +103,7 @@ impl Tool for Tabs {
             "switch" => format!("Switch to tab {}", input["tab"]),
             "use" => format!("Work in tab {} in the background", input["tab"]),
             "close" => format!("Close tab {}", input["tab"]),
+            "rename_frame" => format!("Rename frame containing tab {} to {}", input["tab"], input["name"]),
             "split" => format!("Split view ({}) {}", input["layout"].as_str().unwrap_or("saved layout"),
                 input.get("panes").unwrap_or(&input["tabs"])),
             "unsplit" => "Show one tab again".into(),
@@ -110,6 +115,7 @@ impl Tool for Tabs {
         Box::pin(async move {
             let action = arg_str(&input, "action")?.to_string();
             match action.as_str() {
+                "rename_frame" => check_keys(&input, &["action", "tab", "name"])?,
                 "new" => check_keys(&input, &["action", "url", "background", "muted"])?,
                 "split" => check_keys(&input, &["action", "layout", "tabs", "panes"])?,
                 "list" | "unsplit" => check_keys(&input, &["action"])?,
@@ -119,6 +125,7 @@ impl Tool for Tabs {
             let background = input["background"].as_bool().unwrap_or(false);
             let op = match action.as_str() {
                 "list" => TabOp::List,
+                "rename_frame" => rename_request(&input)?,
                 "new" => TabOp::New { url: input["url"].as_str().map(str::to_string), background, muted: mute_requested(&input)? },
                 "switch" => TabOp::Switch { id: tab()? },
                 "use" => TabOp::Use { id: tab()? },
@@ -129,6 +136,9 @@ impl Tool for Tabs {
             };
             let tabs = b.bridge.tabs(op).await?;
             let list = tab_list(&tabs);
+            if action == "rename_frame" {
+                return Ok(ToolOutput::text(format!("{LEGEND}\n{list}"), "Frame name updated"));
+            }
             if action == "list" || action == "close" {
                 return Ok(ToolOutput::text(format!("{LEGEND}\n{list}"), format!("{} tabs", tabs.len())));
             }
@@ -147,6 +157,15 @@ impl Tool for Tabs {
             b.after_action(what, format!("{action} tab")).await
         })
     }
+}
+
+fn rename_request(input: &Value) -> Result<TabOp, String> {
+    let id = input["tab"].as_u64().and_then(|n| u32::try_from(n).ok()).ok_or("Provide a member tab id from list.")?;
+    let name = input["name"].as_str().ok_or("Provide the new frame name.")?;
+    if name.chars().any(char::is_control) || name.chars().count() > MAX_FRAME_NAME {
+        return Err(format!("Use a single line of up to {MAX_FRAME_NAME} characters."));
+    }
+    Ok(TabOp::RenameFrame { id, name: name.trim().to_owned() })
 }
 
 fn mute_requested(input: &Value) -> Result<bool, String> {
@@ -350,6 +369,7 @@ mod tests {
             active,
             agent,
             opener,
+            frame: None,
             pane: if split { Some((SplitLayout::Columns, usize::from(!active))) } else { None },
             muted: split && !active,
             playing: split && !active,
@@ -364,6 +384,29 @@ mod tests {
             got,
             "→  tab 1: T1 — http://x/1 (on screen in split view, columns pane 1)\n ★ tab 2: T2 — http://x/2\n   tab 3: T3 — http://x/3 (popup window opened by tab 2)\n   tab 4: T4 — http://x/4 (on screen in split view, columns pane 2) (muted) (media playing)"
         );
+    }
+
+    #[test]
+    fn frame_names_are_listed_for_background_tabs_and_renamed_by_member_id() {
+        let member = TabInfo {
+            id: 42, title: "A".into(), url: "https://example.test".into(), active: false,
+            agent: false, opener: None, pane: None, frame: Some((3, "Research".into())),
+            muted: false, playing: false,
+        };
+        let list = tab_list(&[member]);
+        assert!(list.contains(r#"Frame 3 · "Research""#));
+        assert!(!list.contains("on screen"));
+        for name in ["", "Market news", "明".repeat(MAX_FRAME_NAME).as_str()] {
+            let op = rename_request(&json!({"tab":42,"name":name})).unwrap();
+            assert!(matches!(op, TabOp::RenameFrame {id:42, name: value} if value == name));
+        }
+        for invalid in [
+            json!({"name":"A"}), json!({"tab":42}), json!({"tab":-1,"name":"A"}),
+            json!({"tab":4294967338u64,"name":"A"}), json!({"tab":42,"name":"two\nlines"}),
+            json!({"tab":42,"name":"x".repeat(MAX_FRAME_NAME+1)}),
+        ] {
+            assert!(rename_request(&invalid).is_err(), "{invalid}");
+        }
     }
 
     #[test]
