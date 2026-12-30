@@ -67,7 +67,7 @@ impl IconButtons {
             .id(id)
             .debug_selector(|| format!("icon:{name}"))
             .track_focus(&focus)
-            .focus(|s| s.bg(rgb(theme::RULE)))
+            .focus(|s| s.bg(rgb(theme::HOVER)))
             // A click acts without taking the keyboard from the page or the
             // chat box; Tab is how focus gets here.
             .on_mouse_down(MouseButton::Left, |_, window, _| window.prevent_default())
@@ -90,8 +90,6 @@ fn name_box(name: SharedString, selector: &'static str) -> Div {
         .py_1()
         .rounded_md()
         .bg(rgb(theme::RAISED))
-        .border_1()
-        .border_color(rgb(theme::RULE))
         .shadow_md()
         .text_xs()
         .text_color(rgb(theme::FG))

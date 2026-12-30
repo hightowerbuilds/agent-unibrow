@@ -87,12 +87,13 @@ impl Shell {
             .rounded_md()
             .py_2()
             .text_sm()
-            .bg(rgb(if active { theme::ERROR } else if saving { theme::RULE } else { theme::ACCENT }))
-            .text_color(rgb(if saving { theme::FG } else { theme::BG }))
+            .bg(rgb(theme::RAISED))
+            .font_weight(gpui::FontWeight::SEMIBOLD)
+            .text_color(rgb(if active { theme::ERROR } else if saving { theme::MUTED } else { theme::FG }))
             .child(label)
             .when(!saving, |d| {
                 d.cursor_pointer()
-                    .hover(|s| s.opacity(0.88))
+                    .hover(|s| s.bg(rgb(theme::HOVER)))
                     .on_click(cx.listener(|this, _, _, cx| this.chat.browser.update(cx, |pane, cx| pane.toggle_studio(cx))))
             });
         let mut clips = div().flex().flex_col().gap_2();
@@ -102,8 +103,7 @@ impl Shell {
             clips = clips.child(
                 div()
                     .rounded_md()
-                    .border_1()
-                    .border_color(rgb(theme::RULE))
+                    .bg(rgb(theme::RAISED))
                     .p_3()
                     .text_color(rgb(theme::MUTED))
                     .child("Your recordings will appear here. Select a video to play it in a new tab."),
@@ -123,7 +123,7 @@ impl Shell {
                     .rounded_md()
                     .bg(rgb(theme::RAISED))
                     .cursor_pointer()
-                    .hover(|s| s.bg(rgb(theme::RULE)))
+                    .hover(|s| s.bg(rgb(theme::HOVER)))
                     .child(
                         div()
                             .flex_none()
@@ -144,7 +144,7 @@ impl Shell {
                     .when(!active && !saving && !self.voice.busy, |row| row.child(
                         div().id(("narrate", i)).debug_selector(move || format!("narrate-{i}"))
                             .flex_none().cursor_pointer().px_2().py_1().rounded_md()
-                            .text_color(rgb(theme::ACCENT)).hover(|s|s.bg(rgb(theme::JOINED))).child("Narrate")
+                            .text_color(rgb(theme::FG)).hover(|s|s.bg(rgb(theme::HOVER))).child("Narrate")
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.voice.choose_recording(file.clone());
@@ -176,9 +176,7 @@ impl Shell {
                         div()
                             .p_3()
                             .rounded_lg()
-                            .border_1()
-                            .border_color(rgb(theme::RULE))
-                            .bg(theme::panel())
+                            .bg(rgb(theme::BG))
                             .flex()
                             .flex_col()
                             .gap_2()
@@ -202,8 +200,8 @@ impl Shell {
                                 .id("studio-ask")
                                 .debug_selector(|| "studio-ask".into())
                                 .cursor_pointer()
-                                .text_color(rgb(theme::ACCENT))
-                                .hover(|s| s.underline())
+                                .text_color(rgb(theme::MUTED))
+                                .hover(|s| s.text_color(rgb(theme::FG)).underline())
                                 .child("Ask the agent for a walkthrough  →")
                                 .on_click(cx.listener(|this, _, window, cx| {
                                     if this.input.read(cx).text().is_empty() {

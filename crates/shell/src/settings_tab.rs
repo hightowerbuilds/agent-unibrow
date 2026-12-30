@@ -204,8 +204,7 @@ impl Shell {
                 .flex()
                 .flex_col()
                 .rounded_md()
-                .border_1()
-                .border_color(rgb(if in_use { theme::ACCENT } else { theme::RULE }))
+                .bg(rgb(theme::RAISED))
                 .child(
                     div()
                         .flex()
@@ -237,7 +236,7 @@ impl Shell {
                         .py(px(4.))
                         .text_sm()
                         .cursor_pointer()
-                        .hover(|s| s.bg(rgb(theme::RAISED)))
+                        .hover(|s| s.bg(rgb(theme::HOVER)))
                         .on_click(cx.listener(move |this, _, _, cx| this.select_model(kind, id.clone(), cx)))
                         .child(div().w(px(12.)).text_color(rgb(theme::ACCENT)).child(if selected { "✓" } else { "" }))
                         .child(div().text_color(rgb(if selected { theme::ACCENT } else { theme::FG })).child(m.label))

@@ -245,7 +245,7 @@ impl BrowserPane {
                     .rounded_md()
                     .bg(rgb(theme::JOINED_ACTIVE))
                     .text_color(rgb(theme::FG))
-                    .hover(|s| s.bg(rgb(theme::JOINED)))
+                    .hover(|s| s.bg(rgb(theme::HOVER)))
                     .child("Save")
                     .on_click(cx.listener(|this, _, window, cx| {
                         let name = this.frame_name.read(cx).text().to_owned();
@@ -260,7 +260,7 @@ impl BrowserPane {
                     .py_1()
                     .rounded_md()
                     .text_color(rgb(theme::MUTED))
-                    .hover(|s| s.bg(rgb(theme::RULE)))
+                    .hover(|s| s.bg(rgb(theme::HOVER)))
                     .child("Cancel")
                     .on_click(cx.listener(|this, _, window, cx| this.finish_frame_name(None, window, cx))),
             )
@@ -308,9 +308,10 @@ impl BrowserPane {
                 .py_1()
                 .rounded_md()
                 .cursor_pointer()
-                .bg(rgb(if selected { theme::JOINED_ACTIVE } else { theme::RAISED }))
+                .bg(rgb(theme::RAISED))
+                .when(selected, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
                 .text_color(rgb(if selected { theme::FG } else { theme::MUTED }))
-                .hover(|s| s.bg(rgb(theme::JOINED)))
+                .hover(|s| s.bg(rgb(theme::HOVER)))
                 .drag_over::<TabDrag>(move |s, drag, _, _| {
                     if members.contains(&drag.id) {
                         s
@@ -377,7 +378,7 @@ impl BrowserPane {
                             .rounded_md()
                             .cursor_pointer()
                             .text_color(rgb(theme::MUTED))
-                            .hover(|s| s.bg(rgb(theme::RULE)).text_color(rgb(theme::FG)))
+                            .hover(|s| s.bg(rgb(theme::HOVER)).text_color(rgb(theme::FG)))
                             .child("Rename")
                             .on_click(cx.listener(|this, _, window, cx| this.rename_frame(this.selected_frame, window, cx))),
                     )
@@ -391,7 +392,7 @@ impl BrowserPane {
                         .rounded_md()
                         .cursor_pointer()
                         .text_color(rgb(theme::ACCENT))
-                        .hover(|s| s.bg(rgb(theme::JOINED)))
+                        .hover(|s| s.bg(rgb(theme::HOVER)))
                         .child("+ New frame")
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Err(reason) = this.new_frame(cx) {

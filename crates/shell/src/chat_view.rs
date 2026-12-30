@@ -18,20 +18,16 @@ pub(super) fn slide_up(id: SharedString, drawer: gpui::Stateful<gpui::Div>) -> i
 pub(super) fn decision_button(id: SharedString, primary: bool, review: Option<bool>) -> gpui::Stateful<gpui::Div> {
     let reviewing = review.is_some();
     let selected = review.map_or(primary, |allow| allow == primary);
-    let accent = if reviewing { 0xffffff } else { theme::ACCENT };
-    div().id(id)
+    theme::action(id, selected)
         .flex_1()
         .flex()
         .justify_center()
         .items_center()
         .py_1()
-        .border_1()
-        .rounded_md()
-        .cursor_pointer()
-        .border_color(rgb(if selected || reviewing { accent } else { theme::RULE }))
-        .bg(rgb(if selected { accent } else if reviewing { 0 } else { theme::PANE }))
-        .text_color(rgb(if selected { theme::BG } else { theme::FG }))
-        .hover(|d| d.opacity(0.8))
+        .when(reviewing, |d| {
+            let (bg, fg) = if selected { (0xffffff, 0) } else { (0, 0xffffff) };
+            d.bg(rgb(bg)).text_color(rgb(fg)).hover(move |s| s.bg(rgb(bg)).text_color(rgb(fg)))
+        })
 }
 
 // ScrollHandle is updated in prepaint, so even the first frame shows when there is more to read.
@@ -122,16 +118,10 @@ impl Shell {
                     .border_color(rgb(theme::RULE))
                     .when(self.chat.can_continue && !self.chat.busy, |d| {
                         d.child(
-                            div()
-                                .id("continue-agent")
+                            theme::action("continue-agent", true)
                                 .px_3()
                                 .py_1()
-                                .rounded_md()
-                                .bg(rgb(theme::ACCENT))
                                 .text_sm()
-                                .text_color(rgb(theme::BG))
-                                .cursor_pointer()
-                                .hover(|s| s.opacity(0.85))
                                 .on_click(cx.listener(|this, _, _, cx| this.continue_agent(cx)))
                                 .child("Continue: hand the page back to the agent"),
                         )
@@ -222,11 +212,9 @@ impl Shell {
                     .py(px(3.))
                     .rounded_md()
                     .text_xs()
-                    .border_1()
-                    .border_color(rgb(if open { theme::ACCENT } else { theme::RULE }))
                     .bg(rgb(theme::RAISED))
                     .cursor_pointer()
-                    .hover(|s| s.border_color(rgb(theme::ACCENT)))
+                    .hover(|s| s.bg(rgb(theme::HOVER)))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_model_menu(cx)))
                     .child(div().text_color(rgb(theme::MUTED)).child("Model"))
                     .child(
@@ -268,7 +256,7 @@ impl Shell {
                     .rounded_sm()
                     .cursor_pointer()
                     .when(expanded, |d| d.bg(rgb(theme::RAISED)))
-                    .hover(|s| s.bg(rgb(theme::RAISED)))
+                    .hover(|s| s.bg(rgb(theme::HOVER)))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         this.model_menu.agent = if this.model_menu.agent == Some(kind) { None } else { Some(kind) };
                         cx.notify();
@@ -310,7 +298,7 @@ impl Shell {
                         .rounded_sm()
                         .text_sm()
                         .cursor_pointer()
-                        .hover(|s| s.bg(rgb(theme::RAISED)))
+                        .hover(|s| s.bg(rgb(theme::HOVER)))
                         .on_click(cx.listener(move |this, _, _, cx| this.select_model(kind, id.clone(), cx)))
                         .child(div().w(px(12.)).text_color(rgb(theme::ACCENT)).child(if selected { "✓" } else { "" }))
                         .child(div().text_color(rgb(if selected { theme::ACCENT } else { theme::FG })).child(m.label))
@@ -330,9 +318,7 @@ impl Shell {
             .overflow_y_scroll()
             .py_1()
             .rounded_md()
-            .bg(rgb(theme::PANE))
-            .border_1()
-            .border_color(rgb(theme::RULE))
+            .bg(rgb(theme::RAISED))
             .shadow_lg()
             .occlude()
             .on_scroll_wheel(|_, _, cx| cx.stop_propagation())
@@ -350,9 +336,7 @@ impl Shell {
                     .px_3()
                     .py_2()
                     .rounded_md()
-                    .border_1()
-                    .border_color(rgb(theme::RULE))
-                    .bg(theme::panel())
+                    .bg(rgb(theme::RAISED))
                     .text_color(rgb(theme::chat::USER))
                     .child(text),
             ),
@@ -378,12 +362,10 @@ impl Shell {
                             .py(px(1.))
                             .rounded_md()
                             .text_xs()
-                            .border_1()
-                            .border_color(rgb(theme::RULE))
-                            .bg(rgb(theme::PANE))
+                            .bg(rgb(theme::RAISED))
                             .text_color(rgb(if copied { theme::ACCENT } else { theme::MUTED }))
                             .cursor_pointer()
-                            .hover(|s| s.bg(rgb(theme::RAISED)).text_color(rgb(theme::FG)))
+                            .hover(|s| s.bg(rgb(theme::HOVER)).text_color(rgb(theme::FG)))
                             .when(!copied, |d| d.invisible().group_hover(group, |s| s.visible()))
                             .on_click(cx.listener(move |this, _, _, cx| this.copy_message(ix, cx)))
                             .child(if copied { "Copied" } else { "Copy" }),
@@ -401,7 +383,7 @@ impl Shell {
             ItemKind::PageWarning => div()
                 .flex().flex_col().gap_1()
                 .px_3().py_2()
-                .rounded_md().border_1().border_color(rgb(theme::WARN))
+                .rounded_md().bg(rgb(theme::RAISED))
                 .child(div().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(theme::WARN)).child("Page warning"))
                 .child(base.child(text)),
             ItemKind::Error => base.text_color(rgb(theme::ERROR)).child(text),
@@ -409,8 +391,7 @@ impl Shell {
                 .px_3()
                 .py_2()
                 .rounded_md()
-                .border_1()
-                .border_color(rgb(theme::RULE))
+                .bg(rgb(theme::RAISED))
                 .text_color(rgb(theme::chat::SECONDARY))
                 .child(text),
             ItemKind::Steer(state) => {
@@ -425,8 +406,6 @@ impl Shell {
                         .px_3()
                         .py_2()
                         .rounded_md()
-                        .border_1()
-                        .border_color(rgb(color))
                         .bg(rgb(theme::RAISED))
                         .text_color(rgb(theme::chat::USER))
                         .child(text),
@@ -557,7 +536,7 @@ impl Shell {
     pub(super) fn render_chat_strip(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let open = self.lists.open_chats(&self.chats);
         let chip = |id: SharedString| {
-            div().id(id).flex().items_center().gap_1().px_2().py(px(3.)).rounded_md().text_xs().border_1()
+            div().id(id).flex().items_center().gap_1().px_2().py(px(3.)).rounded_md().text_xs().bg(rgb(theme::RAISED))
         };
         div()
             .flex()
@@ -585,10 +564,9 @@ impl Shell {
                         };
                         chip(SharedString::from(format!("chat-{id}")))
                             .flex_none()
-                            .border_color(rgb(if active { theme::ACCENT } else { theme::RULE }))
-                            .bg(rgb(if active { theme::JOINED } else { theme::PANE }))
+                            .when(active, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
                             .text_color(rgb(if active { theme::FG } else { theme::MUTED }))
-                            .when(!active, |d| d.cursor_pointer().hover(|s| s.text_color(rgb(theme::FG))))
+                            .when(!active, |d| d.cursor_pointer().hover(|s| s.bg(rgb(theme::HOVER)).text_color(rgb(theme::FG))))
                             // Double-click the title to rename the chat.
                             .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, window, cx| {
                                 if ev.click_count() >= 2 {
@@ -607,7 +585,7 @@ impl Shell {
                                     .rounded_sm()
                                     .text_color(rgb(theme::MUTED))
                                     .cursor_pointer()
-                                    .hover(|s| s.bg(rgb(theme::RULE)).text_color(rgb(theme::FG)))
+                                    .hover(|s| s.bg(rgb(theme::HOVER)).text_color(rgb(theme::FG)))
                                     .on_click(cx.listener(move |this, _, _, cx| {
                                         cx.stop_propagation();
                                         this.close_chat(id, false, cx);
@@ -619,20 +597,19 @@ impl Shell {
             .child(
                 chip("chat-new".into()).debug_selector(|| "chat-new".into())
                     .flex_none()
-                    .border_color(rgb(theme::RULE))
                     .text_color(rgb(theme::FG))
                     .cursor_pointer()
-                    .hover(|s| s.border_color(rgb(theme::ACCENT)))
+                    .hover(|s| s.bg(rgb(theme::HOVER)))
                     .on_click(cx.listener(|this, _, window, cx| this.new_chat(window, cx)))
                     .child("+ New"),
             )
             .child(
                 chip("chat-all".into())
                     .flex_none()
-                    .border_color(rgb(if self.chat_list_open { theme::ACCENT } else { theme::RULE }))
-                    .text_color(rgb(if self.chat_list_open { theme::ACCENT } else { theme::FG }))
+                    .when(self.chat_list_open, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
+                    .text_color(rgb(theme::FG))
                     .cursor_pointer()
-                    .hover(|s| s.border_color(rgb(theme::ACCENT)))
+                    .hover(|s| s.bg(rgb(theme::HOVER)))
                     .on_click(cx.listener(|this, _, _, cx| {
                         this.chat_list_open = !this.chat_list_open;
                         this.confirm_delete = None;
@@ -662,8 +639,6 @@ impl Shell {
                     gpui::img(std::path::PathBuf::from(p))
                         .w(px(340.))
                         .rounded_sm()
-                        .border_1()
-                        .border_color(rgb(theme::RULE))
                         .into_any_element()
                 })
                 .collect()

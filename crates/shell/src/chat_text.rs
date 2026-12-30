@@ -818,7 +818,7 @@ impl Shell {
                 .rounded_sm()
                 .text_sm()
                 .text_color(rgb(if enabled { theme::FG } else { theme::MUTED }))
-                .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(rgb(theme::RULE))))
+                .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(rgb(theme::HOVER))))
                 .child(div().flex_1().child(label))
                 .child(div().text_xs().text_color(rgb(theme::MUTED)).child(keys))
         };
@@ -834,8 +834,6 @@ impl Shell {
                     .min_w(px(180.))
                     .p_1()
                     .rounded_md()
-                    .border_1()
-                    .border_color(rgb(theme::RULE))
                     .bg(rgb(theme::RAISED))
                     .shadow_md()
                     .on_mouse_down_out(cx.listener(|this, _, _, cx| close(this, cx)))

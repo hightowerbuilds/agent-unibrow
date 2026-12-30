@@ -44,9 +44,7 @@ pub fn render(plan: &chats::TaskPlan) -> AnyElement {
         .px_3()
         .py_2()
         .rounded_md()
-        .border_1()
-        .border_color(rgb(theme::RULE))
-        .bg(rgb(theme::PANE))
+        .bg(rgb(theme::RAISED))
         .child(head);
     // A finished plan stays as one line until the agent clears or replaces it.
     if next.is_some() {

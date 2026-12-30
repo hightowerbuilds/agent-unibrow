@@ -1521,9 +1521,7 @@ impl BrowserPane {
                             .px_3()
                             .py_1()
                             .rounded_full()
-                            .bg(rgb(theme::PANE))
-                            .border_1()
-                            .border_color(rgb(theme::RULE))
+                            .bg(rgb(theme::RAISED))
                             .text_xs()
                             .text_color(rgb(theme::MUTED))
                             .child(SharedString::from(text.clone())),

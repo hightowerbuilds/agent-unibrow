@@ -725,7 +725,7 @@ impl Shell {
                 .text_xs()
                 .border_b_2()
                 .border_color(theme::tint(theme::ACCENT, if selected { 255 } else { 0 }))
-                .when(selected, |d| d.bg(theme::tint(theme::ACCENT, 0x19)))
+                .when(selected, |d| d.bg(rgb(theme::RAISED)))
                 .text_color(rgb(if selected { theme::FG } else { theme::MUTED }))
                 .when(!selected, |d| d.cursor_pointer().hover(|s| s.text_color(rgb(theme::FG))))
                 .child(label)
@@ -850,20 +850,12 @@ impl Shell {
     }
 
     fn small_button(id: SharedString, label: &'static str, active: bool) -> gpui::Stateful<gpui::Div> {
-        div()
-            .id(id.clone())
+        theme::action(id.clone(), active)
             .debug_selector(|| id.to_string())
             .flex_none()
             .px_2()
-            .py(px(2.))
-            .rounded_md()
+            .py(px(3.))
             .text_xs()
-            .border_1()
-            .border_color(rgb(if active { theme::ACCENT } else { theme::RULE }))
-            .when(active, |d| d.bg(theme::tint(theme::ACCENT, 0x12)))
-            .text_color(rgb(if active { theme::ACCENT } else { theme::MUTED }))
-            .cursor_pointer()
-            .hover(|s| s.bg(rgb(theme::RAISED)).text_color(rgb(theme::FG)))
             .child(label)
     }
 
@@ -879,8 +871,6 @@ impl Shell {
             .gap_1()
             .px_2()
             .py_1()
-            .border_b_1()
-            .border_color(rgb(theme::RULE))
             .children(pages.iter().map(|&(page, id, label)| {
                 Self::small_button(id.into(), label, self.tab == page)
                     .on_click(cx.listener(move |this, _, window, cx| {

@@ -3,6 +3,15 @@
 
 use super::*;
 
+fn button(id: &'static str, label: &'static str, primary: bool) -> gpui::Stateful<gpui::Div> {
+    theme::action(id, primary)
+        .px_3()
+        .py_1()
+        .text_sm()
+        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+        .child(label)
+}
+
 impl BrowserPane {
     /// Puts the code into the page's code field (the user's click).
     pub(super) fn fill_code(&mut self, cx: &mut Context<Self>) {
@@ -44,22 +53,6 @@ impl BrowserPane {
         // "482913" reads as "482 913".
         let code = &shown.card.code;
         let spaced = if code.len() == 6 { format!("{} {}", &code[..3], &code[3..]) } else { code.clone() };
-        let button = |id: &'static str, label: &'static str, primary: bool| {
-            div()
-                .id(id)
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .text_sm()
-                .cursor_pointer()
-                .border_1()
-                .border_color(rgb(if primary { theme::ACCENT } else { theme::RULE }))
-                .bg(rgb(if primary { theme::ACCENT } else { theme::PANE }))
-                .text_color(rgb(if primary { theme::BG } else { theme::FG }))
-                .hover(|s| s.opacity(0.85))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(label)
-        };
         let copy_code = code.clone();
         Some(
             div()
@@ -77,8 +70,6 @@ impl BrowserPane {
                         .p_3()
                         .rounded_md()
                         .bg(rgb(theme::PANE))
-                        .border_1()
-                        .border_color(rgb(theme::ACCENT))
                         .shadow_lg()
                         .child(div().text_xs().text_color(rgb(theme::MUTED)).child(format!("Code from {sender} · {age}")))
                         .child(
@@ -118,22 +109,6 @@ impl BrowserPane {
     pub(super) fn permission_card(&self, cx: &mut Context<Self>) -> Option<impl IntoElement> {
         let p = self.chrome.permission.clone()?;
         let what = rail_browser::permissions::describe(&p.kinds);
-        let button = |id: &'static str, label: &'static str, primary: bool| {
-            div()
-                .id(id)
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .text_sm()
-                .cursor_pointer()
-                .border_1()
-                .border_color(rgb(if primary { theme::ACCENT } else { theme::RULE }))
-                .bg(rgb(if primary { theme::ACCENT } else { theme::PANE }))
-                .text_color(rgb(if primary { theme::BG } else { theme::FG }))
-                .hover(|s| s.opacity(0.85))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(label)
-        };
         let answer = |allow: bool| {
             cx.listener(move |this: &mut Self, _, _, cx| {
                 if let Some(v) = this.view() {
@@ -153,8 +128,6 @@ impl BrowserPane {
                     .p_4()
                     .rounded_md()
                     .bg(rgb(theme::PANE))
-                    .border_1()
-                    .border_color(rgb(theme::WARN))
                     .shadow_lg()
                     .child(
                         div()
@@ -195,22 +168,6 @@ impl BrowserPane {
         };
         let has_cancel = d.kind != "alert";
         let default_text = d.default_text.clone();
-        let button = |id: &'static str, label: &'static str, primary: bool| {
-            div()
-                .id(id)
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .text_sm()
-                .cursor_pointer()
-                .border_1()
-                .border_color(rgb(if primary { theme::ACCENT } else { theme::RULE }))
-                .bg(rgb(if primary { theme::ACCENT } else { theme::PANE }))
-                .text_color(rgb(if primary { theme::BG } else { theme::FG }))
-                .hover(|s| s.opacity(0.85))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(label)
-        };
         Some(
             div()
                 .absolute()
@@ -228,8 +185,6 @@ impl BrowserPane {
                         .p_4()
                         .rounded_md()
                         .bg(rgb(theme::PANE))
-                        .border_1()
-                        .border_color(rgb(theme::WARN))
                         .shadow_lg()
                         .child(div().text_xs().text_color(rgb(theme::WARN)).child(title))
                         .child(div().text_sm().text_color(rgb(theme::FG)).child(SharedString::from(d.message.clone())))
@@ -335,19 +290,7 @@ impl BrowserPane {
             label.push_str(" · not a secure connection");
         }
         let button = |id: &'static str, text: &'static str, primary: bool| {
-            div()
-                .id(id)
-                .px_3()
-                .py(px(2.))
-                .rounded_md()
-                .text_xs()
-                .border_1()
-                .border_color(rgb(if primary { theme::ACCENT } else { theme::RULE }))
-                .bg(rgb(if primary { theme::ACCENT } else { theme::PANE }))
-                .text_color(rgb(if primary { theme::BG } else { theme::FG }))
-                .cursor_pointer()
-                .hover(|s| s.opacity(0.85))
-                .child(text)
+            theme::action(id, primary).px_3().py(px(2.)).text_xs().child(text)
         };
         Some(
             div()
@@ -356,7 +299,7 @@ impl BrowserPane {
                 .gap_2()
                 .px_3()
                 .py_1()
-                .bg(rgb(theme::RAISED))
+                .bg(rgb(theme::PANE))
                 .border_b_1()
                 .border_color(rgb(theme::WARN))
                 .child(div().text_xs().text_color(rgb(theme::WARN)).child(SharedString::from(label)))
@@ -376,22 +319,6 @@ impl BrowserPane {
         let (title, detail) = match &crashed {
             Some(why) => ("This page crashed".to_string(), format!("Chromium's page process stopped: {why}.")),
             None => ("This page isn't responding".to_string(), "A script on the page may be stuck.".to_string()),
-        };
-        let button = |id: &'static str, text: &'static str, primary: bool| {
-            div()
-                .id(id)
-                .px_3()
-                .py_1()
-                .rounded_md()
-                .text_sm()
-                .border_1()
-                .border_color(rgb(if primary { theme::ACCENT } else { theme::RULE }))
-                .bg(rgb(if primary { theme::ACCENT } else { theme::PANE }))
-                .text_color(rgb(if primary { theme::BG } else { theme::FG }))
-                .cursor_pointer()
-                .hover(|s| s.opacity(0.85))
-                .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                .child(text)
         };
         let actions = match crashed {
             Some(_) => div().flex().gap_2().child(button("crash-reload", "Reload", true).on_click(cx.listener(

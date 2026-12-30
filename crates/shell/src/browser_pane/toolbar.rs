@@ -125,7 +125,7 @@ impl BrowserPane {
                 .justify_center()
                 .rounded_md()
                 .text_sm()
-                .text_color(rgb(if enabled { theme::FG } else { theme::RULE }))
+                .text_color(rgb(if enabled { theme::FG } else { theme::DISABLED }))
                 .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(rgb(theme::RAISED))))
                 .child(label)
         };
@@ -278,9 +278,7 @@ impl BrowserPane {
                 .w(px(NAV_MENU_WIDTH))
                 .py_1()
                 .rounded_md()
-                .bg(rgb(theme::PANE))
-                .border_1()
-                .border_color(rgb(theme::RULE))
+                .bg(rgb(theme::RAISED))
                 .shadow_lg()
                 .occlude()
                 .on_mouse_down_out(cx.listener(|this, _, _, cx| {
@@ -303,7 +301,7 @@ impl BrowserPane {
                         .text_sm()
                         .text_color(rgb(theme::FG))
                         .cursor_pointer()
-                        .hover(|s| s.bg(rgb(theme::RAISED)))
+                        .hover(|s| s.bg(rgb(theme::HOVER)))
                         .on_click(cx.listener(move |this, _, _, cx| this.jump_history(tab_id, index, cx)))
                         .child(div().min_w(px(0.)).truncate().child(SharedString::from(label.clone())))
                 })),
@@ -325,11 +323,10 @@ impl BrowserPane {
                 .px_2()
                 .rounded_md()
                 .text_xs()
-                .border_1()
-                .border_color(rgb(theme::RULE))
+                .bg(rgb(theme::RAISED))
                 .text_color(rgb(theme::MUTED))
                 .cursor_pointer()
-                .hover(|s| s.bg(rgb(theme::RAISED)).text_color(rgb(theme::FG)))
+                .hover(|s| s.bg(rgb(theme::HOVER)).text_color(rgb(theme::FG)))
                 .on_click(cx.listener(|this, _, _, cx| this.zoom(0, cx)))
                 .child(SharedString::from(format!("{percent}%"))),
         )
@@ -346,10 +343,9 @@ impl BrowserPane {
             .px_2()
             .rounded_md()
             .text_xs()
-            .border_1()
-            .border_color(rgb(if on { theme::ACCENT } else { theme::RULE }))
+            .bg(rgb(theme::RAISED))
             .text_color(rgb(if !can {
-                theme::RULE
+                theme::DISABLED
             } else if on {
                 theme::ACCENT
             } else {
@@ -357,7 +353,7 @@ impl BrowserPane {
             }))
             .when(can, |d| {
                 d.cursor_pointer()
-                    .hover(|s| s.bg(rgb(theme::RAISED)))
+                    .hover(|s| s.bg(rgb(theme::HOVER)))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_reader(cx)))
             })
             .child(if on { "Exit reader" } else { "Reader" })
@@ -378,11 +374,10 @@ impl BrowserPane {
                 .px_2()
                 .rounded_md()
                 .text_xs()
-                .border_1()
-                .border_color(rgb(if active > 0 { theme::ACCENT } else { theme::RULE }))
-                .text_color(rgb(theme::FG))
+                .bg(rgb(theme::RAISED))
+                .text_color(rgb(if active > 0 { theme::ACCENT } else { theme::FG }))
                 .cursor_pointer()
-                .hover(|s| s.bg(rgb(theme::RAISED)))
+                .hover(|s| s.bg(rgb(theme::HOVER)))
                 .on_click(cx.listener(|this, _, _, cx| {
                     this.downloads_open = !this.downloads_open;
                     cx.notify();
@@ -467,7 +462,7 @@ impl BrowserPane {
     /// camera drawn with boxes, so it doesn't depend on the font.
     pub(super) fn screenshot_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let can = self.view().is_some();
-        let ink = rgb(if can { theme::MUTED } else { theme::RULE });
+        let ink = rgb(if can { theme::MUTED } else { theme::DISABLED });
         self.icons.button("screenshot-page", "Screenshot", cx)
             .w(px(28.))
             .h(px(28.))
@@ -509,7 +504,7 @@ impl BrowserPane {
             .rounded_md()
             .text_base()
             .text_color(rgb(if !can {
-                theme::RULE
+                theme::DISABLED
             } else if marked {
                 theme::WARN
             } else {
@@ -537,10 +532,9 @@ impl BrowserPane {
             .px_2()
             .rounded_md()
             .text_xs()
-            .border_1()
-            .border_color(rgb(if focused { theme::ACCENT } else { theme::RULE }))
+            .bg(rgb(theme::RAISED))
             .text_color(rgb(if site.is_none() {
-                theme::RULE
+                theme::DISABLED
             } else if focused {
                 theme::ACCENT
             } else {
@@ -548,7 +542,7 @@ impl BrowserPane {
             }))
             .when(site.is_some(), |d| {
                 d.cursor_pointer()
-                    .hover(|s| s.bg(rgb(theme::RAISED)))
+                    .hover(|s| s.bg(rgb(theme::HOVER)))
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_focus_current(cx)))
             })
             .child(if focused { "● In focus" } else { "◎ Focus" })

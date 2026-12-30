@@ -420,7 +420,7 @@ impl BrowserPane {
             });
             self.icons.button(("layout-dots", layout as usize), title, cx)
                 .size(px(27.)).flex_none().flex().items_center().justify_center()
-                .rounded_md().cursor_pointer().hover(|s| s.bg(rgb(theme::RULE)))
+                .rounded_md().cursor_pointer().hover(|s| s.bg(rgb(theme::HOVER)))
                 .when(chosen, |d| d.bg(rgb(theme::JOINED)))
                 .child(div().relative().size(px(20.)).children(dots))
                 .on_click(cx.listener(move |this, _, _, cx| this.choose_layout(layout, cx)))
@@ -461,8 +461,8 @@ impl BrowserPane {
         let (id, at) = self.tab_menu?;
         let n = self.split_shown().len();
         let mut menu = div().id("tab-menu").occlude().w(px(202.)).p_1().rounded_md()
-            .text_sm().text_color(rgb(theme::FG)).border_1().border_color(rgb(theme::RULE))
-            .bg(rgb(theme::PANE)).shadow_lg()
+            .text_sm().text_color(rgb(theme::FG))
+            .bg(rgb(theme::RAISED)).shadow_lg()
             .on_mouse_down_out(cx.listener(|this, _, _, cx| {
                 this.tab_menu = None;
                 cx.notify();
@@ -500,7 +500,7 @@ impl BrowserPane {
                 menu = menu.child(div().id(("choose-layout", layout as usize)).flex().items_center()
                     .px_2().py_2().gap_2().rounded_sm().cursor_pointer()
                     .when(chosen, |d| d.text_color(color).bg(rgb(theme::RAISED)))
-                    .hover(|s| s.bg(rgb(theme::RULE))).child(preview).child(title)
+                    .hover(|s| s.bg(rgb(theme::HOVER))).child(preview).child(title)
                     .on_click(cx.listener(move |this, _, _, cx| this.choose_layout(layout, cx))));
             }
         }
@@ -608,7 +608,7 @@ impl BrowserPane {
                             .px_1()
                             .rounded_sm()
                             .text_color(rgb(theme::MUTED))
-                            .hover(|s| s.bg(rgb(theme::RULE)).text_color(rgb(theme::FG)))
+                            .hover(|s| s.bg(rgb(theme::HOVER)).text_color(rgb(theme::FG)))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 this.toggle_split_member(id, cx);

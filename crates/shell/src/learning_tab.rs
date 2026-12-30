@@ -377,8 +377,7 @@ impl Shell {
                     .gap_1()
                     .p_2()
                     .rounded_md()
-                    .border_1()
-                    .border_color(rgb(theme::RULE))
+                    .bg(rgb(theme::RAISED))
                     .child(
                         div()
                             .flex()

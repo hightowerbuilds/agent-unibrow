@@ -871,7 +871,7 @@ impl BrowserPane {
                         .rounded_sm()
                         .text_color(rgb(if t.audio.audible && !muted { theme::ACCENT } else { theme::MUTED }))
                         .cursor_pointer()
-                        .hover(|s| s.bg(rgb(theme::RULE)))
+                        .hover(|s| s.bg(rgb(theme::HOVER)))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
@@ -898,10 +898,9 @@ impl BrowserPane {
                     .rounded_t_md()
                     .text_xs()
                     .bg(rgb(background))
-                    .when(active && !paned, |d| d.bg(theme::panel()))
                     .text_color(rgb(if active || paned { theme::FG } else { theme::MUTED }))
-                    .border_t_2()
-                    .border_color(rgb(if agents || paned { theme::ACCENT } else if active { theme::RULE } else { background }))
+                    .when(agents || paned, |d| d.border_t_2().border_color(rgb(theme::ACCENT)))
+                    .when(!agents && !paned, |d| d.pt(px(6.)))
                     .when(!active, |d| d.cursor_pointer().hover(move |s| s.bg(rgb(if paned { theme::JOINED_ACTIVE } else { theme::RAISED }))))
                     .on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
@@ -940,7 +939,7 @@ impl BrowserPane {
                         )
                     })
                     .when(t.audio.available, |row| row.child(div().id(("tab-playback", id as usize))
-                        .px_1().cursor_pointer().hover(|s| s.bg(rgb(theme::RULE)))
+                        .px_1().cursor_pointer().hover(|s| s.bg(rgb(theme::HOVER)))
                         .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                         .on_click(cx.listener(move |pane, _, _, cx| { cx.stop_propagation(); pane.toggle_playback(id, cx); }))
                         .child(if t.audio.playing { "Pause" } else { "Play" })))
@@ -950,7 +949,7 @@ impl BrowserPane {
                             .px_1()
                             .rounded_sm()
                             .text_color(rgb(theme::MUTED))
-                            .hover(|s| s.bg(rgb(theme::RULE)).text_color(rgb(theme::FG)))
+                            .hover(|s| s.bg(rgb(theme::HOVER)).text_color(rgb(theme::FG)))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 if let Some(i) = this.index_of(id) {

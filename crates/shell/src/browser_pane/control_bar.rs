@@ -49,16 +49,11 @@ impl BrowserPane {
         let (text, hint) = control.lines();
         let color = rgb(if matches!(control, Control::Agent { .. }) { theme::ACCENT } else { theme::WARN });
         let button = |id: &'static str, name: &'static str, primary: bool| {
-            div()
-                .id(id)
+            theme::action(id, primary)
                 .debug_selector(|| id.to_string())
                 .flex_none()
-                .rounded_md()
                 .px_2()
                 .py_1()
-                .cursor_pointer()
-                .when(primary, |d| d.bg(rgb(theme::ACCENT)).text_color(rgb(theme::BG)).hover(|s| s.opacity(0.85)))
-                .when(!primary, |d| d.bg(rgb(theme::RAISED)).hover(|s| s.bg(rgb(theme::RULE))))
                 .child(name)
         };
         let stop = || {
