@@ -32,11 +32,6 @@ actions!(chat_text, [CopySelection, SelectAll, PasteToInput]);
 /// Key context of the focused conversation.
 pub const CONTEXT: &str = "ChatLog";
 
-/// Selection highlight: the accent at 25%, as in the text input.
-pub fn selection_color() -> gpui::Rgba {
-    theme::tint(theme::ACCENT, 0x40)
-}
-
 pub fn bind_keys(cx: &mut App) {
     cx.bind_keys([
         KeyBinding::new("ctrl-c", CopySelection, Some(CONTEXT)),
@@ -378,7 +373,7 @@ impl Laid {
     /// Highlight quads for `range`, with the text's top-left at `bounds`.
     fn selection_quads(&self, range: &Range<usize>, bounds: Bounds<Pixels>) -> Vec<gpui::PaintQuad> {
         let lh = self.line_height;
-        let color = selection_color();
+        let color = rgb(theme::chat::SELECTION);
         let (left, right) = (bounds.left(), bounds.right());
         let mut quads = vec![];
         let mut top = bounds.top();
@@ -451,16 +446,19 @@ impl Shown {
             let mut run = plain(range.len());
             if style.bold {
                 run.font.weight = FontWeight::BOLD;
+                run.color = rgb(theme::FG).into();
             }
             if style.italic {
                 run.font.style = FontStyle::Italic;
             }
             if style.code {
                 run.font.family = "monospace".into();
-                run.background_color = Some(rgb(theme::RAISED).into());
+                // Keep code readable even in a muted note and let the selection show through.
+                run.color = rgb(theme::chat::BODY).into();
+                run.background_color = Some(theme::tint(0xffffff, 0x10).into());
             }
             if style.link {
-                run.color = rgb(theme::ACCENT).into();
+                run.color = rgb(theme::chat::LINK).into();
                 run.underline = Some(UnderlineStyle { thickness: px(1.), color: None, wavy: false });
             }
             runs.push(run);
@@ -873,6 +871,21 @@ mod tests {
 
     fn sel(a: (usize, usize), h: (usize, usize)) -> Selection {
         Selection { anchor: ChatPoint::new(a.0, a.1), head: ChatPoint::new(h.0, h.1) }
+    }
+
+    #[test]
+    fn notes_keep_their_color_except_for_emphasis_code_and_links() {
+        let shown = Shown::new("Note **title** `file` [source](https://example.com)", true);
+        let mut base = gpui::TextStyle::default().to_run(shown.text.len());
+        base.color = rgb(theme::chat::SECONDARY).into();
+        let runs = shown.runs(&base);
+        assert_eq!(runs.len(), 6);
+        assert_eq!(runs[0].color, base.color);
+        assert_eq!(runs[1].color, rgb(theme::FG).into());
+        assert_eq!(runs[3].color, rgb(theme::chat::BODY).into());
+        assert!(runs[3].background_color.unwrap().a < 1.);
+        assert_eq!(runs[5].color, rgb(theme::chat::LINK).into());
+        assert!(runs[5].underline.is_some());
     }
 
     #[test]

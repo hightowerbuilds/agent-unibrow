@@ -97,7 +97,7 @@ impl Shell {
                                 div()
                                     .id("explained-hint")
                                     .text_sm()
-                                    .text_color(rgb(theme::MUTED))
+                                    .text_color(rgb(theme::chat::SECONDARY))
                                     .cursor_pointer()
                                     .hover(|s| s.text_color(rgb(theme::ACCENT)))
                                     .on_click(cx.listener(|this, _, _, cx| this.show_settings(settings_tab::SettingsSub::Explained, cx)))
@@ -151,7 +151,7 @@ impl Shell {
                                 .flex()
                                 .items_center()
                                 .gap_2()
-                                .child(div().flex_1().text_xs().text_color(rgb(theme::MUTED)).child(
+                                .child(div().flex_1().text_xs().text_color(rgb(theme::chat::SECONDARY)).child(
                                     "Enter adds to what it's doing; it reads it at its next step.",
                                 ))
                                 .child(
@@ -340,7 +340,7 @@ impl Shell {
     }
 
     pub(super) fn render_item(&self, ix: usize, item: &Item, cx: &mut Context<Self>) -> impl IntoElement {
-        let base = div().text_sm().line_height(px(20.)).cursor_text();
+        let base = div().text_sm().line_height(px(20.)).text_color(rgb(theme::chat::BODY)).cursor_text();
         let shown = item.shown().clone();
         let selected = self.chat_select.range_for(ix, &shown.text);
         let text = chat_text::selectable(ix, shown, selected, self.chat_select.registry.clone());
@@ -353,7 +353,7 @@ impl Shell {
                     .border_1()
                     .border_color(rgb(theme::RULE))
                     .bg(theme::panel())
-                    .text_color(rgb(theme::FG))
+                    .text_color(rgb(theme::chat::USER))
                     .child(text),
             ),
             ItemKind::Assistant => {
@@ -366,7 +366,7 @@ impl Shell {
                     .mt(px(-12.))
                     .pt(px(12.))
                     .group(group.clone())
-                    .child(base.text_color(rgb(theme::FG)).child(text))
+                    .child(base.child(text))
                     .child(
                         // Shown on hover: copies the whole reply.
                         div()
@@ -391,19 +391,19 @@ impl Shell {
             }
             ItemKind::Source => {
                 let url = item.text.clone();
-                div().child(div().id(("source", ix)).text_xs().text_color(rgb(theme::ACCENT))
+                div().child(div().id(("source", ix)).text_xs().underline().text_color(rgb(theme::chat::LINK))
                     .cursor_pointer().child(format!("Source · {url}"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if site_of(&url).is_some() { this.open_url(url.clone(), cx); }
                     })))
             }
-            ItemKind::Note => base.text_xs().italic().text_color(rgb(theme::MUTED)).child(text),
+            ItemKind::Note => base.text_xs().italic().text_color(rgb(theme::chat::SECONDARY)).child(text),
             ItemKind::PageWarning => div()
                 .flex().flex_col().gap_1()
                 .px_3().py_2()
                 .rounded_md().border_1().border_color(rgb(theme::WARN))
                 .child(div().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(theme::WARN)).child("Page warning"))
-                .child(base.text_color(rgb(theme::FG)).child(text)),
+                .child(base.child(text)),
             ItemKind::Error => base.text_color(rgb(theme::ERROR)).child(text),
             ItemKind::System => base
                 .px_3()
@@ -411,14 +411,14 @@ impl Shell {
                 .rounded_md()
                 .border_1()
                 .border_color(rgb(theme::RULE))
-                .text_color(rgb(theme::MUTED))
+                .text_color(rgb(theme::chat::SECONDARY))
                 .child(text),
             ItemKind::Steer(state) => {
                 let (label, color) = match state {
                     SteerState::Queued => ("Queued · waiting for the next step", theme::WARN),
                     SteerState::Delivered => ("While it worked · delivered", theme::ACCENT),
                     SteerState::Late => ("Delivered · too late for the previous step", theme::WARN),
-                    SteerState::NotSent => ("While it worked · not sent (stopped)", theme::MUTED),
+                    SteerState::NotSent => ("While it worked · not sent (stopped)", theme::chat::SECONDARY),
                 };
                 div().flex().flex_col().items_end().gap_1().child(
                     base.max_w(px(360.))
@@ -428,7 +428,7 @@ impl Shell {
                         .border_1()
                         .border_color(rgb(color))
                         .bg(rgb(theme::RAISED))
-                        .text_color(rgb(theme::FG))
+                        .text_color(rgb(theme::chat::USER))
                         .child(text),
                 )
                 .child(div().text_xs().text_color(rgb(color)).child(label))

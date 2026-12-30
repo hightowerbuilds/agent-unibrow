@@ -27,11 +27,11 @@ pub fn render(plan: &chats::TaskPlan) -> AnyElement {
         .flex()
         .gap_2()
         .text_xs()
-        .child(div().flex_1().text_color(rgb(theme::FG)).child(goal))
+        .child(div().flex_1().text_color(rgb(theme::chat::BODY)).child(goal))
         .child(
             div()
                 .flex_none()
-                .text_color(rgb(if next.is_none() { theme::OK } else { theme::MUTED }))
+                .text_color(rgb(if next.is_none() { theme::OK } else { theme::chat::SECONDARY }))
                 .child(if next.is_none() { format!("done · {total}/{total}") } else { format!("{done}/{total}") }),
         );
     let mut card = div()
@@ -52,15 +52,15 @@ pub fn render(plan: &chats::TaskPlan) -> AnyElement {
     if next.is_some() {
         let (start, end) = window(total, next);
         if start > 0 {
-            card = card.child(div().text_xs().text_color(rgb(theme::MUTED)).child(format!("✓ {start} earlier steps done")));
+            card = card.child(div().text_xs().text_color(rgb(theme::chat::SECONDARY)).child(format!("✓ {start} earlier steps done")));
         }
         for (i, step) in plan.steps.iter().enumerate().take(end).skip(start) {
             let (mark, color) = if step.done {
-                ("✓", theme::MUTED)
+                ("✓", theme::chat::SECONDARY)
             } else if Some(i) == next {
                 ("→", theme::ACCENT)
             } else {
-                ("○", theme::MUTED)
+                ("○", theme::chat::SECONDARY)
             };
             let row = div()
                 .flex()
@@ -72,7 +72,7 @@ pub fn render(plan: &chats::TaskPlan) -> AnyElement {
             card = card.child(if step.done { row.line_through() } else { row });
         }
         if end < total {
-            card = card.child(div().text_xs().text_color(rgb(theme::MUTED)).child(format!("+{} more", total - end)));
+            card = card.child(div().text_xs().text_color(rgb(theme::chat::SECONDARY)).child(format!("+{} more", total - end)));
         }
     }
     card.into_any_element()

@@ -14,6 +14,15 @@ pub const ERROR: u32 = 0xffaba3;
 pub const JOINED: u32 = 0x141a17;
 pub const JOINED_ACTIVE: u32 = 0x12241b;
 
+// Keep long-form chat text separate from the brighter controls.
+pub mod chat {
+    pub const BODY: u32 = 0xd9dbde;
+    pub const USER: u32 = 0xe4e9ee;
+    pub const SECONDARY: u32 = 0xa9b1bc;
+    pub const LINK: u32 = 0x93c5fd;
+    pub const SELECTION: u32 = 0x234338;
+}
+
 pub fn tint(color: u32, alpha: u8) -> Rgba {
     rgba((color << 8) | u32::from(alpha))
 }

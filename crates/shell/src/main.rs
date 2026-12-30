@@ -374,7 +374,8 @@ impl Shell {
             .unwrap_or_else(|| chats.create());
         chats.mark_active(chat_id);
         let input = cx.new(|cx| {
-            let mut t = TextInput::new(idle_placeholder(BackendKind::ClaudeCode), cx);
+            let mut t = TextInput::new(idle_placeholder(BackendKind::ClaudeCode), cx)
+                .with_colors(theme::chat::USER, theme::chat::SECONDARY);
             t.set_wrap(true, cx);
             t
         });

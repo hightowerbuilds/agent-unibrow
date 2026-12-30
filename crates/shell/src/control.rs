@@ -360,12 +360,12 @@ impl Shell {
                 .text_xs()
                 .child(
                     div()
-                        .text_color(rgb(if op.unresolved() { theme::WARN } else { theme::FG }))
+                        .text_color(rgb(if op.unresolved() { theme::WARN } else { theme::chat::BODY }))
                         .child(format!("{label} · {} · {}", op.status(), op.target)),
                 )
                 .child(
                     div()
-                        .text_color(rgb(theme::MUTED))
+                        .text_color(rgb(theme::chat::SECONDARY))
                         .child(format!("{evidence} · {hint}")),
                 )
                 .child(

@@ -70,6 +70,8 @@ pub struct TextInput {
     focus_handle: FocusHandle,
     content: SharedString,
     placeholder: SharedString,
+    foreground: u32,
+    placeholder_color: u32,
     masked: bool,
     selected_range: Range<usize>,
     selection_reversed: bool,
@@ -95,6 +97,8 @@ impl TextInput {
             focus_handle: cx.focus_handle(),
             content: "".into(),
             placeholder: placeholder.into(),
+            foreground: theme::FG,
+            placeholder_color: theme::MUTED,
             masked: false,
             selected_range: 0..0,
             selection_reversed: false,
@@ -107,6 +111,12 @@ impl TextInput {
             line_height: px(20.),
             scroll_top: px(0.),
         }
+    }
+
+    pub fn with_colors(mut self, foreground: u32, placeholder: u32) -> Self {
+        self.foreground = foreground;
+        self.placeholder_color = placeholder;
+        self
     }
 
     /// Wrap long text onto new lines (the chat box).
@@ -606,7 +616,7 @@ fn display_runs(input: &TextInput, window: &Window) -> (SharedString, Vec<TextRu
     let content = input.content.clone();
     let style = window.text_style();
     let (display_text, text_color): (SharedString, _) = if content.is_empty() {
-        (input.placeholder.clone(), rgb(theme::MUTED).into())
+        (input.placeholder.clone(), rgb(input.placeholder_color).into())
     } else if input.masked {
         (BULLET.repeat(content.chars().count()).into(), style.color)
     } else {
@@ -872,7 +882,7 @@ impl Render for TextInput {
             .border_1()
             .border_color(rgb(if focused { theme::ACCENT } else { theme::RULE }))
             .text_sm()
-            .text_color(rgb(theme::FG))
+            .text_color(rgb(self.foreground))
             .line_height(px(20.))
             .child(TextElement { input: cx.entity() })
     }
