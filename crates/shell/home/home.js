@@ -220,7 +220,7 @@ function openCustomizer() {
     ...(last.user_images || []).map((n) => el('option', { value: n }, n)));
   background.value = layout.background || '';
   const accent = el('input', { type: 'color', id: 'accent' });
-  accent.value = layout.accent || getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#54dda4';
+  accent.value = layout.accent || getComputedStyle(document.documentElement).getPropertyValue('--accent').trim() || '#68e7ac';
   const close = () => { box.hidden = true; box.replaceChildren(); };
   const save = async () => {
     await cmd({ cmd: 'save_layout', layout: { hidden: [...hidden], order, density: density.value, accent: accent.value, theme: theme.value, background: background.value || null } });

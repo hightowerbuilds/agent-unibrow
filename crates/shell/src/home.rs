@@ -334,7 +334,7 @@ fn theme_css(layout: &Layout) -> String {
         ("warn", WARN),
         ("error", ERROR),
     ];
-    let dark_vars = vars(&dark, layout.accent.clone().unwrap_or_else(|| hex(ACCENT)), "dark", "rgba(18, 27, 27, 0.84)");
+    let dark_vars = vars(&dark, layout.accent.clone().unwrap_or_else(|| hex(ACCENT)), "dark", "rgba(20, 32, 30, 0.84)");
     let light_vars = vars(&LIGHT, layout.accent.clone().unwrap_or_else(|| hex(LIGHT_ACCENT)), "light", "rgba(244, 246, 248, 0.82)");
     let mut css = match layout.theme.as_str() {
         "light" => format!(":root {{ {light_vars} }}\n"),
@@ -905,15 +905,15 @@ mod tests {
         let light = Layout::from_value(&json!({"theme": "light", "background": "bg.jpg"}));
         assert!(theme_css(&light).contains("--bg: #f4f6f8") && theme_css(&light).contains("url(\"/user/bg.jpg\")"));
         let auto = theme_css(&Layout::from_value(&json!({"theme": "auto"})));
-        assert!(auto.contains("prefers-color-scheme: light") && auto.contains("--bg: #121b1b"));
+        assert!(auto.contains("prefers-color-scheme: light") && auto.contains("--bg: #14201e"));
         assert_eq!(Layout::from_value(&json!({"theme": "neon"})).theme, "dark");
         for bad in ["../x.jpg", "x.svg", "a\")}body{x.png", ".bg.png"] {
             assert_eq!(Layout::from_value(&json!({"background": bad})).background, None, "{bad}");
         }
         assert_eq!(Layout::from_value(&l.to_value()), l);
         let css = theme_css(&l);
-        assert!(css.contains("--accent: #ff8800") && css.contains("--bg: #121b1b"));
-        assert!(theme_css(&Layout::default()).contains("--accent: #54dda4"));
+        assert!(css.contains("--accent: #ff8800") && css.contains("--bg: #14201e"));
+        assert!(theme_css(&Layout::default()).contains("--accent: #68e7ac"));
     }
 
     #[test]
