@@ -1,10 +1,10 @@
 :root {
-  --bg: #15191a;
-  --pane: #202927;
-  --raised: #303e3b;
-  --rule: #426256;
-  --fg: #e9f5ef;
-  --muted: #bbd1c6;
+  --bg: #101010;
+  --pane: #191919;
+  --raised: #242424;
+  --rule: #3b5d4e;
+  --fg: #f2f2f2;
+  --muted: #c2c2c2;
   --accent: #68e7ac;
   --surface: color-mix(in srgb, var(--pane) 76%, transparent);
   color-scheme: dark;

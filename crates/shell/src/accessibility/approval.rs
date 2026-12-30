@@ -134,7 +134,7 @@ impl Shell {
                             .child(div().child(action.to_owned()))
                             .child(
                                 div()
-                                    .text_color(rgb(if reviewing { 0xffffff } else { 0xc4d9cf }))
+                                    .text_color(rgb(if reviewing { 0xffffff } else { 0xd4d4d4 }))
                                     .child(a.reason.clone()),
                             )
                             .child(div().text_color(rgb(theme::MUTED)).child(profile.to_owned())),
