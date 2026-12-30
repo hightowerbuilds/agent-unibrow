@@ -13,13 +13,13 @@ from desktop_watch import Listing, stop
 from run_evals import BIN, TEST_CLASS, hide_eval_windows
 
 
-def run(root, url, shell, pane, duration, graceful=False):
+def run(root, url, shell, pane, duration, graceful=False, *, binary=BIN):
     log = root/'desktop.log'
     env = {k: v for k,v in os.environ.items() if not k.startswith('UNIBROW_')}
     env.update(UNIBROW_APP_ID=TEST_CLASS, UNIBROW_START_URL=url, UNIBROW_DATA_DIR=str(root),
                UNIBROW_TEST_PANE=pane, UNIBROW_TEST_SHELL='desktop;'+shell)
     with log.open('w') as output:
-        child = subprocess.Popen([BIN], env=env, stdout=output, stderr=output, start_new_session=True)
+        child = subprocess.Popen([binary], env=env, stdout=output, stderr=output, start_new_session=True)
         try:
             if graceful:
                 assert child.wait(timeout=duration) == 0, log.read_text()[-700:]

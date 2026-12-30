@@ -296,6 +296,8 @@ cargo run -p shell --locked
 
 The first build downloads stock CEF 154.0.34 under `.cef/`. To make a
 movable application directory, run `python3 scripts/linux-package.py target/unibrow-linux`.
+For AAC audio and H.264 playback, the package script recognizes a configured
+[codec-enabled runtime](docs/DESKTOP.md#video-and-audio) in `CEF_PATH` or `.cef/nightly-codecs`.
 Home opens with **Ask the agent** above **Recent** and **Focus sites**.
 Press **Ctrl+L** to enter a web address or search term.
 

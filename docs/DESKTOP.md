@@ -21,21 +21,37 @@ The package command refuses an existing destination. It uses the locked developm
 | Cargo fails on a system library | Install development packages for OpenSSL, D-Bus, fontconfig, Wayland, X11/XCB, libxkbcommon and libxkbcommon-x11. Install XKB layout data for keyboard mapping. |
 | `--check` lists missing shared objects | Install the matching distribution packages. CEF uses NSS and NSPR, GTK/GLib, ATK/AT-SPI, Pango, Cairo, ALSA, CUPS, GBM, udev and X11 libraries. Run the check again on the destination. |
 | Black window or GPU initialization failure | Run inside a graphical Wayland or X11 session with a working Vulkan driver. Check the user session bus and GPU driver. |
-| Missing CEF files or wrong version | Unset `CEF_PATH`, use a fresh Cargo target directory and rebuild. A damaged cache can be moved aside before downloading again. Avoid mixing archives. |
+| Missing CEF files or wrong version | Try `--stock-cef` with a fresh Cargo target directory. A damaged cache can be moved aside before downloading again. Avoid mixing archives. |
 | Print unavailable | See [printing](#printing-and-file-drop). PDF export still works independently. |
 
-The default Cargo configuration caches the stock **CEF 154.0.34** distribution under `.cef/`. WebM with VP8 video was tested. For H.264/AAC use a compatible codec-enabled build where permitted. Supply the absolute path of a flattened build with its matching `archive.json`, includes, libraries, resources, locales, `CREDITS.html` and `LICENSE.txt`. Use a separate target directory.
+### Video and audio
+
+Stock CEF 154.0.34 plays WebM with Opus. An MP4 with VP9 video and AAC sound can show a moving picture with no sound. H.264/AAC playback also needs a compatible codec-enabled build. Use one where permitted.
+
+The package script uses an explicit `CEF_PATH` first, then the locally configured `.cef/nightly-codecs` runtime, then Cargo's stock CEF cache. A broken link stops packaging so an update cannot silently drop codec support. Use `--stock-cef` to explicitly package stock CEF.
+
+Supply a matching flattened CEF runtime with `archive.json`, headers, libraries, resources, locales, `CREDITS.html` and `LICENSE.txt`. For Arch builds with `licenses/LICENSE-CEF` and embedded Chromium credits, install the `brotli` command so packaging can extract the matching credits from `resources.pak`.
 
 ```sh
 CEF_PATH=/absolute/path/to/cef CARGO_TARGET_DIR=target/codec \
   python3 scripts/linux-package.py target/unibrow-codec
 ```
 
+To test a codec-enabled package, run the following on a graphical desktop with FFmpeg, libvpx, libopus and AAC encoding available. The test plays local clips through silent Web Audio outputs and checks both players for signal after switching between joined panes.
+
+```sh
+python3 crates/evals/joined_audio.py target/unibrow-codec/agent-unibrow
+```
+
+### Removal
+
 To uninstall, quit Unibrow and remove only the installed directory. Daily and Experiment keep their own data in `~/.local/share/agent-unibrow/` and `~/.local/share/agent-unibrow-experiment/` by default. Keep configuration, workspaces, keyring entries and provider credentials unless you mean to erase them. See [Privacy](PRIVACY.md).
+
+### Nightly builds
 
 The nightly runner can use an installed codec build. Link the matching runtime directory to `.cef/nightly-codecs` in this checkout. An explicit `CEF_PATH` takes precedence. The link is local and ignored by Git. Remove the link to return nightly testing to stock CEF. Rebuild the shell before running the standalone eval runner after switching runtimes.
 
-**Verification scope.** Built from the stock download, checked missing assets, launched the movable package with temporary profiles and exercised WebM on the reference desktop. The build and package checks used the same Linux host. A fresh OS installation and proprietary media playback on the stock package remain unverified.
+**Verification scope.** Built from the stock download, checked missing assets, launched the movable package with temporary profiles and exercised WebM on the reference desktop. The build and package checks used the same Linux host. Joined playback was also checked locally with VP9/AAC, H.264/AAC and WebM/Opus using the Arch codec build. A fresh OS installation remains unverified.
 
 ## First visit
 
