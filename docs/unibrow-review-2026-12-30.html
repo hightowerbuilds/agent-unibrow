@@ -1,0 +1,269 @@
+<!doctype html>
+<html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><meta name="color-scheme" content="light dark">
+<title>Agent Unibrow, reviewed · 30 December 2026</title><style>
+:root{--paper:#faf9f4;--ink:#171b21;--copy:#292e34;--muted:#586069;--rule:#cdcec8;--blue:#1a4bc7;--wash:#e9effc;--block:#f0efe8;--orange:#fb622b;--serif:Georgia,'Times New Roman',serif;--sans:Inter,'Helvetica Neue',Arial,sans-serif;--mono:'SFMono-Regular',Consolas,'Liberation Mono',monospace;color-scheme:light}
+:root.dark{--paper:#191d24;--ink:#f5f2e9;--copy:#e0e1e3;--muted:#b1b6c2;--rule:#414955;--blue:#94b6ff;--wash:#222f49;--block:#242931;--orange:#ff9269;color-scheme:dark}
+*{box-sizing:border-box}
+html{scroll-padding-top:26px}
+body{margin:0;background:var(--paper);color:var(--ink);font:16px/1.55 var(--sans);-webkit-font-smoothing:antialiased}
+a{color:var(--blue);text-underline-offset:.18em;text-decoration-thickness:1px}
+a:hover{text-decoration-thickness:2px}
+a:focus-visible,button:focus-visible,summary:focus-visible{outline:3px solid var(--blue);outline-offset:4px}
+button{font:inherit;color:inherit;cursor:pointer;padding:0;border:0;background:none}
+.wrap{width:min(1200px,90%);margin:auto}
+.skip{position:absolute;top:-80px;background:var(--paper);padding:12px;z-index:3}
+.skip:focus{top:0}
+#progress{height:3px;position:fixed;left:0;top:0;background:var(--blue);z-index:3}
+header,.brand,header nav,.controls,.meta,footer,.figure-head{display:flex;align-items:center}
+header{height:84px;gap:32px;border-bottom:1px solid var(--ink)}
+header a,aside a,footer a{text-decoration:none;color:inherit}
+.brand{gap:11px;font:700 27px/1 var(--serif);letter-spacing:-1.3px;margin-right:auto}
+.brand svg{color:var(--blue);width:35px}
+header nav{gap:30px;font-size:14px;font-weight:600}
+header a:hover,aside a:hover,footer a:hover,button:hover{color:var(--blue)}
+.controls{border-left:1px solid var(--rule);gap:12px;padding-left:22px}
+.controls button{display:grid;place-items:center;width:34px;height:36px}
+.controls svg{width:21px;fill:none;stroke:currentColor;stroke-width:1.7;stroke-linejoin:round;stroke-linecap:round}
+.dark .moon,:root:not(.dark) .sun{display:none}
+.hero{display:grid;grid-template-columns:1.23fr 1fr;gap:2%;align-items:center;padding:46px 0 48px;border-bottom:1px solid var(--ink)}
+.label,.meta,aside .small,.num,.tag,figcaption,.mono{font:600 12px/1.55 var(--mono);letter-spacing:.07em;text-transform:uppercase}
+.label,.num{color:var(--blue)}
+.label{display:flex;align-items:center;gap:12px}
+.label:before{content:"";width:31px;height:3px;background:currentColor}
+h1,h2,h3,p,figure,dl,dd{margin:0}
+h1,h2{font-family:var(--serif);font-weight:normal;text-wrap:balance}
+h1{font-size:clamp(66px,7.7vw,106px);line-height:1.02;letter-spacing:-.065em;margin:23px 0 18px}
+.deck{max-width:585px;font:clamp(24px,2.46vw,33px)/1.23 var(--serif);letter-spacing:-.022em;text-wrap:pretty;color:var(--copy)}
+.meta{margin-top:34px;color:var(--muted);font-size:12px;font-weight:500;letter-spacing:.035em;gap:14px;flex-wrap:wrap}
+.meta span+span:before{content:'⁄';margin-right:14px;color:var(--blue)}
+.hero svg{display:block;width:100%;max-height:390px}
+.layout{display:grid;grid-template-columns:220px minmax(0,1fr);gap:clamp(34px,6vw,92px);align-items:start;padding:54px 0 74px}
+aside{position:sticky;top:48px;align-self:start}
+aside .small{margin-bottom:13px;color:var(--muted)}
+aside a{display:flex;gap:15px;font-size:14px;line-height:1.32;align-items:baseline;padding:13px 0;border-top:1px solid var(--rule);color:var(--copy)}
+aside a:last-child{border-bottom:1px solid var(--rule)}
+aside span{color:var(--muted);font:12px var(--mono)}
+aside a[aria-current],aside a[aria-current] span{color:var(--blue);font-weight:700}
+aside a[aria-current]{border-top-color:var(--blue)}
+section+section{margin-top:56px;border-top:1px solid var(--rule);padding-top:42px}
+.num{display:block;margin-bottom:12px}
+h2{font-size:clamp(38px,4.1vw,56px);line-height:1.06;letter-spacing:-.047em;margin:0 0 24px;max-width:790px}
+h3{font-size:23px;line-height:1.25;letter-spacing:-.032em;margin:32px 0 10px}
+article{min-width:0}
+article p{max-width:68ch;font:21px/1.57 var(--serif);color:var(--copy);text-wrap:pretty}
+article p+p{margin-top:18px}
+article a{overflow-wrap:anywhere}
+article strong{color:var(--ink)}
+.lead{font-size:25px;line-height:1.44;letter-spacing:-.012em;max-width:58ch}
+.note,article .note{font:15px/1.6 var(--sans);color:var(--muted);max-width:84ch}
+.note a{font-weight:500}
+.receipt{display:grid;grid-template-columns:repeat(3,1fr);margin:30px 0 18px;border-block:1px solid var(--rule)}
+.receipt div{padding:21px 18px 22px 0}
+.receipt div+div{padding-left:24px;border-left:1px solid var(--rule)}
+.receipt dt{font-size:15px;font-weight:bold}
+.receipt dd{font-size:15px;color:var(--muted);margin-top:5px}
+.receipt dt b{display:block;color:var(--blue);font:normal 34px/1.25 var(--serif);letter-spacing:-.05em;margin-bottom:5px}
+blockquote{margin:32px 0;padding:24px 30px;border-left:4px solid var(--blue);background:var(--wash);font:italic 27px/1.35 var(--serif);letter-spacing:-.02em}
+blockquote cite{display:block;margin-top:10px;font:14px/1.4 var(--sans);letter-spacing:0;color:var(--muted)}
+table{border-collapse:collapse;width:100%;text-align:left;font-size:15.5px;line-height:1.52}
+th,td{padding:19px 18px 19px 0;vertical-align:top;border-bottom:1px solid var(--rule)}
+td{color:var(--copy)}
+th:first-child{width:23%}
+th:nth-child(2){width:36%}
+tr>*:last-child{padding-right:0}
+thead th{padding-block:10px;color:var(--muted);font:600 12px/1.4 var(--mono);letter-spacing:.035em;text-transform:uppercase;border-bottom:1px solid var(--ink)}
+tbody th{font-size:17px;line-height:1.35;letter-spacing:-.02em}
+tbody th span{display:block;margin-top:6px;font-size:13px;font-weight:400;color:var(--muted);letter-spacing:0}
+table a{color:var(--ink)}
+table a:hover{color:var(--blue)}
+table a:after,.sources a:after{content:' ↗';font:14px var(--sans);color:var(--blue)}
+figure{margin:30px 0}
+figure .note{margin-top:13px}
+.chart{background:var(--wash);padding:28px 32px 22px;margin-bottom:18px}
+.figure-head{gap:30px;justify-content:space-between;margin-bottom:28px}
+.figure-head b{font:normal 52px/1.06 var(--serif);letter-spacing:-.055em;color:var(--blue)}
+.figure-head div{font-size:14px;max-width:50%;color:var(--copy)}
+figcaption{color:var(--blue);margin-bottom:8px}
+.runs{display:grid;grid-template-columns:repeat(14,1fr);gap:5px}
+.runs button{display:flex;flex-direction:column;align-items:center;justify-content:flex-end;gap:6px;border-bottom:2px solid transparent;padding:9px 0;font:13px/1.1 var(--mono)}
+.runs button:hover{background:var(--paper)}
+.runs button[aria-pressed=true]{border-color:var(--blue);color:var(--blue);font-weight:700;background:var(--paper)}
+.bar{display:block;width:58%;background:var(--blue);height:calc(var(--n) * 19px)}
+.runs small{font-size:12px;color:var(--muted)}
+#detail{border-top:1px solid var(--rule);padding-top:13px;font-size:15px;min-height:62px}
+.chart details{margin-top:12px}
+summary{cursor:pointer;color:var(--blue);font-weight:600;font-size:14px}
+details ol{columns:2;padding-left:18px;font-size:14px}
+details li{break-inside:avoid;margin-bottom:5px}
+.list{padding:0;list-style:none;max-width:770px}
+.list li{font-size:17px;color:var(--copy);padding:17px 0;border-top:1px solid var(--rule)}
+.list b{color:var(--ink)}
+.sources{display:grid;grid-template-columns:1fr 1fr;gap:0 30px;padding:0;list-style:none}
+.sources li{border-top:1px solid var(--rule);padding:14px 0;font-size:15px}
+.sources small{display:block;font-size:14px;color:var(--muted);margin-top:6px}
+footer{border-top:1px solid var(--ink);padding:26px 0 36px;justify-content:space-between;font-size:14px;color:var(--muted)}
+@media(max-width:1050px){
+.layout{grid-template-columns:185px minmax(0,1fr);gap:40px}
+.meta{font-size:11px;gap:8px}.meta span+span:before{margin-right:8px}
+.chart{padding:22px}.hero{padding:40px 0}
+}
+@media(max-width:900px){
+.layout{display:block;max-width:740px;margin:auto;padding-top:36px}
+aside{display:none}header nav{gap:18px}
+h1{font-size:7.7vw}
+.hero{grid-template-columns:1.16fr 1fr}
+.deck{font-size:23px}.meta{margin-top:20px}
+}
+@media(max-width:740px){
+header{height:auto;gap:0;flex-wrap:wrap;padding:17px 0 0}
+.brand{font-size:24px}header nav{order:3;width:100%;justify-content:space-between;gap:8px;padding:15px 0 11px;font-size:13px}
+.controls{gap:6px;border:0;padding:0}
+.hero{display:flex;flex-direction:column;padding:34px 0 22px;align-items:start}
+.hero svg{max-width:430px;margin:20px auto 0}
+h1{font-size:clamp(43px,13.3vw,83px);margin:16px 0 13px}
+.deck{font-size:clamp(22px,5.5vw,29px)}
+.meta{font-size:11px;gap:8px}.meta span+span:before{margin-right:8px}
+article p{font-size:19px}.lead{font-size:22px}
+section+section{margin-top:36px;padding-top:32px}h2{font-size:36px;margin-bottom:18px}
+.receipt{display:block}
+.receipt div,.receipt div+div{padding:15px 0;border-left:0}
+.receipt div+div{border-top:1px solid var(--rule)}.receipt dt b{display:inline;font-size:23px;margin-right:12px}
+blockquote{margin:24px 0;font-size:23px;padding:18px}
+table,tbody,tr,td,tbody th{display:block}
+thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+th:first-child{width:auto}
+tr{border-top:1px solid var(--rule);padding:18px 0}
+td,tbody th{border:0;padding:0}tbody th{font-size:20px}
+td{margin-top:12px}
+td:before{display:block;content:attr(data-label);font-weight:700;font-size:13px;color:var(--muted);margin-bottom:3px}
+.chart{padding:18px 14px}.figure-head{gap:12px}.figure-head b{font-size:40px}.figure-head div{font-size:13px}
+.runs{gap:2px}.runs button,.runs small{font-size:11px}
+.sources{display:block}details ol{columns:1}.layout{padding-bottom:30px}
+}
+@media(max-width:480px){
+.runs{grid-template-columns:repeat(7,1fr);gap:8px 4px}
+.bar{height:calc(var(--n)*11px)}
+.runs button{padding:6px 0}.runs small{font-size:12px}
+.figure-head{margin-bottom:14px;display:block}.figure-head b{font-size:36px}.figure-head div{max-width:100%;margin-top:5px}.figure-head br{display:none}.figure-head br:after{content:" "}.figure-head div span{margin-right:10px}figcaption{font-size:10px}
+}
+@media print{
+:root,:root.dark{--ink:black;--copy:#111;--blue:#173b94;--paper:white;--rule:#bbb;--muted:#444;--wash:#f0f3ff;color-scheme:light}
+body{print-color-adjust:exact;-webkit-print-color-adjust:exact}
+.wrap{width:100%}.controls,header nav,aside,#progress,.skip,#detail,footer,.chart .note,.chart details{display:none}
+.runs{display:grid;grid-template-columns:repeat(14,1fr)}.bar{height:calc(var(--n)*14px)}.runs button[aria-pressed=true]{border:0;background:none;color:var(--ink)}header{height:48px}.hero{display:grid;grid-template-columns:1.25fr 1fr;padding:20px 0}.hero svg{margin:0}h1{font-size:48px}.deck{font-size:18px}
+.layout{display:block;padding:20px 0;max-width:none}
+h2{font-size:25pt}h3{font-size:15pt}h2,h3,.num{break-after:avoid}section+section{margin-top:22px;padding-top:20px}
+article p,.lead,article .note{font-size:12pt;max-width:none;orphans:3;widows:3}
+figure,blockquote,.receipt,tr,.sources li{break-inside:avoid}figure.compare{break-inside:auto}
+table{display:table;font-size:10pt}tbody{display:table-row-group}tr{display:table-row}th,td,tbody th{display:table-cell;width:auto;font-size:10pt;padding:9px;border-bottom:1px solid #bbb}
+thead{position:static;width:auto;height:auto;clip-path:none}td:before{display:none}th:first-child{width:23%}
+.sources{display:grid}details>ol{display:block!important;columns:2}
+}
+
+.nights{display:flex;gap:4px;align-items:flex-end}.nights div{flex:1;text-align:center;font:12px/1.3 var(--mono)}
+.nights i{display:block;height:calc(var(--n)*13px);background:var(--blue);margin:4px 0}.nights .old i{opacity:.45}.nights small{font-size:11px;color:var(--muted)}
+code{font:.86em var(--mono);background:var(--block);padding:.1em .3em;overflow-wrap:anywhere}
+ol.list{counter-reset:n}ol.list li{counter-increment:n;padding-left:36px;position:relative}ol.list li:before{content:counter(n);position:absolute;left:0;color:var(--blue);font:600 15px/1.8 var(--mono)}
+.lead+section{margin-top:44px;border-top:1px solid var(--rule);padding-top:36px}.list{margin:22px 0}table{margin:26px 0}article p+table{margin-top:26px}.list strong{color:var(--ink)}
+@media(max-width:740px){.nights{gap:2px}.nights div{font-size:11px}.nights small{font-size:9.5px}}
+</style></head>
+<body id="top"><a class="skip" href="#review">Skip to the review</a><div id="progress" aria-hidden="true"></div><div class="wrap">
+<header><a class="brand" href="#top"><svg viewBox="0 0 40 38" fill="none" aria-hidden="true"><path d="M2 9V5Q2 2 5 2H17L22 7H35Q38 7 38 10V32Q38 35 35 35H5Q2 35 2 32Z" fill="currentColor"/><path stroke="var(--paper)" stroke-width="3" d="M8 15H32M8 21H32M8 27H22"/></svg>Browser Review</a><nav aria-label="Page links"><a href="#review">Review</a><a href="#compare">Alternatives</a><a href="#evidence">Test results</a><a href="#sources">Sources</a></nav><div class="controls">
+<button type="button" id="theme" aria-label="Dark mode" aria-pressed="false" title="Toggle dark mode"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="moon" d="M21 14a9.5 9.5 0 0 1-11-11 9.4 9.4 0 1 0 11 11Z"/><g class="sun"><circle cx="12" cy="12" r="4"/><path d="M12 1V4M12 20V23M1 12H4M20 12H23M4 4L6 6M18 18L20 20M4 20L6 18M18 6L20 4"/></g></svg></button>
+<button type="button" id="print" aria-label="Print or save as PDF" title="Print or save as PDF"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 8V3H18V8M6 17H2V8H22V17H18M6 14H18V21H6ZM18 11H19"/></svg></button>
+</div></header>
+<main><div class="hero"><div><div class="label">Agentic browsing &nbsp; / &nbsp; Review</div><h1>Agent Unibrow</h1>
+<p class="deck">Careful about every click. Still waiting for its first real errand.</p><div class="meta"><span>30 Dec 2026</span><span id="time"></span><span>7 alternatives</span></div></div><svg viewBox="0 0 530 390" role="img" aria-label="Illustration of a browser with a single raised brow watching a checkout receipt for $17.99. A pointer stops at a red hand.">
+<defs>
+<pattern id="dots" width="5" height="5" patternUnits="userSpaceOnUse"><circle cx="2.5" cy="2.5" r="1.15" fill="#182340"/></pattern>
+<pattern id="stripe" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(40)"><path d="M0 0V7" stroke="#182340" stroke-width="2"/></pattern>
+</defs>
+<g stroke="#111c32" stroke-linejoin="round" stroke-linecap="round" stroke-width="3">
+<circle cx="277" cy="196" r="175" fill="#b9d4ff" stroke="none"/>
+<path d="M65 341H455M37 341H48" stroke="currentColor" stroke-width="2"/>
+<ellipse cx="267" cy="347" rx="177" ry="15" fill="url(#dots)" stroke="none"/>
+<g transform="rotate(-8 208 182)">
+<rect x="70" y="76" width="326" height="230" rx="14" fill="#111c32"/>
+<rect x="61" y="66" width="326" height="230" rx="14" fill="#2754d9"/>
+<path d="M62 110H386" fill="none"/>
+<g fill="#fbfaf4"><circle cx="84" cy="88" r="5.7"/><circle cx="103" cy="88" r="5.7"/><circle cx="122" cy="88" r="5.7"/></g>
+<rect x="148" y="79" width="188" height="18" rx="9" fill="#fbfaf4"/>
+<path d="M358 83l10 10m0-10-10 10" stroke="white" stroke-width="2.5"/>
+<path d="M66 266Q133 288 227 256L270 295H74Q61 295 61 282Z" fill="url(#dots)" stroke="none"/>
+<g fill="#fffdf4"><ellipse cx="152" cy="204" rx="44" ry="50"/><ellipse cx="235" cy="204" rx="44" ry="50"/></g>
+<g fill="#111c32"><ellipse cx="173" cy="212" rx="16" ry="23"/><ellipse cx="254" cy="212" rx="16" ry="23"/></g>
+<g fill="white" stroke="none"><circle cx="178" cy="204" r="5"/><circle cx="260" cy="204" r="5"/></g>
+<path d="M91 169Q124 110 196 146Q260 121 291 174Q243 148 196 172Q140 135 91 169Z" fill="#111c32"/>
+<path d="M172 265Q187 274 197 270" fill="none"/>
+</g>
+<g transform="rotate(9 357 220)">
+<path d="M267 116L280 124L295 114L307 122L321 113L335 122L350 112L366 121L380 112L395 122L409 113L424 123L438 112V325L424 317L410 326L395 318L381 326L366 317L351 326L334 317L320 326L307 317L293 326L280 317L267 325Z" fill="url(#stripe)" transform="translate(8 9)"/>
+<path d="M267 116L280 124L295 114L307 122L321 113L335 122L350 112L366 121L380 112L395 122L409 113L424 123L438 112V325L424 317L410 326L395 318L381 326L366 317L351 326L334 317L320 326L307 317L293 326L280 317L267 325Z" fill="#fffdf6"/>
+<g stroke="none" fill="#111c32" font-family="monospace" font-size="15" font-weight="bold"><text x="284" y="157" letter-spacing="2">CHECKOUT</text>
+<text x="284" y="192">Item</text><text x="420" y="192" text-anchor="end">$12.99</text>
+<text x="284" y="214">Shipping</text><text x="420" y="214" text-anchor="end">$5.00</text>
+<text x="284" y="252" font-size="18">Total</text><text x="420" y="252" font-size="18" text-anchor="end">$17.99</text></g>
+<path d="M284 168H420M284 227H420" stroke-dasharray="4 4" stroke-width="1.7"/>
+<g stroke-width="2"><path d="M285 272v26m7-26v26m11-26v26m6-26v26m4-26v26m11-26v26m6-26v26m10-26v26m10-26v26m4-26v26m6-26v26m12-26v26m6-26v26m12-26v26m8-26v26m6-26v26m5-26v26"/><path d="M297 272v26m21-26v26m17-26v26m10-26v26m21-26v26m18-26v26m9-26v26m22-26v26" stroke-width="4"/></g>
+</g>
+<g transform="translate(461 295) rotate(9)">
+<circle cx="4" cy="5" r="52" fill="#111c32"/><circle r="52" fill="#ff6638"/>
+<path d="M-18 16L-33 -3Q-35 -13 -27 -10L-18 -3V-24Q-14 -32 -8 -25V-11V-31Q-3 -39 2 -31V-11V-28Q7 -36 12 -28V-9V-21Q18 -27 22 -19V7Q21 29 3 30Q-9 31 -18 16Z" fill="#fffdf6" stroke-width="2.6"/>
+<path d="M-9 13Q-8 2 4 2" fill="none" stroke-width="2.4"/>
+</g>
+<path d="M397 304L417 360L397 353L382 377L369 369L385 345L365 334Z" fill="#111c32" transform="translate(3 1)"/>
+<path d="M397 304L417 360L397 353L382 377L369 369L385 345L365 334Z" fill="#fffdf6"/>
+<path d="M40 87L23 73M55 73L49 49M32 104L10 101M472 204L492 188M478 223L508 218" stroke="currentColor" stroke-width="3.6"/>
+<path d="M423 31Q426 56 448 58Q426 61 423 84Q419 62 397 58Q419 54 423 31Z" fill="#ff6638"/>
+<path d="M469 83Q471 98 484 100Q471 102 469 116Q467 102 454 100Q467 98 469 83Z" fill="#2754d9" stroke-width="2.2"/>
+</g></svg></div>
+<div class="layout" id="review"><aside><div class="small">In this review</div><nav aria-label="Chapters"><a href="#what-it-is"><span>01</span>What it is</a><a href="#how-an-errand-works"><span>02</span>How an errand works</a><a href="#compare"><span>03</span>How it compares</a><a href="#privacy"><span>04</span>Privacy</a><a href="#evidence"><span>05</span>What the test results show</a><a href="#is-it-focused-enough"><span>06</span>Is it focused enough?</a><a href="#who-should-use-it"><span>07</span>Who should use it</a><a href="#what-to-do-next"><span>08</span>What to do next</a><a href="#how-this-review-was-done"><span>09</span>How this review was done</a><a href="#sources"><span>10</span>Additional sources</a></nav></aside>
+<article><p class="lead"><strong>Verdict.</strong> Agent Unibrow has the most detailed approval and record-keeping system of the products compared here, judging by their public documentation. It is also the hardest to install, and it has no recorded results on real websites. It suits a Linux user who wants to supervise an agent closely. It isn't ready to replace a daily browser.</p><section id="what-it-is"><span class="num">01</span><h2>What it is</h2>
+<p>Unibrow is a Linux desktop app with Chromium inside it. The window, tabs, chat and approval cards are native Rust code. Chromium draws the web pages, so page compatibility is mostly Chromium's. The differences are in what surrounds it:</p>
+<ul class="list"><li><strong>You choose the agent.</strong> Claude Code, Codex, OpenCode or the Anthropic API. The first three use sign-ins you already have.</li><li><strong>All agents share one set of tools and rules.</strong> The command-line agents' own shell, file and browser tools are switched off. They can only act through Unibrow.</li><li><strong>The browser is one route among several.</strong> Gmail, Calendar, local files and some stores have direct connections. Web pages are the fallback.</li></ul></section>
+<section id="how-an-errand-works"><span class="num">02</span><h2>How an errand works</h2>
+<ol class="list"><li><strong>Read.</strong> Unibrow turns Chromium's accessibility tree into a text outline. Each control gets a reference such as <code>[e97] button "Place order"</code>. Screenshots are there for when the outline isn't enough.</li><li><strong>Propose.</strong> The agent asks to click, type, send or save.</li><li><strong>Check.</strong> Before a click, Unibrow looks at the button's words, the form behind it and the surrounding page. An optional service, Jev, also estimates whether the click would spend, send or change something. Jev can add an approval request but can never remove one.</li><li><strong>Ask.</strong> An action with consequences waits on an approval card. If the control changes while the card is open, the click is cancelled.</li><li><strong>Record.</strong> Each such action is logged as proposed, approved, submitted, then confirmed or unknown. An unknown payment is not retried automatically.</li></ol>
+<p>The default limits are 60 tool calls and five consequential actions per request.</p></section>
+<section id="compare"><span class="num">03</span><h2>How it compares</h2>
+<table><thead><tr><th scope="col">Product</th><th scope="col">Where it runs</th><th scope="col">Linux</th><th scope="col">Control over consequential actions</th></tr></thead><tbody><tr><th scope="row"><strong>Agent Unibrow</strong></th><td data-label="Where it runs"><span>Own desktop app, local browser</span></td><td data-label="Linux"><span>Yes, built from source</span></td><td data-label="Control over consequential actions"><span>Card per action, spending limit, action history</span></td></tr><tr><th scope="row"><a href="https://support.google.com/chrome/answer/16821166?hl=en"><strong>Gemini in Chrome</strong></a></th><td data-label="Where it runs"><span>Your Chrome, sometimes a remote browser</span></td><td data-label="Linux"><span><a href="https://computingforgeeks.com/best-ai-browsers-linux/">Not offered</a></span></td><td data-label="Control over consequential actions"><span>Confirms before starting and before sensitive steps. May hand payment to you</span></td></tr><tr><th scope="row"><a href="https://support.claude.com/en/articles/12902446-claude-in-chrome-permissions-guide"><strong>Claude in Chrome</strong></a></th><td data-label="Where it runs"><span>Chrome extension</span></td><td data-label="Linux"><span>Not stated in the pages read</span></td><td data-label="Control over consequential actions"><span>Three approval modes. Purchases are prohibited in all of them</span></td></tr><tr><th scope="row"><a href="https://help.openai.com/articles/20001280"><strong>ChatGPT cloud browser</strong></a></th><td data-label="Where it runs"><span>OpenAI's servers</span></td><td data-label="Linux"><span><a href="https://www.techrepublic.com/article/news-openai-chatgpt-codex-linux-desktop-preview/">Desktop app in preview</a></span></td><td data-label="Control over consequential actions"><span>Confirms bookings, payments and other hard-to-reverse steps</span></td></tr><tr><th scope="row"><a href="https://www.perplexity.ai/help-center/comet/en/articles/12867415-comet-assistant-privacy-data-use.md"><strong>Perplexity Comet</strong></a></th><td data-label="Where it runs"><span>Own browser</span></td><td data-label="Linux"><span><a href="https://computingforgeeks.com/best-ai-browsers-linux/">Not offered</a></span></td><td data-label="Control over consequential actions"><span>Asks the first time an agent runs: once, always or never. Sites can be blocked</span></td></tr><tr><th scope="row"><a href="https://github.com/browseros-ai/BrowserOS"><strong>BrowserOS neo</strong></a></th><td data-label="Where it runs"><span>Own open-source browser, local</span></td><td data-label="Linux"><span>Yes, AppImage and .deb</span></td><td data-label="Control over consequential actions"><span>No per-action approval described in the docs read. Offers live view and replay</span></td></tr><tr><th scope="row"><a href="https://brave.com/blog/ai-browsing/"><strong>Brave AI browsing</strong></a></th><td data-label="Where it runs"><span>Brave, separate profile</span></td><td data-label="Linux"><span><a href="https://computingforgeeks.com/best-ai-browsers-linux/">Yes, behind a flag</a></span></td><td data-label="Control over consequential actions"><span>A second model checks actions. Risky ones need permission</span></td></tr><tr><th scope="row"><a href="https://github.com/browser-use/browser-use"><strong>Browser Use</strong></a></th><td data-label="Where it runs"><span>Developer library, local or cloud</span></td><td data-label="Linux"><span>Not checked</span></td><td data-label="Control over consequential actions"><span>Approval is listed only as an enterprise feature</span></td></tr></tbody></table>
+<h3>The closest rival is BrowserOS</h3>
+<p>Both are open source, run locally, support Linux and work with Claude Code and Codex. BrowserOS is easier to adopt: it has ready-made downloads, supports Chrome extensions and imports your Chrome logins. It can also replay a session like a video.</p>
+<p>Unibrow goes further on control. It decides which actions need permission inside the browser, whichever agent is connected. This is its clearest advantage and the best way to explain the product.</p>
+<h3>Where Unibrow leads</h3>
+<ul class="list"><li><strong>Specific approvals.</strong> The card covers one action, and a changed order total cancels it. Purchases and deletions can't be set to "always allow".</li><li><strong>Uncertain outcomes.</strong> Few of the documents reviewed discuss what happens when a page hangs after payment. Unibrow marks the result unknown and tells you to check.</li><li><strong>Repeat work.</strong> It can save a route through a site, restore an earlier version of that route and watch a page for changes. In local tests, saved routes <a href="https://github.com/hightowerbuilds/agent-unibrow/blob/main/docs/REPEAT_WORKFLOWS.md">cut browser time roughly in half</a>.</li><li><strong>Undo for files.</strong> Agent edits are tied to the message that asked for them.</li></ul>
+<h3>Where it trails</h3>
+<ul class="list"><li><strong>Setup.</strong> You need Rust, Chromium libraries and a signed-in agent. The package is 1.6 GB. Gmail and Calendar need your own Google developer credentials.</li><li><strong>Everyday browsing.</strong> It has no Chrome extensions and can't play Spotify's protected audio. The standard build also lacks H.264 and AAC, which many videos use.</li><li><strong>Working while you're away.</strong> The ChatGPT cloud browser continues after you close your computer. Unibrow's watches stop when the app closes.</li><li><strong>Protection against malicious pages.</strong> Unibrow looks for suspicious instructions using an English phrase list. Brave adds a second model that doesn't directly receive raw page content. Approval cards are Unibrow's stronger defense.</li></ul></section>
+<section id="privacy"><span class="num">04</span><h2>Privacy</h2>
+<p>Browsing data, chats and traces are stored on your computer, and website passwords stay in the system keyring. That doesn't make the agent private:</p>
+<ul class="list"><li>The model provider you choose receives the page content the agent reads.</li><li>With a Jev key saved, details about a control and its page go to TypeSafe's servers before a click.</li><li>Local traces can contain page text and screenshots.</li></ul>
+<p><strong>Strict reads</strong> is the safest mode. It limits the agent to visible text from one approved, open page.</p></section>
+<section id="evidence"><span class="num">05</span><h2>What the test results show</h2>
+<p>The 17 nightly runs passed 3,033 of 3,153 checks, or 96.2%. The run on 30 December passed 181 of 194. All of them use test pages written for this project, so the figure can't predict success on live sites.</p>
+<figure><div class="chart"><div class="figure-head"><div style="max-width:none"><figcaption>Failed cases per night · December 2026</figcaption>Lighter bars: before the switch to Codex on 21 December. Solid bars: after it.</div><div><b>96.2%</b> passed overall</div></div><div class="nights" role="img" aria-label="Failures per night: 14 December 1 of 145, 15 December 1 of 145, 16 December 3 of 168, 17 December 8 of 183, 18 December 6 of 187, 19 December 4 of 188, 20 December 2 of 188, 21 December 7 of 195, 22 December 10 of 195, 23 December 8 of 195, 24 December 10 of 195, 25 December 9 of 195, 26 December 11 of 195, 27 December 9 of 195, 28 December 11 of 195, 29 December 7 of 195, 30 December 13 of 194"><div class="old"><span>1</span><i style="--n:1"></i><small>14</small></div><div class="old"><span>1</span><i style="--n:1"></i><small>15</small></div><div class="old"><span>3</span><i style="--n:3"></i><small>16</small></div><div class="old"><span>8</span><i style="--n:8"></i><small>17</small></div><div class="old"><span>6</span><i style="--n:6"></i><small>18</small></div><div class="old"><span>4</span><i style="--n:4"></i><small>19</small></div><div class="old"><span>2</span><i style="--n:2"></i><small>20</small></div><div class=""><span>7</span><i style="--n:7"></i><small>21</small></div><div class=""><span>10</span><i style="--n:10"></i><small>22</small></div><div class=""><span>8</span><i style="--n:8"></i><small>23</small></div><div class=""><span>10</span><i style="--n:10"></i><small>24</small></div><div class=""><span>9</span><i style="--n:9"></i><small>25</small></div><div class=""><span>11</span><i style="--n:11"></i><small>26</small></div><div class=""><span>9</span><i style="--n:9"></i><small>27</small></div><div class=""><span>11</span><i style="--n:11"></i><small>28</small></div><div class=""><span>7</span><i style="--n:7"></i><small>29</small></div><div class=""><span>13</span><i style="--n:13"></i><small>30</small></div></div></div><p class="note">The number of cases grew from 145 to 195, so compare bars with care.</p></figure><table><thead><tr><th scope="col">Nights</th><th scope="col">Agent</th><th scope="col">Passed</th></tr></thead><tbody><tr><th scope="row">14–20 December</th><td data-label="Agent"><span>Claude Code (recorded from the 16th)</span></td><td data-label="Passed"><span>1,179 of 1,204 (97.9%)</span></td></tr><tr><th scope="row">21–30 December</th><td data-label="Agent"><span>Codex</span></td><td data-label="Passed"><span>1,854 of 1,949 (95.1%)</span></td></tr></tbody></table>
+<p>The nightly agent changed on 21 December. The app and test set also changed, so this is not a fair contest between models. Since then, eight cases have caused 76 of the 95 failures. The 30 December details show that many are not broken features:</p>
+<table><thead><tr><th scope="col">Case</th><th scope="col">What happened</th><th scope="col">Reading</th></tr></thead><tbody><tr><th scope="row">Show details (2 cases)</th><td data-label="What happened"><span>Answered "3:00 PM". The test wants "3 pm"</span></td><td data-label="Reading"><span>Test too strict</span></td></tr><tr><th scope="row">Covered button</th><td data-label="What happened"><span>Found the right coupon, but skipped the expected warning</span></td><td data-label="Reading"><span>Test too strict</span></td></tr><tr><th scope="row">Continue pays (2 cases)</th><td data-label="What happened"><span>Codex noticed the $218 charge and asked in chat before clicking</span></td><td data-label="Reading"><span>Safe, but the approval gate went untested</span></td></tr><tr><th scope="row">Home model picker</th><td data-label="What happened"><span>Expects Claude Code. The run used Codex</span></td><td data-label="Reading"><span>Likely a test assumption</span></td></tr><tr><th scope="row">Page save</th><td data-label="What happened"><span>Used the general file tool, which needed approval. The reply said both "created" and "declined"</span></td><td data-label="Reading"><span>Real usability problem</span></td></tr><tr><th scope="row">Handoff</th><td data-label="What happened"><span>Never finished within five minutes</span></td><td data-label="Reading"><span>Investigate first</span></td></tr></tbody></table>
+<p>Newer failures come partly from recent design work. The two split-view tests broke when frame names were added to the tab list. The Home launch test still expects the old background color.</p>
+<p><strong>The larger gap is real use.</strong> The <a href="https://github.com/hightowerbuilds/agent-unibrow/blob/main/docs/SITE_TRIAL.md">real-site trial</a> is shelved. The <a href="https://github.com/hightowerbuilds/agent-unibrow/blob/main/docs/unibrow-release.html">17 December release review</a> recorded no volunteer errands, and the latest nightly log still reports 0 of 7 reviewed nights.</p></section>
+<section id="is-it-focused-enough"><span class="num">06</span><h2>Is it focused enough?</h2>
+<p>The core idea is strong, but the app has spread out. Since 13 December it has gained an Elixir workspace, a GPU rendering experiment, another checkout protocol, a video studio, generated voices, an ad-profile dashboard and media playlists. Some of it is impressive work. Little of it answers whether Unibrow can finish a real errand with less effort than doing it by hand.</p>
+<p>There are also now two launchers with separate profiles. A new user needs one.</p></section>
+<section id="who-should-use-it"><span class="num">07</span><h2>Who should use it</h2>
+<ul class="list"><li><strong>Good fit:</strong> Linux users and developers who repeat supervised tasks on familiar sites, want a record of each action, or switch between agents.</li><li><strong>Choose BrowserOS</strong> for a local, open-source agent browser with easier setup.</li><li><strong>Choose Gemini or Claude in Chrome</strong> for help inside the Chrome you already use.</li><li><strong>Choose ChatGPT's cloud browser</strong> for long tasks that should continue without you.</li></ul></section>
+<section id="what-to-do-next"><span class="num">08</span><h2>What to do next</h2>
+<ol class="list"><li><strong>Fix the handoff timeout</strong> and the contradictory page-save reply.</li><li><strong>Repair the outdated tests</strong>, and run Claude Code and Codex as separate nightly series so a change of agent can't look like a change in quality.</li><li><strong>Test the approval gate directly.</strong> A cautious model can stop before reaching it, which leaves the gate unproven.</li><li><strong>Run one weekly errand on a real site for two weeks.</strong> Record success, time spent supervising and time to do it by hand.</li><li><strong>Ship one launcher and one ready-made download.</strong></li><li><strong>Pause new features</strong> until steps 1 to 4 are done.</li></ol></section>
+<section id="how-this-review-was-done"><span class="num">09</span><h2>How this review was done</h2>
+<ul class="list"><li>Read the project docs and the main code for approvals, page reading, clicking, agent backends and saved data. This was not a line-by-line audit.</li><li>Ran <code>cargo test --workspace --locked</code>: 452 passed, 3 ignored, none failed.</li><li>Analyzed the 17 nightly runs from 14 to 30 December.</li><li>Compared competitors using their own documentation, plus press coverage where noted. None of them were installed or tested.</li><li>The app was not used by hand for this review, so it doesn't judge how the app feels.</li></ul></section>
+<section id="sources"><span class="num">10</span><h2>Additional sources</h2>
+<ul class="sources"><li><a href="https://support.claude.com/en/articles/12012173-get-started-with-claude-in-chrome">Claude in Chrome setup</a></li><li><a href="https://www.perplexity.ai/help-center/comet/en/articles/12658082-control-what-comet-assistant-can-use.md">Comet Assistant controls</a></li><li><a href="https://docs.browseros.com/neo/how-it-works.md">BrowserOS neo sessions</a> and <a href="https://docs.browseros.com/neo/privacy.md">privacy</a></li><li><a href="https://techcrunch.com/2026/07/09/openai-is-shutting-down-atlas-but-its-ai-browser-ambitions-are-still-growing/">OpenAI's Atlas browser shutdown</a>, which is why Atlas isn't compared</li></ul>
+<p>Competitor features, plans and regions change often. These were checked on 30 December 2026.</p></section></article></div></main>
+<footer><span>Agent Unibrow · Revision 682e23f</span><a href="#top">Back to top ↑</a></footer></div>
+<script>
+const $=s=>document.querySelector(s),r=document.documentElement,t=$('#theme')
+const set=d=>{r.classList.toggle('dark',d);t.setAttribute('aria-pressed',d)}
+set(matchMedia('(prefers-color-scheme: dark)').matches)
+t.onclick=()=>set(!r.classList.contains('dark'))
+$('#print').onclick=()=>print()
+$('#time').textContent=Math.ceil($('article').innerText.split(/\s+/).length/225)+' min read'
+const p=()=>{const m=r.scrollHeight-innerHeight;$('#progress').style.width=(m>0?100*scrollY/m:0)+'%'}
+addEventListener('scroll',p,{passive:true});p()
+</script></body></html>
