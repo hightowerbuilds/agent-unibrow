@@ -157,6 +157,8 @@ impl BrowserPane {
             )))
             .child(div().flex_1().min_w(px(0.)).child(self.address.clone()))
             .children(self.zoom_badge(cx))
+            .children(self.shield_button(cx))
+            .children(self.login_button(cx))
             .child(self.reader_button(cx))
             .child(self.screenshot_button(cx))
             .children(self.studio_stop_button(cx))

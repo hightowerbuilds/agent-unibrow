@@ -60,6 +60,17 @@ fn tab_load_only_wakes_the_settled_selection() {
     assert!(load.waiting(103, true, false, at(1300)));
 }
 
+impl Tab {
+    /// Puts up a new frame. Returns the old one if the window has to release
+    /// it. Nothing is drawn while the window is on another workspace or the
+    /// screen is off: frames replaced then are freed here, as waiting for the
+    /// next draw would keep every one of them in memory.
+    fn show_image(&mut self, image: Arc<RenderImage>) -> Option<Arc<RenderImage>> {
+        let drawn = std::mem::take(&mut self.image_drawn);
+        self.image.replace(image).filter(|_| drawn)
+    }
+}
+
 impl BrowserPane {
     /// Picks up tab `i`'s new frame, if it painted one. The focused tab's
     /// also goes to a pending screenshot. Returns whether anything changed.
@@ -91,7 +102,7 @@ impl BrowserPane {
         }
         #[cfg(unibrow_gpu)]
         if let Some(image) = gpu::take(&t.view, t.meter.as_ref()) {
-            if let Some(old) = t.image.replace(image) { self.retired.push(old); }
+            self.retired.extend(t.show_image(image));
             return true;
         }
         #[cfg(debug_assertions)]
@@ -113,9 +124,8 @@ impl BrowserPane {
         if let Some(buf) = image::RgbaImage::from_raw(frame.width, frame.height, frame.bgra) {
             // GPUI images are BGRA, which is what Chromium paints.
             let img = Arc::new(RenderImage::new(vec![image::Frame::new(buf)]));
-            if let Some(old) = self.tabs[i].image.replace(img) {
-                self.retired.push(old);
-            }
+            let old = self.tabs[i].show_image(img);
+            self.retired.extend(old);
             changed = true;
         }
         changed
@@ -448,6 +458,7 @@ impl BrowserPane {
             recorded: false,
             loaded: false,
             image: None,
+            image_drawn: false,
             last_seq: u64::MAX,
             painted: false,
             applied: self.size.map(|(w, h, s)| (w, h, (s * 100.0) as u32)).unwrap_or_default(),

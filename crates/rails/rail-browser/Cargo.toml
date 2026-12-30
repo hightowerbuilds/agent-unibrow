@@ -7,8 +7,8 @@ license.workspace = true
 links = "unibrow_cef"
 
 [dependencies]
-cef = { version = "=154.5.0", default-features = false }
-cef-dll-sys = "=154.5.0"
+cef = { version = "=158.1.1", default-features = false }
+cef-dll-sys = "=158.1.1"
 dirs.workspace = true
 url.workspace = true
 sha2.workspace = true
@@ -26,6 +26,7 @@ serde.workspace = true
 chrono.workspace = true
 libc = "0.2"
 xkbcommon = "0.8"
+adblock = { version = "0.14.0", default-features = false, features = ["embedded-domain-resolver", "full-regex-handling"] }
 
 [dev-dependencies]
 # Paused time, so tests of tools that wait on the page run at once.

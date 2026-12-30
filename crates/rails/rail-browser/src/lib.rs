@@ -10,6 +10,7 @@
 //! every [`pump`] call happen on the main thread (the GPUI thread), so all
 //! CEF callbacks arrive there too and the view state needs no locking.
 
+pub mod adblock;
 pub mod app_pages;
 pub mod bridge;
 pub mod jev;
@@ -1414,6 +1415,11 @@ impl WebView {
             self.set_audio_muted(true);
         }
         self.is_audio_muted()
+    }
+
+    /// Ads and trackers blocked on the page being shown.
+    pub fn blocked_ads(&self) -> u32 {
+        adblock::blocked(self.state.borrow().browser_id)
     }
 
     /// Evaluates `expression` in the page (DevTools `Runtime.evaluate`, by

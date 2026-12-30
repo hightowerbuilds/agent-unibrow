@@ -25,6 +25,7 @@ pub(crate) mod beam;
 #[cfg(debug_assertions)]
 pub(crate) mod desktop_port;
 mod test_steps;
+mod page_tools;
 mod toolbar;
 mod printing;
 mod file_drop;
@@ -157,6 +158,8 @@ struct Chrome {
     reader_of: Option<String>,
     /// An element of the page (a video) is fullscreen.
     fullscreen: bool,
+    /// Ads and trackers blocked on the page.
+    blocked: u32,
 }
 
 impl Chrome {
@@ -321,6 +324,8 @@ struct Tab {
     loaded: bool,
     /// The tab's last frame, while it's on screen.
     image: Option<Arc<RenderImage>>,
+    /// The window may have drawn `image`, so its atlas has to let go of it.
+    image_drawn: bool,
     last_seq: u64,
     /// It has painted since it last finished loading. Until it has, the
     /// app's own pages show the app's background instead of the frame:
@@ -551,6 +556,8 @@ pub struct BrowserPane {
     agent_tab_gone: bool,
     /// Back/Forward history list (3.3), and a press that may become a long press.
     nav_menu: Option<NavMenu>,
+    /// The tab whose saved logins are listed to choose from.
+    login_menu: Option<u32>,
     nav_press: Option<(bool, Instant)>,
     nav_long_fired: bool,
 
@@ -612,6 +619,7 @@ pub struct BrowserPane {
     /// as last read from the store (see [`crate::kept`]).
     kept_marked: crate::kept::Kept<bool>,
     kept_focused: crate::kept::Kept<bool>,
+    kept_logins: crate::kept::Kept<Vec<rail_browser::vault::Login>>,
     /// A verification code from the user's email, shown for them to paste (5.2).
     code_card: Option<CodeShown>,
     /// Zoom levels the user set this session, by site.
@@ -750,6 +758,7 @@ impl BrowserPane {
             agent_tab: None,
             agent_tab_gone: false,
             nav_menu: None,
+            login_menu: None,
             nav_press: None,
             nav_long_fired: false,
 
@@ -793,6 +802,7 @@ impl BrowserPane {
             icons: Default::default(),
             kept_marked: Default::default(),
             kept_focused: Default::default(),
+            kept_logins: Default::default(),
             code_card: None,
             site_zoom: HashMap::new(),
             zoom_wheel: 0.0,
@@ -1257,6 +1267,7 @@ impl BrowserPane {
                     unresponsive: s.unresponsive,
                     auth: s.auth.clone(),
                     fullscreen: s.fullscreen,
+                    blocked: t.view.blocked_ads(),
                 }
             };
             // The first page's address doesn't change from what the tab was
@@ -1508,6 +1519,7 @@ impl BrowserPane {
             .children(self.code_card_view(cx))
             .child(self.over_focused(self.context_menu_view(cx).map(|e| e.into_any_element()).into_iter().collect()))
             .children(self.nav_menu_view(cx))
+            .children(self.login_menu_view(cx))
             .children(self.notice.as_ref().map(|(text, _)| {
                 div()
                     .absolute()
@@ -1568,6 +1580,9 @@ impl Render for BrowserPane {
     fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
         for old in self.retired.drain(..) {
             let _ = window.drop_image(old);
+        }
+        for t in &mut self.tabs {
+            t.image_drawn = true;
         }
         if self.sidebar_overlay.as_ref().is_none_or(|overlay| overlay.width == 0.) {
             for strip in self.backdrops.drain(..) {

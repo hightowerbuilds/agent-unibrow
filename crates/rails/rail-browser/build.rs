@@ -32,8 +32,8 @@ fn main() {
     }
     let metadata = std::fs::read_to_string(dir.join("archive.json")).unwrap();
     assert!(
-        metadata.contains("cef_binary_154.0.34+"),
-        "Expected CEF 154.0.34 in {}. Unset CEF_PATH for the stock build.",
+        metadata.contains("cef_binary_158.0.7+"),
+        "Expected CEF 158.0.7 in {}. Unset CEF_PATH for the stock build.",
         dir.display()
     );
     println!("cargo:rustc-env=UNIBROW_CEF_DIR={}", dir.display());

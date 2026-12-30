@@ -40,6 +40,9 @@ impl BrowserPane {
                     self.site_zoom.insert(key, zoom_level_for(percent / 100.0));
                 }
             }
+            "shield" => self.toggle_shield(cx),
+            "blocked" => eprintln!("pane test: blocked {}", self.chrome.blocked),
+            "filllogin" => self.fill_login_clicked(cx),
             "click" | "rclick" | "userclick" => {
                 // userclick: the user clicking their page while the agent
                 // works, which stops the agent if it's working in that tab.

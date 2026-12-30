@@ -500,6 +500,8 @@ impl Shell {
                             .on_click(cx.listener(move |this, _, _, cx| this.set_sidebar_width(sidebar_width::DEFAULT, cx))),
                     ),
             )
+            .child(Self::settings_heading("ADS AND TRACKERS"))
+            .child(self.render_adblock_settings(cx))
             .child(Self::settings_heading("SITE PERMISSIONS"))
             .child(self.render_site_permissions(&rail_browser::permissions::list(), None, cx))
             .into_any_element()

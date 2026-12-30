@@ -426,6 +426,9 @@ wrap_load_handler! {
         /// A page started loading (Chromium doesn't call this for failed
         /// loads): earlier errors, crashes and sign-in requests are over.
         fn on_load_start(&self, browser: Option<&mut Browser>, frame: Option<&mut Frame>, _transition_type: TransitionType) {
+            if let (Some(b), Some(f)) = (&browser, &frame) {
+                crate::adblock::hide_ads(b, f);
+            }
             if !frame.map(|f| f.is_main() == 1).unwrap_or(false) {
                 return;
             }
@@ -550,7 +553,7 @@ wrap_request_handler! {
         /// see [`crate::app_pages::may_open`].
         fn on_before_browse(
             &self,
-            _browser: Option<&mut Browser>,
+            browser: Option<&mut Browser>,
             frame: Option<&mut Frame>,
             request: Option<&mut Request>,
             user_gesture: ::std::os::raw::c_int,
@@ -560,6 +563,9 @@ wrap_request_handler! {
             let url = CefString::from(&request.url()).to_string();
             if frame.as_ref().is_some_and(|f| f.is_main() == 1) {
                 self.handler.state.borrow_mut().manual.begin(&url, user_gesture == 1, is_redirect == 1);
+                if let Some(b) = browser {
+                    crate::adblock::reset(b.identifier());
+                }
             }
             if url.starts_with("file:")
                 && let Some(path) = url::Url::parse(&url).ok().and_then(|u| u.to_file_path().ok())
@@ -576,6 +582,21 @@ wrap_request_handler! {
             }
             eprintln!("agent-unibrow: refused a page's navigation from {from:?} to {url}");
             1
+        }
+
+        /// Ad blocking. Called on Chromium's IO thread, so it must not
+        /// touch `self.handler`, whose state belongs to the UI thread.
+        fn resource_request_handler(
+            &self,
+            _browser: Option<&mut Browser>,
+            _frame: Option<&mut Frame>,
+            _request: Option<&mut Request>,
+            _is_navigation: ::std::os::raw::c_int,
+            _is_download: ::std::os::raw::c_int,
+            request_initiator: Option<&CefString>,
+            _disable_default_handling: Option<&mut ::std::os::raw::c_int>,
+        ) -> Option<ResourceRequestHandler> {
+            Some(crate::adblock::filter(request_initiator.map(|s| s.to_string()).unwrap_or_default()))
         }
 
         /// The page's renderer died. The view keeps its last frame; the UI
@@ -819,6 +840,7 @@ wrap_life_span_handler! {
         /// it closed itself (`window.close()`, as sign-in popups do).
         fn on_before_close(&self, browser: Option<&mut Browser>) {
             let Some(id) = browser.map(|b| b.identifier()) else { return };
+            crate::adblock::reset(id);
             let mut s = self.handler.state.borrow_mut();
             if id != 0 && s.browser_id == id {
                 debug(|| format!("page {id} closed itself ({})", s.url));

@@ -106,6 +106,13 @@ lacks Widevine for [Spotify protected playback](https://support.spotify.com/us/a
 **Open in browser** opens that item in your default browser. Control external
 playback there and advance the queue manually.
 
+Unibrow blocks ads and trackers with EasyList and EasyPrivacy. The shield in the toolbar
+shows how many were blocked on the page. Click it to allow ads on that site, or turn
+blocking off under **Settings → Preferences**. On a page with a saved login, **Fill login**
+fills it in for you to submit. **Settings → Credentials → Import CSV** brings in passwords
+exported from Chrome, Firefox, Bitwarden or 1Password. Chrome extensions aren't supported.
+[Privacy](docs/PRIVACY.md#ad-blocking-and-saved-logins) covers what is stored and sent.
+
 Open **History → Ad profile dashboard** or press **Alt+8**. Try the fictional sample and
 choose **Ignore cart views** to see how a single detail changes which example ads match.
 **Privacy & sites** enables optional local collection for seven stores. Collection starts
@@ -314,7 +321,7 @@ the optional codec build, shortcuts, recovery and measured performance.
 cargo run -p shell --locked
 ```
 
-The first build downloads stock CEF 154.0.34 under `.cef/`. To make a
+The first build downloads stock CEF 158.0.7 under `.cef/`. To make a
 movable application directory, run `python3 scripts/linux-package.py target/unibrow-linux`.
 For AAC audio and H.264 playback, the package script recognizes a configured
 [codec-enabled runtime](docs/DESKTOP.md#video-and-audio) in `CEF_PATH` or `.cef/nightly-codecs`.

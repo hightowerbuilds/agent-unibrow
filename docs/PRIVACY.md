@@ -105,6 +105,23 @@ window in front for six seconds. It substitutes a local fixture for a store and
 verifies the initial page is skipped, a redirect and a click count, and the raw
 fixture marker stays out of the profile.
 
+### Ad blocking and saved logins
+
+Ad blocking is on by default. Requests are matched against the lists on this computer, and
+the addresses pages ask for are not sent anywhere to be checked. Unibrow downloads the lists
+from `easylist.to` when they are more than four days old, so that server sees your IP
+address. Turning blocking off stops the automatic downloads. The lists, the setting and the
+sites where you allowed ads are kept in the profile's `adblock` directory. Blocked counts
+stay in memory. Blocking reduces tracking but does not prevent all of it.
+
+**Import CSV** reads the file you choose on this computer and shows how many logins it found
+before saving. Passwords go to the system keyring. Sites and usernames go to the login index
+in the profile. Logins you already have are left as they are. The CSV holds your passwords
+in plain text and Unibrow does not delete it, so delete it yourself afterwards.
+
+**Fill login** puts the saved username and password into the page's sign-in form when you
+click it. The page can read them from then on, as with any password you type.
+
 ## P2 · Separate reads from actions
 
 **Only act on focus sites** governs approval for actions outside Focus. **Strict reads** is a separate, opt-in setting. Each strict agent request starts fresh with the current request. Its only tool reads up to 60,000 characters of rendered text from the open focus page. The URL and text come from the same document. The check uses the app's focus-site host matching, which normalizes a leading www and ignores the port. It does not distinguish accounts on a site.

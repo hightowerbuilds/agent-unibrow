@@ -11,6 +11,7 @@
 //! declared below.
 
 mod ad_profile;
+mod adblock_settings;
 mod backends;
 mod background;
 mod browser_pane;
@@ -1252,6 +1253,7 @@ fn main() -> std::process::ExitCode {
     match &cef {
         Err(e) => eprintln!("agent-unibrow: browser unavailable: {e}"),
         Ok(()) => {
+            rail_browser::adblock::start();
             if let Err(e) = rail_browser::app_pages::serve(Arc::new(home::Home)) {
                 eprintln!("agent-unibrow: {e}");
             }

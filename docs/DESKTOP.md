@@ -26,7 +26,7 @@ The package command refuses an existing destination. It uses the locked developm
 
 ### Video and audio
 
-Stock CEF 154.0.34 plays WebM with Opus. An MP4 with VP9 video and AAC sound can show a moving picture with no sound. H.264/AAC playback also needs a compatible codec-enabled build. Use one where permitted.
+Stock CEF 158.0.7 plays WebM with Opus. An MP4 with VP9 video and AAC sound can show a moving picture with no sound. H.264/AAC playback also needs a compatible codec-enabled build. Use one where permitted.
 
 The package script uses an explicit `CEF_PATH` first, then the locally configured `.cef/nightly-codecs` runtime, then Cargo's stock CEF cache. A broken link stops packaging so an update cannot silently drop codec support. Use `--stock-cef` to explicitly package stock CEF.
 

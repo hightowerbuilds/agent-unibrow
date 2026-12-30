@@ -1,6 +1,7 @@
 //! Saved website logins under Settings › Credentials.
 
 use super::*;
+use rail_browser::vault::Import;
 
 pub(super) struct LoginForm {
     open: bool,
@@ -8,6 +9,18 @@ pub(super) struct LoginForm {
     user: Entity<TextInput>,
     password: Entity<TextInput>,
     error: Option<String>,
+    import: ImportStep,
+}
+
+/// Where a password import has got to.
+#[derive(Default)]
+enum ImportStep {
+    #[default]
+    None,
+    /// Read, and waiting for the user to say yes.
+    Ready(Import),
+    Saving(usize),
+    Said(String),
 }
 
 impl LoginForm {
@@ -22,6 +35,7 @@ impl LoginForm {
                 field
             }),
             error: None,
+            import: ImportStep::None,
         }
     }
 
@@ -50,6 +64,79 @@ impl Shell {
             Err(e) => self.login.error = Some(e),
         }
         cx.notify();
+    }
+
+    /// Asks for a CSV export and reads it; nothing is saved until the user
+    /// has seen how many logins it holds.
+    fn choose_import(&mut self, cx: &mut Context<Self>) {
+        let picked = cx.prompt_for_paths(gpui::PathPromptOptions { files: true, directories: false, multiple: false, prompt: None });
+        cx.spawn(async move |this, cx| {
+            let Some(path) = picked.await.ok().and_then(Result::ok).flatten().and_then(|p| p.into_iter().next()) else { return };
+            let read = cx.background_spawn(async move { Import::read(&path) }).await;
+            let _ = this.update(cx, |this, cx| {
+                this.login.import = match read {
+                    Ok(found) => ImportStep::Ready(found),
+                    Err(e) => ImportStep::Said(e),
+                };
+                cx.notify();
+            });
+        })
+        .detach();
+    }
+
+    fn save_import(&mut self, cx: &mut Context<Self>) {
+        let ImportStep::Ready(found) = std::mem::take(&mut self.login.import) else { return };
+        self.login.import = ImportStep::Saving(found.len());
+        let saving = cx.background_spawn(async move { found.save() });
+        cx.spawn(async move |this, cx| {
+            let done = saving.await;
+            let _ = this.update(cx, |this, cx| {
+                let failed = if done.failed > 0 { format!(" {} couldn't be saved to the keyring.", done.failed) } else { String::new() };
+                this.login.import = ImportStep::Said(format!(
+                    "Imported {} logins.{failed} Now delete the CSV file: it holds your passwords in plain text.",
+                    done.saved
+                ));
+                this.chat.trace.push(Kind::Info, format!("Imported {} saved logins", done.saved), None);
+                cx.notify();
+            });
+        })
+        .detach();
+        cx.notify();
+    }
+
+    fn render_import(&self, cx: &mut Context<Self>) -> Option<gpui::Div> {
+        let note = |text: String| div().text_xs().text_color(rgb(theme::MUTED)).child(text);
+        Some(match &self.login.import {
+            ImportStep::None => return None,
+            ImportStep::Said(text) => note(text.clone()),
+            ImportStep::Saving(n) => note(format!("Saving {n} logins to your keyring…")),
+            ImportStep::Ready(found) => {
+                let mut text = format!("Found {} new logins.", found.len());
+                if found.known > 0 {
+                    text += &format!(" {} are already saved or repeated and will be left as they are.", found.known);
+                }
+                if found.incomplete > 0 {
+                    text += &format!(" {} without a website, username or password will be skipped.", found.incomplete);
+                }
+                div().flex().flex_col().gap_2().child(note(text)).child(
+                    div()
+                        .flex()
+                        .gap_2()
+                        .when(!found.is_empty(), |d| {
+                            d.child(
+                                Self::small_button("login-import-save".into(), "Import", true)
+                                    .on_click(cx.listener(|this, _, _, cx| this.save_import(cx))),
+                            )
+                        })
+                        .child(Self::small_button("login-import-cancel".into(), "Cancel", false).on_click(cx.listener(
+                            |this, _, _, cx| {
+                                this.login.import = ImportStep::None;
+                                cx.notify();
+                            },
+                        ))),
+                )
+            }
+        })
     }
 
     /// Saved logins (roadmap 5.1): the agent can fill these with
@@ -104,8 +191,15 @@ impl Shell {
                     .flex()
                     .items_center()
                     .child(div().flex_1().text_xs().text_color(rgb(theme::ACCENT)).child("SAVED LOGINS"))
+                    .gap_2()
                     .when(!self.login.open, |d| {
-                        d.child(Self::small_button("login-add".into(), "Add login", false).on_click(cx.listener(
+                        d.when(!matches!(self.login.import, ImportStep::Saving(_)), |d| {
+                            d.child(
+                                Self::small_button("login-import".into(), "Import CSV", false)
+                                    .on_click(cx.listener(|this, _, _, cx| this.choose_import(cx))),
+                            )
+                        })
+                        .child(Self::small_button("login-add".into(), "Add login", false).on_click(cx.listener(
                             |this, _, window, cx| {
                                 let (url, _) = this.chat.browser.read(cx).location();
                                 let site = site_of(&url).unwrap_or_default();
@@ -117,12 +211,13 @@ impl Shell {
                         )))
                     }),
             )
+            .children(self.render_import(cx))
             .when(logins.is_empty() && !self.login.open, |d| {
                 d.child(
                     div()
                         .text_xs()
                         .text_color(rgb(theme::MUTED))
-                        .child("None yet. Add one to let the agent sign in for you."),
+                        .child("None yet. Add one, or import a CSV exported from your browser or password manager."),
                 )
             })
             .children(logins.iter().cloned().enumerate().map(|(i, l)| {

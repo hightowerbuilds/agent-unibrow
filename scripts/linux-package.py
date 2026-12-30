@@ -23,8 +23,8 @@ def validate(directory):
     if missing:
         raise SystemExit(f'Incomplete CEF in {directory}. Missing {", ".join(missing)}')
     name = json.loads((directory/'archive.json').read_text())['name']
-    if not name.startswith('cef_binary_154.0.34+'):
-        raise SystemExit(f'Need CEF 154.0.34, found {name}. Use --stock-cef for stock CEF.')
+    if not name.startswith('cef_binary_158.0.7+'):
+        raise SystemExit(f'Need CEF 158.0.7, found {name}. Use --stock-cef for stock CEF.')
     print(name)
 
 
@@ -131,7 +131,9 @@ def package(dest, stock):
         subprocess.run(['strip', '--strip-debug', '-o', out/binary.name, binary], check=True)
         runtime = out/"unibrow-cef"
         runtime.mkdir()
-        for name in (*REQUIRED, *OPTIONAL, 'locales'):
+        # A codec-enabled build can bring a library the system may lack.
+        bundled = [path.name for path in cef.glob('libsimdutf.so.*')]
+        for name in (*REQUIRED, *OPTIONAL, *bundled, 'locales'):
             src = cef/name
             if name.startswith('locales/') or not src.exists():
                 continue

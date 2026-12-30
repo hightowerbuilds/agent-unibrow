@@ -1228,7 +1228,7 @@ impl Browser {
 }
 
 /// Finds the visible username (`kind` = "user") or password field.
-const LOGIN_FIELD_JS: &str = r#"(kind) => {
+pub(crate) const LOGIN_FIELD_JS: &str = r#"(kind) => {
   const vis = e => { const r = e.getBoundingClientRect(); const s = getComputedStyle(e); return r.width > 0 && r.height > 0 && s.visibility !== 'hidden' && !e.disabled; };
   const pw = Array.from(document.querySelectorAll('input[type=password]')).find(vis) || null;
   if (kind === 'pw') return pw;

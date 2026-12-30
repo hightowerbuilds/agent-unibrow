@@ -10,6 +10,7 @@
 
 use serde::{Deserialize, Serialize};
 use std::path::PathBuf;
+use std::sync::Mutex;
 use std::sync::atomic::{AtomicU64, Ordering};
 
 const KEYRING_SERVICE: &str = "agent-unibrow-logins";
@@ -70,6 +71,10 @@ fn write_index(logins: &[Login]) -> Result<(), String> {
     saved.map_err(|e| format!("couldn't save the login list: {e}"))
 }
 
+/// Changing the list means reading it, editing it and writing it back: one
+/// at a time, as an import runs beside the UI.
+static CHANGING: Mutex<()> = Mutex::new(());
+
 pub fn save(site: &str, username: &str, password: &str) -> Result<(), String> {
     // The key a page's host is matched against in `for_host`: what the
     // user typed, without scheme, path or port.
@@ -78,6 +83,7 @@ pub fn save(site: &str, username: &str, password: &str) -> Result<(), String> {
     if site.is_empty() || username.is_empty() || password.is_empty() {
         return Err("Site, username and password are all needed.".into());
     }
+    let _one = CHANGING.lock().unwrap_or_else(|e| e.into_inner());
     entry(&site, &username)?.set_password(password).map_err(|e| format!("couldn't save the password: {e}"))?;
     let mut all = list();
     all.retain(|l| !(l.site == site && l.username == username));
@@ -86,6 +92,7 @@ pub fn save(site: &str, username: &str, password: &str) -> Result<(), String> {
 }
 
 pub fn remove(site: &str, username: &str) -> Result<(), String> {
+    let _one = CHANGING.lock().unwrap_or_else(|e| e.into_inner());
     let _ = entry(site, username).and_then(|e| e.delete_credential().map_err(|e| e.to_string()));
     let mut all = list();
     all.retain(|l| !(l.site == site && l.username == username));
@@ -93,7 +100,7 @@ pub fn remove(site: &str, username: &str) -> Result<(), String> {
 }
 
 /// Logins that may fill on a page whose host is `host`.
-pub(crate) fn for_host(host: &str) -> Vec<Login> {
+pub fn for_host(host: &str) -> Vec<Login> {
     let host = router::site::bare_host(host);
     list().into_iter().filter(|l| host == l.site || host.ends_with(&format!(".{}", l.site))).collect()
 }
@@ -103,6 +110,211 @@ pub(crate) fn password(login: &Login) -> Result<String, String> {
     entry(&login.site, &login.username)?.get_password().map_err(|_| {
         format!("The password for {} on {} is missing from the keyring.", login.username, login.site)
     })
+}
+
+// ------------------------------------------------- filling for the user
+
+/// A script that puts `login` into the sign-in form at `page_url`, for the
+/// toolbar's fill button. Reads the keyring, so call it off the UI thread.
+/// The script holds the password: evaluate it and drop it, never log it.
+/// It does nothing if the tab has moved to another origin meanwhile.
+pub fn fill_script(login: &Login, page_url: &str) -> Result<String, String> {
+    let url = url::Url::parse(page_url).map_err(|_| "This page has no sign-in form.")?;
+    let host = url.host_str().unwrap_or_default();
+    if url.scheme() != "https" && !matches!(host, "localhost" | "127.0.0.1" | "[::1]") {
+        return Err("This page isn't secure (https), so the login wasn't filled.".into());
+    }
+    if !for_host(host).iter().any(|l| l.site == login.site && l.username == login.username) {
+        return Err("That login was saved for another site.".into());
+    }
+    Ok(fill_expression(&url.origin().ascii_serialization(), &login.username, &password(login)?))
+}
+
+/// Evaluates to "filled", "moved" or "no form".
+fn fill_expression(origin: &str, username: &str, password: &str) -> String {
+    let q = |s: &str| serde_json::to_string(s).unwrap_or_default();
+    format!(
+        "(() => {{ if (location.origin !== {}) return 'moved'; const find = {}; \
+         const put = (e, v) => {{ e.focus(); \
+         Object.getOwnPropertyDescriptor(HTMLInputElement.prototype, 'value').set.call(e, v); \
+         for (const t of ['input', 'change']) e.dispatchEvent(new Event(t, {{bubbles: true}})); }}; \
+         const user = find('user'), pw = find('pw'); if (!user && !pw) return 'no form'; \
+         if (user) put(user, {}); if (pw) put(pw, {}); return 'filled'; }})()",
+        q(origin),
+        crate::tools::LOGIN_FIELD_JS,
+        q(username),
+        q(password)
+    )
+}
+
+// ------------------------------------------------------------- importing
+
+/// Logins read from another browser's or password manager's CSV export.
+/// Holds passwords, so it has no `Debug` and is dropped once saved.
+pub struct Import {
+    logins: Vec<(String, String, String)>,
+    /// Rows without a website, a username or a password (notes, app logins).
+    pub incomplete: usize,
+    /// Rows for logins already saved here, which are left as they are.
+    pub known: usize,
+}
+
+#[derive(Clone, Copy, Debug, Default, PartialEq)]
+pub struct Imported {
+    pub saved: usize,
+    pub failed: usize,
+}
+
+const MAX_CSV: u64 = 10_000_000;
+
+impl Import {
+    /// Reads an export. Nothing is saved yet.
+    pub fn read(path: &std::path::Path) -> Result<Self, String> {
+        let size = std::fs::metadata(path).map_err(|e| format!("Couldn't open the file ({e})."))?.len();
+        if size > MAX_CSV {
+            return Err("That file is too large to be a password export.".into());
+        }
+        let text = std::fs::read_to_string(path).map_err(|_| "That isn't a CSV text file.")?;
+        Self::parse(&text, &list())
+    }
+
+    fn parse(text: &str, saved: &[Login]) -> Result<Self, String> {
+        let mut rows = csv_rows(text.trim_start_matches('\u{feff}')).into_iter();
+        let header: Vec<String> = rows.next().unwrap_or_default().iter().map(|h| h.trim().to_lowercase()).collect();
+        // Chrome, Edge, Brave and Firefox; Bitwarden; 1Password; LastPass.
+        let column = |names: &[&str]| names.iter().find_map(|n| header.iter().position(|h| h == n));
+        let (Some(site), Some(user), Some(pass)) = (
+            column(&["url", "login_uri", "website", "web site", "urls"]),
+            column(&["username", "login_username", "login", "user name"]),
+            column(&["password", "login_password"]),
+        ) else {
+            return Err("This CSV has no website, username and password columns. Export passwords as CSV and try again.".into());
+        };
+        let mut out = Self { logins: Vec::new(), incomplete: 0, known: 0 };
+        for row in rows {
+            let at = |i: usize| row.get(i).map(String::as_str).unwrap_or("");
+            // Bitwarden puts several addresses in one field.
+            let address = at(site).split(',').next().unwrap_or("").trim();
+            let web = !address.contains("://") || address.starts_with("https://") || address.starts_with("http://");
+            let key = router::site::normalize(address);
+            let (username, password) = (at(user).trim(), at(pass));
+            if !web || key.is_empty() || username.is_empty() || password.is_empty() {
+                out.incomplete += 1;
+            } else if saved.iter().any(|l| l.site == key && l.username == username)
+                || out.logins.iter().any(|(s, u, _)| *s == key && u == username)
+            {
+                out.known += 1;
+            } else {
+                out.logins.push((key, username.to_string(), password.to_string()));
+            }
+        }
+        Ok(out)
+    }
+
+    pub fn len(&self) -> usize {
+        self.logins.len()
+    }
+
+    pub fn is_empty(&self) -> bool {
+        self.logins.is_empty()
+    }
+
+    /// Saves them all. The keyring can be slow: call it off the UI thread.
+    pub fn save(self) -> Imported {
+        let mut done = Imported::default();
+        for (site, username, password) in &self.logins {
+            match save(site, username, password) {
+                Ok(()) => done.saved += 1,
+                Err(_) => done.failed += 1,
+            }
+        }
+        done
+    }
+}
+
+/// Splits CSV into rows: quoted fields may hold commas, line breaks and
+/// doubled quotes, as passwords do.
+fn csv_rows(text: &str) -> Vec<Vec<String>> {
+    let (mut rows, mut row, mut field, mut quoted) = (Vec::new(), Vec::new(), String::new(), false);
+    let mut chars = text.chars().peekable();
+    while let Some(c) = chars.next() {
+        match c {
+            '"' if quoted && chars.peek() == Some(&'"') => {
+                chars.next();
+                field.push('"');
+            }
+            '"' if quoted => quoted = false,
+            '"' if field.is_empty() => quoted = true,
+            ',' if !quoted => row.push(std::mem::take(&mut field)),
+            '\r' if !quoted && chars.peek() == Some(&'\n') => {}
+            '\n' if !quoted => {
+                row.push(std::mem::take(&mut field));
+                rows.push(std::mem::take(&mut row));
+            }
+            c => field.push(c),
+        }
+    }
+    if !field.is_empty() || !row.is_empty() {
+        row.push(field);
+        rows.push(row);
+    }
+    rows.retain(|r| r.iter().any(|f| !f.is_empty()));
+    rows
+}
+
+#[cfg(test)]
+mod import_tests {
+    use super::*;
+
+    fn read(text: &str, saved: &[Login]) -> Import {
+        Import::parse(text, saved).map_err(|e| panic!("{e}")).unwrap()
+    }
+
+    #[test]
+    fn reads_browser_and_manager_exports() {
+        let chrome = read("name,url,username,password,note\r\nShop,https://www.shop.test/login,ada,\"a,\"\"b\"\"\nc\",\r\n", &[]);
+        assert!(chrome.logins == [("shop.test".into(), "ada".into(), "a,\"b\"\nc".into())]);
+        let firefox = read("\"url\",\"username\",\"password\",\"httpRealm\"\n\"https://mail.test\",\"ada\",\"pw\",\"\"\n", &[]);
+        assert!(firefox.logins == [("mail.test".into(), "ada".into(), "pw".into())]);
+        let bitwarden = read(
+            "folder,type,name,login_uri,login_username,login_password\n,login,A,\"https://a.test,https://b.test\",ada,pw\n,note,B,,,\n",
+            &[],
+        );
+        assert!(bitwarden.logins == [("a.test".into(), "ada".into(), "pw".into())] && bitwarden.incomplete == 1);
+        let onepassword = read("\u{feff}Title,Website,Username,Password\nA,a.test,ada, spaced \n", &[]);
+        assert!(onepassword.logins == [("a.test".into(), "ada".into(), " spaced ".into())]);
+    }
+
+    #[test]
+    fn keeps_saved_logins_and_skips_app_entries() {
+        let saved = [Login { site: "shop.test".into(), username: "ada".into(), added: 1 }];
+        let got = read(
+            "url,username,password\nhttps://shop.test,ada,old\nhttps://shop.test/a,bob,1\nhttps://shop.test/b,bob,2\nandroid://x@app/,ada,3\n",
+            &saved,
+        );
+        assert!(got.logins == [("shop.test".into(), "bob".into(), "1".into())]);
+        assert_eq!((got.known, got.incomplete, got.len()), (2, 1, 1));
+    }
+
+    #[test]
+    fn other_csv_files_are_refused_without_quoting_them() {
+        let error = Import::parse("item,price\nSECRET,1.00\n", &[]).err().unwrap();
+        assert!(error.contains("columns") && !error.contains("SECRET"));
+        assert!(Import::parse("", &[]).is_err());
+    }
+
+    #[test]
+    fn fill_expression_quotes_the_password_and_names_the_origin() {
+        let js = fill_expression("https://shop.test", "ada", "'\"\\</script>");
+        assert!(js.contains(r#"location.origin !== "https://shop.test""#));
+        assert!(js.contains(r#""'\"\\</script>""#), "{js}");
+    }
+
+    #[test]
+    fn insecure_pages_are_refused() {
+        let login = Login { site: "shop.test".into(), username: "ada".into(), added: 1 };
+        assert!(fill_script(&login, "http://shop.test/").unwrap_err().contains("secure"));
+    }
 }
 
 fn chrono_now() -> i64 {
