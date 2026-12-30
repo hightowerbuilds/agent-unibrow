@@ -139,7 +139,7 @@ impl Shell {
                 .py_2()
                 .flex()
                 .justify_center()
-                .bg(theme::primary())
+                .bg(rgb(theme::ACCENT))
                 .text_color(rgb(theme::BG))
                 .cursor_pointer()
                 .hover(|d| d.opacity(0.9))
@@ -151,6 +151,8 @@ impl Shell {
             .gap_2()
             .p_3()
             .rounded_lg()
+            .border_1()
+            .border_color(rgb(theme::RULE))
             .bg(theme::panel())
             .child(
                 div()

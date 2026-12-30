@@ -60,7 +60,7 @@ impl Shell {
             .py_2()
             .border_t_1()
             .border_color(rgb(theme::WARN))
-            .bg(if reviewing { rgb(0).into() } else { theme::panel() })
+            .bg(if reviewing { rgb(0) } else { theme::panel() })
             .text_color(rgb(theme::FG))
             .text_size(px(if self.access.large {
                 32.

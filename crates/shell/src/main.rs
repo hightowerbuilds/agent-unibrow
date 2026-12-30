@@ -810,7 +810,7 @@ impl Shell {
             .flex()
             .items_center()
             .justify_center()
-            .bg(theme::sidebar(false))
+            .bg(theme::sidebar(self.sidebar.overlay))
             .when(self.sidebar.side == SidebarSide::Left, |d| d.border_r_1())
             .when(self.sidebar.side == SidebarSide::Right, |d| d.border_l_1())
             .border_color(rgb(theme::RULE))

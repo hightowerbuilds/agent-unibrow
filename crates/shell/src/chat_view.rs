@@ -29,11 +29,7 @@ pub(super) fn decision_button(id: SharedString, primary: bool, review: Option<bo
         .rounded_md()
         .cursor_pointer()
         .border_color(rgb(if selected || reviewing { accent } else { theme::RULE }))
-        .bg(if selected && !reviewing {
-            theme::primary()
-        } else {
-            rgb(if selected { accent } else if reviewing { 0 } else { theme::PANE }).into()
-        })
+        .bg(rgb(if selected { accent } else if reviewing { 0 } else { theme::PANE }))
         .text_color(rgb(if selected { theme::BG } else { theme::FG }))
         .hover(|d| d.opacity(0.8))
 }
@@ -131,7 +127,7 @@ impl Shell {
                                 .px_3()
                                 .py_1()
                                 .rounded_md()
-                                .bg(theme::primary())
+                                .bg(rgb(theme::ACCENT))
                                 .text_sm()
                                 .text_color(rgb(theme::BG))
                                 .cursor_pointer()
@@ -354,6 +350,8 @@ impl Shell {
                     .px_3()
                     .py_2()
                     .rounded_md()
+                    .border_1()
+                    .border_color(rgb(theme::RULE))
                     .bg(theme::panel())
                     .text_color(rgb(theme::FG))
                     .child(text),

@@ -87,11 +87,7 @@ impl Shell {
             .rounded_md()
             .py_2()
             .text_sm()
-            .bg(if active || saving {
-                rgb(if active { theme::ERROR } else { theme::RULE }).into()
-            } else {
-                theme::primary()
-            })
+            .bg(rgb(if active { theme::ERROR } else if saving { theme::RULE } else { theme::ACCENT }))
             .text_color(rgb(if saving { theme::FG } else { theme::BG }))
             .child(label)
             .when(!saving, |d| {
@@ -180,7 +176,9 @@ impl Shell {
                         div()
                             .p_3()
                             .rounded_lg()
-                            .bg(rgb(theme::BG))
+                            .border_1()
+                            .border_color(rgb(theme::RULE))
+                            .bg(theme::panel())
                             .flex()
                             .flex_col()
                             .gap_2()
