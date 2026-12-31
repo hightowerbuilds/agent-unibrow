@@ -282,6 +282,10 @@ Use **Join group** or Ctrl+click to add pages, up to five per frame.
 - Drag a tab from the top strip or a page's header onto a frame label.
   The moved page opens in that frame. Moving one page out of a pair
   leaves its partner open as a solo tab. Full frames reject the drop.
+- Click the **◫** number on a tab, or right-click it and choose **Collapse
+  frame**, to fold the whole frame into one small button in the tab bar. Click
+  that button to open the frame and its arrow to show its tabs again. You can still
+  drop tabs on it, and its speaker mutes every page in the frame.
 - **Separate tab** removes one page. **Close split view** dissolves the
   current frame. Both leave the pages open.
 
@@ -302,10 +306,10 @@ The agent can use the same layouts. Try either request in chat.
 
 `browser_tabs` accepts a split with ordered panes. Each pane can open a URL or
 reuse a tab ID. Setting `muted: true` silences that tab before loading the site.
-Use **Unmute** on the tab to hear it. The tab list reports pane positions,
+Click the crossed-out speaker on the tab to hear it. The tab list reports pane positions,
 mute and detected media playback. `browser_view_tabs` shows several pages at once.
-With session recovery enabled, restoring tabs also restores frames, divider widths and mute
-settings. It does not replay the agent's clicks.
+With session recovery enabled, restoring tabs also restores frames, divider widths,
+collapsed frames and mute settings. It does not replay the agent's clicks.
 
 ## Run
 

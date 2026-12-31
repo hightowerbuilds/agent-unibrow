@@ -120,6 +120,10 @@ defmodule Unibrow.Desktop.Store do
 
   defp valid_frames?(session, _), do: map_size(session) == 6
 
+  # Written only when the frame is folded in the tab bar.
+  defp valid_name?(%{"collapsed" => true} = frame),
+    do: valid_name?(Map.delete(frame, "collapsed"))
+
   defp valid_name?(%{"name" => name} = frame) when map_size(frame) == 5 and is_binary(name) do
     length(String.codepoints(name)) <= 48 and String.trim(name) == name and
       not Regex.match?(~r/\p{Cc}/u, name)

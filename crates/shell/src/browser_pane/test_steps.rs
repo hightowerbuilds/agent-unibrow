@@ -230,6 +230,12 @@ impl BrowserPane {
                     self.toggle_split_member(id, cx);
                 }
             }
+            // Folds the nth tab's frame in the tab bar, or opens it out.
+            "collapse" | "expand" => {
+                if let Some(id) = arg.parse::<usize>().ok().and_then(|i| self.tabs.get(i)).map(|t| t.id) {
+                    self.collapse_frame(id, name == "collapse", cx);
+                }
+            }
             "tabright" => {
                 let i = arg.parse::<usize>().unwrap_or_default();
                 if let Some(tab) = self.tabs.get(i) {

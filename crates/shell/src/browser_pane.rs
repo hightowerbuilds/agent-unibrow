@@ -33,6 +33,7 @@ mod ime;
 pub(crate) mod session;
 mod split;
 mod frames;
+mod tab_icons;
 
 use crate::text_input::{Changed, Submit, TextInput};
 use crate::theme;

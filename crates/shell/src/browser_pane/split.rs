@@ -307,7 +307,7 @@ impl BrowserPane {
             self.frames.push(frames::Frame {
                 name: String::new(),
                 layout: layout.unwrap_or(self.layouts[ids.len() - 2]),
-                focused: ids[0], tabs: ids, widths: Widths::default(),
+                focused: ids[0], tabs: ids, widths: Widths::default(), collapsed: false,
             });
         }
         self.focus_frame_tab(self.tabs[first].id);
@@ -486,6 +486,11 @@ impl BrowserPane {
                 .when(!enabled, |d| d.text_color(rgb(theme::MUTED)))
                 .when(enabled, |d| d.cursor_pointer().hover(|s| s.bg(rgb(theme::RAISED)))
                     .on_click(cx.listener(|this, _, _, cx| this.change_membership(cx)))));
+            if member {
+                menu = menu.child(div().id("tab-collapse").px_2().py_1().rounded_sm().child("Collapse frame")
+                    .cursor_pointer().hover(|s| s.bg(rgb(theme::HOVER)))
+                    .on_click(cx.listener(move |this, _, _, cx| this.collapse_frame(id, true, cx))));
+            }
         }
         if n >= 2 {
             menu = menu.child(div().px_2().py_1().text_xs().text_color(rgb(theme::MUTED)).child("Pane layout"));

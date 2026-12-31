@@ -116,6 +116,68 @@ fn frame_names_save_cancel_and_reset(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
+fn a_collapsed_frame_is_one_small_button_that_still_works(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
+    cx.simulate_resize(size(px(1800.), px(950.)));
+    let browser = shell.read_with(cx, |s, _| s.chat.browser.clone());
+    browser.update(cx, |pane, cx| {
+        pane.test_tabs(5, cx);
+        pane.test_sound(1, cx);
+    });
+    let session = |cx: &mut VisualTestContext| {
+        browser.read_with(cx, |pane, _| serde_json::to_value(pane.session()).unwrap())
+    };
+    // The sound and playback pictures take little of the tab.
+    for name in ["icon:Mute tab", "icon:Pause"] {
+        assert!(bounds(cx, name).size.width <= px(18.), "{name}");
+    }
+    click(cx, "icon:Mute tab");
+    assert_eq!(session(cx)["muted"], serde_json::json!([1]));
+    click(cx, "icon:Unmute tab");
+    assert_eq!(session(cx)["active"], 0, "muting doesn't switch tabs");
+
+    click(cx, "icon:Split view");
+    let open_width = bounds(cx, "browser-tab-1").right() - bounds(cx, "browser-tab-0").left();
+    let next = bounds(cx, "browser-tab-2").left();
+    click(cx, "icon:Collapse Frame 1");
+    assert_eq!(session(cx)["frames"][0]["collapsed"], true);
+    assert_eq!(session(cx)["split"], serde_json::json!([0, 1]), "the pages stay on screen");
+    let folded = bounds(cx, "collapsed-frame-0");
+    assert!(folded.size.width * 2. < open_width, "{folded:?} {open_width:?}");
+    assert!(bounds(cx, "browser-tab-2").left() < next);
+
+    click(cx, "icon:Mute frame");
+    assert_eq!(session(cx)["muted"], serde_json::json!([1]));
+    click(cx, "icon:Unmute frame");
+    assert_eq!(session(cx)["muted"], serde_json::json!([]));
+
+    // Leave it and come back, then add a tab by dropping it there.
+    click(cx, "browser-tab-3");
+    assert_eq!(session(cx)["active"], 3);
+    let body = bounds(cx, "collapsed-frame-0");
+    cx.simulate_click(body.origin + gpui::point(px(16.), px(14.)), Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(session(cx)["active"], 0);
+    let (from, to) = (bounds(cx, "browser-tab-4").center(), bounds(cx, "collapsed-frame-0").center());
+    let left = gpui::MouseButton::Left;
+    cx.simulate_mouse_down(from, left, Modifiers::none());
+    cx.simulate_mouse_move(from + gpui::point(px(10.), px(0.)), left, Modifiers::none());
+    cx.simulate_mouse_move(to, left, Modifiers::none());
+    cx.simulate_mouse_up(to, left, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(session(cx)["split"], serde_json::json!([0, 1, 4]));
+    assert_eq!(session(cx)["frames"][0]["collapsed"], true);
+
+    click(cx, "icon:Expand frame");
+    assert!(session(cx)["frames"][0].get("collapsed").is_none());
+    let title = bounds(cx, "browser-tab-1").origin + gpui::point(px(40.), px(14.));
+    cx.simulate_click(title, Modifiers::none());
+    cx.run_until_parked();
+    assert_eq!(session(cx)["active"], 1);
+}
+
+#[gpui::test]
 fn dragging_tabs_and_pane_headers_between_frames(cx: &mut TestAppContext) {
     let _serial = serial();
     let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));

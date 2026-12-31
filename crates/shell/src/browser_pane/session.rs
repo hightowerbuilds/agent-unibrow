@@ -176,7 +176,7 @@ fn saved_frames_validate_membership_focus_and_widths() {
         "active": 1, "split": [0, 1],
         "frames": [
             {"tabs": [0, 1], "focused": 1, "name": "Research 📚", "layout": "Columns", "widths": {"2": [0.35]}},
-            {"tabs": [3, 2], "focused": 2, "layout": "Rows", "widths": {}}
+            {"tabs": [3, 2], "focused": 2, "layout": "Rows", "widths": {}, "collapsed": true}
         ]
     });
     let decode = |value: &serde_json::Value| serde_json::from_value::<Session>(value.clone()).unwrap();
@@ -184,7 +184,9 @@ fn saved_frames_validate_membership_focus_and_widths() {
     assert!(saved.valid_frames());
     assert_eq!(saved.frames[0].name, "Research 📚");
     assert!(saved.frames[1].name.is_empty());
+    assert!(!saved.frames[0].collapsed && saved.frames[1].collapsed);
     let encoded = serde_json::to_string(&saved).unwrap();
+    assert_eq!(encoded.matches("collapsed").count(), 1);
     assert_eq!(serde_json::from_str::<Session>(&encoded).unwrap().frames, saved.frames);
     for (path, invalid) in [
         ("/frames/0/name", serde_json::json!("x".repeat(49))),

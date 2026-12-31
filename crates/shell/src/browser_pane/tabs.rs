@@ -1,6 +1,7 @@
 //! Tabs: opening, closing and switching them, the agent's own tab, pages
 //! kept in the background, sound, and the tab strip.
 
+use super::tab_icons::{TabIcon, tab_icon};
 use super::*;
 #[cfg(unibrow_gpu)]
 use super::gpu::create as open_browser;
@@ -60,7 +61,33 @@ fn tab_load_only_wakes_the_settled_selection() {
     assert!(load.waiting(103, true, false, at(1300)));
 }
 
+/// Marks the tab the agent is working in.
+pub(super) fn agent_badge() -> gpui::Div {
+    div().flex_none().px_1().rounded_sm().bg(rgb(theme::ACCENT)).text_color(rgb(theme::BG)).child("agent")
+}
+
 impl Tab {
+    /// Whether the tab has sound to mute, or is muted.
+    pub(super) fn sounds(&self) -> bool {
+        self.audio.audible || self.audio.muted || self.view.has_running_audio_context()
+    }
+
+    /// The site's icon, or a ring until there is one.
+    pub(super) fn icon(&self) -> gpui::AnyElement {
+        match &self.favicon {
+            Some(image) => img(image.clone()).size(px(14.)).flex_none().into_any_element(),
+            None => div()
+                .size(px(14.))
+                .flex_none()
+                .flex()
+                .items_center()
+                .justify_center()
+                .text_color(rgb(theme::MUTED))
+                .child(if self.chrome.loading { "◌" } else { "○" })
+                .into_any_element(),
+        }
+    }
+
     /// Puts up a new frame. Returns the old one if the window has to release
     /// it. Nothing is drawn while the window is on another workspace or the
     /// screen is off: frames replaced then are freed here, as waiting for the
@@ -349,6 +376,14 @@ impl BrowserPane {
             ));
         }
         (!notes.is_empty()).then(|| notes.join(" "))
+    }
+
+    /// Makes a tab look as if its page is playing sound.
+    #[cfg(test)]
+    pub(crate) fn test_sound(&mut self, index: usize, cx: &mut Context<Self>) {
+        let audio = &mut self.tabs[index].audio;
+        (audio.audible, audio.available, audio.playing) = (true, true, true);
+        cx.notify();
     }
 
     /// Exercise the actual tab strip and toolbar without starting Chromium.
@@ -829,6 +864,18 @@ impl BrowserPane {
         }
     }
 
+    /// A small picture in a tab that acts without switching to the tab.
+    pub(super) fn tab_icon_button(&self, id: (&'static str, usize), name: &'static str, icon: TabIcon, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        self.icons.button(id, name, cx)
+            .flex_none()
+            .p(px(2.))
+            .rounded_sm()
+            .cursor_pointer()
+            .hover(|s| s.bg(rgb(theme::HOVER)))
+            .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+            .child(tab_icon(icon))
+    }
+
     pub(super) fn tab_strip(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let agent_tab = self.agent_marked();
         div()
@@ -840,7 +887,12 @@ impl BrowserPane {
             .pt_1()
             .bg(rgb(theme::BG))
             .children(self.sidebar_tab_view(cx))
-            .children(self.tabs.iter().enumerate().map(|(i, t)| {
+            .children(self.tabs.iter().enumerate().filter_map(|(i, t)| {
+                // A collapsed frame is one button, where its first tab was.
+                if let Some(index) = self.frame_of(t.id).filter(|f| self.frames[*f].collapsed) {
+                    let first = !self.tabs[..i].iter().any(|t| self.frames[index].tabs.contains(&t.id));
+                    return first.then(|| self.collapsed_frame(index, cx).into_any_element());
+                }
                 let active = i == self.active && !self.sidebar_shown;
                 let title = if t.chrome.title.is_empty() {
                     if t.chrome.loading && !t.view.is_discarded() { "Loading…".to_string() } else { t.chrome.url.clone() }
@@ -862,35 +914,24 @@ impl BrowserPane {
                     Some(_) => format!("⧉ {title}"),
                     None => title,
                 };
-                let icon = match &t.favicon {
-                    Some(image) => img(image.clone()).size(px(14.)).flex_none().into_any_element(),
-                    None => div()
-                        .size(px(14.))
-                        .flex_none()
-                        .flex()
-                        .items_center()
-                        .justify_center()
-                        .text_color(rgb(theme::MUTED))
-                        .child(if t.chrome.loading { "◌" } else { "○" })
-                        .into_any_element(),
-                };
-                let sound = (t.audio.audible || t.audio.muted || t.view.has_running_audio_context()).then(|| {
-                    let muted = t.audio.muted;
-                    self.icons.button(("tab-sound", t.id as usize), if muted { "Unmute tab" } else { "Mute tab" }, cx)
-                        .flex_none()
-                        .px_1()
-                        .rounded_sm()
-                        .text_color(rgb(if t.audio.audible && !muted { theme::ACCENT } else { theme::MUTED }))
-                        .cursor_pointer()
-                        .hover(|s| s.bg(rgb(theme::HOVER)))
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
+                let icon = t.icon();
+                let sound = t.sounds().then(|| {
+                    let icon = TabIcon::sound(t.audio.audible, t.audio.muted);
+                    self.tab_icon_button(("tab-sound", id as usize), if t.audio.muted { "Unmute tab" } else { "Mute tab" }, icon, cx)
                         .on_click(cx.listener(move |this, _, _, cx| {
                             cx.stop_propagation();
                             this.toggle_mute(id, cx);
                         }))
-                        .child(if muted { "Unmute" } else if t.audio.audible { "♪" } else { "Mute" })
                 });
-                div()
+                let playback = t.audio.available.then(|| {
+                    let (name, icon) = if t.audio.playing { ("Pause", TabIcon::Pause) } else { ("Play", TabIcon::Play) };
+                    self.tab_icon_button(("tab-playback", id as usize), name, icon, cx)
+                        .on_click(cx.listener(move |this, _, _, cx| {
+                            cx.stop_propagation();
+                            this.toggle_playback(id, cx);
+                        }))
+                });
+                Some(div()
                     .id(("tab", t.id as usize))
                     .debug_selector(move || format!("browser-tab-{i}"))
                     .when(!self.frames.is_empty(), |tab| {
@@ -936,24 +977,26 @@ impl BrowserPane {
                     }))
                     .child(icon)
                     .child(div().flex_1().min_w(px(0.)).overflow_hidden().truncate().child(SharedString::from(title)))
-                    .when_some(frame, |d, i| d.child(div().flex_none().text_color(rgb(theme::ACCENT)).child(format!("◫ {}", i + 1))))
+                    .when_some(frame, |d, i| d.child(
+                        // Clicking the frame's number folds its tabs into one button.
+                        self.icons.button(("tab-frame", id as usize), format!("Collapse {}", self.frames[i].label(i)), cx)
+                            .flex_none()
+                            .px_1()
+                            .rounded_sm()
+                            .cursor_pointer()
+                            .text_color(rgb(theme::ACCENT))
+                            .hover(|s| s.bg(rgb(theme::HOVER)))
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                cx.stop_propagation();
+                                this.collapse_frame(id, true, cx);
+                            }))
+                            .child(format!("◫ {}", i + 1)),
+                    ))
                     // The tab the agent is working in.
                     .when(agents, |d| {
-                        d.child(
-                            div()
-                                .flex_none()
-                                .px_1()
-                                .rounded_sm()
-                                .bg(rgb(theme::ACCENT))
-                                .text_color(rgb(theme::BG))
-                                .child("agent"),
-                        )
+                        d.child(agent_badge())
                     })
-                    .when(t.audio.available, |row| row.child(div().id(("tab-playback", id as usize))
-                        .px_1().cursor_pointer().hover(|s| s.bg(rgb(theme::HOVER)))
-                        .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
-                        .on_click(cx.listener(move |pane, _, _, cx| { cx.stop_propagation(); pane.toggle_playback(id, cx); }))
-                        .child(if t.audio.playing { "Pause" } else { "Play" })))
+                    .children(playback)
                     .children(sound)
                     .child(
                         self.icons.button(("tab-close", t.id as usize), "Close tab", cx)
@@ -969,6 +1012,7 @@ impl BrowserPane {
                             }))
                             .child("×"),
                     )
+                    .into_any_element())
             }))
             .child(
                 self.icons.button("tab-new", "New tab", cx)
