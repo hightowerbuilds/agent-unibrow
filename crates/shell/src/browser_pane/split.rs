@@ -490,6 +490,14 @@ impl BrowserPane {
                 menu = menu.child(div().id("tab-collapse").px_2().py_1().rounded_sm().child("Collapse frame")
                     .cursor_pointer().hover(|s| s.bg(rgb(theme::HOVER)))
                     .on_click(cx.listener(move |this, _, _, cx| this.collapse_frame(id, true, cx))));
+                menu = menu.child(div().id("tab-rename-frame").debug_selector(|| "tab-rename-frame".into()).px_2().py_1().rounded_sm().child("Rename frame")
+                    .cursor_pointer().hover(|s| s.bg(rgb(theme::HOVER)))
+                    .on_click(cx.listener(move |this, _, window, cx| {
+                        this.tab_menu = None;
+                        if let Some(index) = this.frame_of(id) {
+                            this.rename_frame(index, window, cx);
+                        }
+                    })));
             }
         }
         if n >= 2 {
@@ -608,7 +616,7 @@ impl BrowserPane {
                             this.activate(i, cx);
                         }
                     }))
-                    .child(div().flex_1().min_w(px(0.)).truncate().child(SharedString::from(title)))
+                    .child(div().flex_1().min_w(px(0.)).child(theme::one_line(title)))
                     .child(
                         self.icons.button(("split-close", id as usize), "Remove from split view", cx)
                             .px_1()

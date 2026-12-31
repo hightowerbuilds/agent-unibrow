@@ -65,6 +65,14 @@ fn drop_style(s: gpui::StyleRefinement, members: &[u32], id: u32) -> gpui::Style
     }
 }
 
+/// A name short enough for the tab bar; its tooltip has all of it.
+fn short_name(name: &str) -> String {
+    if name.chars().count() <= 16 {
+        return name.into();
+    }
+    format!("{}…", name.chars().take(15).collect::<String>().trim_end())
+}
+
 fn clean_name(text: &str) -> String {
     text.trim()
         .chars()
@@ -240,7 +248,7 @@ impl BrowserPane {
         Ok(())
     }
 
-    fn rename_frame(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
+    pub(super) fn rename_frame(&mut self, index: usize, window: &mut Window, cx: &mut Context<Self>) {
         let Some(frame) = self.frames.get(index) else { return };
         self.renaming_frame = Some(index);
         self.frame_name
@@ -294,40 +302,47 @@ impl BrowserPane {
         titles.join(" · ").chars().take(80).collect()
     }
 
-    /// A collapsed frame's button in the tab bar: its number and name, its
-    /// tabs' icons, sound, and the arrow that opens it out again.
-    pub(super) fn collapsed_frame(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement {
+    /// A frame's label in the tab bar, before its tabs: its number and name,
+    /// and the arrow that folds them away. Collapsed, it stands for them,
+    /// with their icons and sound. Tabs can be dropped on it.
+    pub(super) fn frame_chip(&self, index: usize, cx: &mut Context<Self>) -> gpui::AnyElement {
+        if self.renaming_frame == Some(index) {
+            return self.name_editor(index, cx).into_any_element();
+        }
         let frame = &self.frames[index];
-        let (focus, members) = (frame.focused, frame.tabs.clone());
+        let (focus, members, collapsed) = (frame.focused, frame.tabs.clone(), frame.collapsed);
+        let color = frame.color();
         let active = !self.sidebar_shown && self.tabs.get(self.active).is_some_and(|t| members.contains(&t.id));
-        let agents = self.agent_marked().is_some_and(|id| members.contains(&id));
+        let agents = collapsed && self.agent_marked().is_some_and(|id| members.contains(&id));
         let tabs = || frame.tabs.iter().filter_map(|id| self.index_of(*id)).map(|i| &self.tabs[i]);
-        let sound = tabs().any(|t| t.sounds()).then(|| {
+        let sound = (collapsed && tabs().any(|t| t.sounds())).then(|| {
             let muted = tabs().filter(|t| t.sounds()).all(|t| t.audio.muted);
             let audible = tabs().any(|t| t.audio.audible && !t.audio.muted);
             let name = if muted { "Unmute frame" } else { "Mute frame" };
             self.tab_icon_button(("frame-sound", focus as usize), name, TabIcon::sound(audible, muted), cx)
                 .on_click(cx.listener(move |this, _, _, cx| this.toggle_frame_mute(focus, cx)))
         });
+        let (fold, arrow) = if collapsed { ("Expand frame", TabIcon::Expand) } else { ("Collapse frame", TabIcon::Collapse) };
+        let name = short_name(&frame.name);
         div()
-            .debug_selector(move || format!("collapsed-frame-{index}"))
+            .debug_selector(move || if collapsed { format!("collapsed-frame-{index}") } else { format!("frame-{index}") })
             .flex()
             .flex_none()
             .items_center()
-            .gap(px(2.))
-            .px_1()
+            .px(px(1.))
             .py_1()
             .rounded_t_md()
             .border_t_2()
-            .border_color(rgb(frame.color()))
+            .border_color(rgb(color))
             .text_xs()
-            .bg(rgb(theme::wash(frame.color(), active)))
+            .bg(rgb(theme::wash(color, active)))
             .text_color(rgb(theme::FG))
             .drag_over::<TabDrag>(move |s, drag, _, _| drop_style(s, &members, drag.id))
             .on_drop(cx.listener(move |this, drag: &TabDrag, _, cx| this.move_to_frame(drag.id, focus, cx)))
             .on_mouse_down(
                 MouseButton::Right,
                 cx.listener(move |this, _, window, cx| {
+                    // Keep the default mouse focus out of the editor.
                     window.prevent_default();
                     cx.stop_propagation();
                     this.rename_frame(index, window, cx);
@@ -335,193 +350,93 @@ impl BrowserPane {
             )
             .child(
                 self.icons
-                    .button(
-                        ("collapsed-frame", focus as usize),
-                        format!("{} · {}", frame.label(index), self.frame_titles(frame)),
-                        cx,
-                    )
+                    .button(("frame", focus as usize), format!("{} · {}", frame.label(index), self.frame_titles(frame)), cx)
+                    .debug_selector(move || format!("frame-label-{index}"))
                     .flex()
                     .items_center()
                     .gap_1()
-                    .px_1()
+                    .px(px(7.))
                     .rounded_sm()
                     .cursor_pointer()
+                    .when(active, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
                     .hover(|s| s.bg(rgb(theme::HOVER)))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        if let Some(i) = this.index_of(focus) {
+                    .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, window, cx| {
+                        if ev.click_count() == 2 {
+                            this.rename_frame(index, window, cx);
+                        } else if let Some(i) = this.index_of(focus) {
                             this.show_page(cx);
                             this.activate(i, cx);
                         }
                     }))
-                    .child(div().flex_none().text_color(rgb(frame.color())).child(format!("◫ {}", index + 1)))
-                    .when(!frame.name.is_empty(), |d| d.child(div().max_w(px(100.)).truncate().child(frame.name.clone())))
-                    .children(tabs().map(|t| t.icon())),
+                    .child(div().flex_none().text_color(rgb(color)).child(format!("{}", index + 1)))
+                    .when(!name.is_empty(), |d| d.child(div().flex_none().child(name)))
+                    .when(collapsed, |d| d.children(tabs().map(|t| t.icon()))),
             )
             .when(agents, |d| d.child(tabs::agent_badge()))
             .children(sound)
             .child(
-                self.tab_icon_button(("expand-frame", focus as usize), "Expand frame", TabIcon::Expand, cx)
-                    .on_click(cx.listener(move |this, _, _, cx| this.collapse_frame(focus, false, cx))),
+                self.tab_icon_button(("fold-frame", focus as usize), fold, arrow, cx)
+                    .on_click(cx.listener(move |this, _, _, cx| this.collapse_frame(focus, !collapsed, cx))),
             )
+            .into_any_element()
     }
 
-    fn name_editor(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    pub(super) fn new_frame_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        self.icons
+            .button("new-frame", "New frame", cx)
+            .flex_none()
+            .px_1()
+            .py_1()
+            .rounded_md()
+            .text_sm()
+            .cursor_pointer()
+            .text_color(rgb(theme::MUTED))
+            .hover(|s| s.bg(rgb(theme::RAISED)).text_color(rgb(theme::FG)))
+            .child("◫+")
+            .on_click(cx.listener(|this, _, _, cx| {
+                if let Err(reason) = this.new_frame(cx) {
+                    this.notice = Some((reason, Instant::now()));
+                    cx.notify();
+                }
+            }))
+    }
+
+    /// Takes the frame's label's place while it's renamed.
+    fn name_editor(&self, index: usize, cx: &mut Context<Self>) -> impl IntoElement {
+        let button = |id: &'static str, name: &'static str, label: &'static str, cx: &mut Context<Self>| {
+            self.icons
+                .button(id, name, cx)
+                .flex_none()
+                .cursor_pointer()
+                .px_1()
+                .rounded_sm()
+                .text_color(rgb(theme::FG))
+                .hover(|s| s.bg(rgb(theme::HOVER)))
+                .child(label)
+        };
+        let color = self.frames[index].color();
         div()
             .flex()
+            .flex_none()
             .items_center()
-            .gap_2()
-            .px_2()
-            .py_1()
-            .bg(rgb(theme::PANE))
+            .gap_1()
+            .px_1()
+            .rounded_t_md()
+            .border_t_2()
+            .border_color(rgb(color))
+            .bg(rgb(theme::wash(color, true)))
             .text_xs()
             .on_action(cx.listener(|this, _: &crate::StopAgent, window, cx| {
                 this.finish_frame_name(None, window, cx);
             }))
-            .child(div().flex_1().min_w(px(0.)).max_w(px(370.)).child(self.frame_name.clone()))
+            .child(div().w(px(150.)).child(self.frame_name.clone()))
+            .child(button("frame-save", "Save frame name", "✓", cx).on_click(cx.listener(|this, _, window, cx| {
+                let name = this.frame_name.read(cx).text().to_owned();
+                this.finish_frame_name(Some(&name), window, cx);
+            })))
             .child(
-                self.icons
-                    .button("frame-save", "Save frame name", cx)
-                    .cursor_pointer()
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .bg(rgb(theme::JOINED_ACTIVE))
-                    .text_color(rgb(theme::FG))
-                    .hover(|s| s.bg(rgb(theme::HOVER)))
-                    .child("Save")
-                    .on_click(cx.listener(|this, _, window, cx| {
-                        let name = this.frame_name.read(cx).text().to_owned();
-                        this.finish_frame_name(Some(&name), window, cx);
-                    })),
-            )
-            .child(
-                self.icons
-                    .button("frame-cancel", "Cancel rename", cx)
-                    .cursor_pointer()
-                    .px_2()
-                    .py_1()
-                    .rounded_md()
-                    .text_color(rgb(theme::MUTED))
-                    .hover(|s| s.bg(rgb(theme::HOVER)))
-                    .child("Cancel")
+                button("frame-cancel", "Cancel rename", "×", cx)
                     .on_click(cx.listener(|this, _, window, cx| this.finish_frame_name(None, window, cx))),
             )
-    }
-
-    pub(super) fn frame_bar(&self, cx: &mut Context<Self>) -> Option<gpui::AnyElement> {
-        if self.frames.is_empty() {
-            return None;
-        }
-        if self.renaming_frame.is_some() {
-            return Some(self.name_editor(cx).into_any_element());
-        }
-        let visible = !self.split_shown().is_empty() && !self.sidebar_tab_shown();
-        let buttons = self.frames.iter().enumerate().map(|(i, frame)| {
-            let selected = visible && self.selected_frame == i;
-            let focus = frame.focused;
-            let label = frame.label(i);
-            let members = frame.tabs.clone();
-            self.icons
-                .button(
-                    ("frame", i),
-                    format!("{label} · {}", self.frame_titles(frame)),
-                    cx,
-                )
-                .debug_selector(move || format!("frame-{i}"))
-                .flex_none()
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_2()
-                .py_1()
-                .rounded_md()
-                .cursor_pointer()
-                .bg(rgb(theme::RAISED))
-                .when(selected, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
-                .text_color(rgb(if selected { theme::FG } else { theme::MUTED }))
-                .hover(|s| s.bg(rgb(theme::HOVER)))
-                .drag_over::<TabDrag>(move |s, drag, _, _| drop_style(s, &members, drag.id))
-                .on_drop(cx.listener(move |this, drag: &TabDrag, _, cx| this.move_to_frame(drag.id, focus, cx)))
-                .child(div().max_w(px(160.)).truncate().child(label))
-                .child(
-                    div()
-                        .text_color(rgb(frame.color()))
-                        .child("•".repeat(frame.tabs.len().min(MAX_SPLIT))),
-                )
-                .on_mouse_down(
-                    MouseButton::Right,
-                    cx.listener(move |this, _, window, cx| {
-                        // Keep the button's default mouse focus out of the editor.
-                        window.prevent_default();
-                        cx.stop_propagation();
-                        this.rename_frame(i, window, cx);
-                    }),
-                )
-                .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, window, cx| {
-                    if ev.click_count() == 2 {
-                        this.rename_frame(i, window, cx);
-                        return;
-                    }
-                    if let Some(index) = this.index_of(focus) {
-                        this.show_page(cx);
-                        this.activate(index, cx);
-                    }
-                }))
-        });
-        Some(
-            div()
-                .key_context(crate::tooltip::CONTEXT)
-                .flex()
-                .items_center()
-                .gap_2()
-                .px_2()
-                .py_1()
-                .bg(theme::surface())
-                .text_xs()
-                .child(
-                    div()
-                        .id("frame-list")
-                        .flex()
-                        .items_center()
-                        .min_w(px(0.))
-                        .gap_1()
-                        .overflow_x_scroll()
-                        .children(buttons),
-                )
-                .when(visible, |bar| {
-                    bar.child(
-                        self.icons
-                            .button("frame-rename", "Rename frame", cx)
-                            .flex_none()
-                            .px_2()
-                            .py_1()
-                            .rounded_md()
-                            .cursor_pointer()
-                            .text_color(rgb(theme::MUTED))
-                            .hover(|s| s.bg(rgb(theme::HOVER)).text_color(rgb(theme::FG)))
-                            .child("Rename")
-                            .on_click(cx.listener(|this, _, window, cx| this.rename_frame(this.selected_frame, window, cx))),
-                    )
-                })
-                .child(
-                    self.icons
-                        .button("new-frame", "New frame", cx)
-                        .flex_none()
-                        .px_2()
-                        .py_1()
-                        .rounded_md()
-                        .cursor_pointer()
-                        .text_color(rgb(theme::MUTED))
-                        .hover(|s| s.bg(rgb(theme::HOVER)).text_color(rgb(theme::FG)))
-                        .child("+ New frame")
-                        .on_click(cx.listener(|this, _, _, cx| {
-                            if let Err(reason) = this.new_frame(cx) {
-                                this.notice = Some((reason, Instant::now()));
-                                cx.notify();
-                            }
-                        })),
-                )
-                .into_any_element(),
-        )
     }
 }

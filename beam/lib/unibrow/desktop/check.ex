@@ -19,27 +19,27 @@ defmodule Unibrow.Desktop.Check do
           %{"occupied" => false, "connected" => false, "approvals" => 0} = initial.agent
           false = Map.has_key?(initial.row, "agent")
           [a] = initial.row["keys"]
-          :ok = Desktop.command(pid, {:navigate, a, base <> "/first"})
+          :ok = command(pid, {:navigate, a, base <> "/first"})
           wait(pid, [base <> "/first"])
-          :ok = Desktop.command(pid, {:open, base <> "/second"})
+          :ok = command(pid, {:open, base <> "/second"})
           [^a, b] = wait(pid, [base <> "/first", base <> "/second"]).row["keys"]
-          :ok = Desktop.command(pid, {:open, base <> "/third"})
+          :ok = command(pid, {:open, base <> "/third"})
 
           [^a, ^b, c] =
             wait(pid, [base <> "/first", base <> "/second", base <> "/third"]).row["keys"]
 
-          :ok = Desktop.command(pid, {:split, [c, a, b], "Left"})
-          :ok = Desktop.command(pid, {:focus, a})
-          :ok = Desktop.command(pid, {:navigate, b, base <> "/background"})
+          :ok = command(pid, {:split, [c, a, b], "Left"})
+          :ok = command(pid, {:focus, a})
+          :ok = command(pid, {:navigate, b, base <> "/background"})
           state = wait(pid, [base <> "/first", base <> "/background", base <> "/third"])
           %{"active" => 0, "split" => [2, 0, 1]} = state.row["session"]
           # Rebinding must work even when no navigation follows a worker crash.
           %{tabs: tabs} = :sys.get_state(pid)
           :ok = Unibrow.Recovery.restart_tab(tabs, b, fn -> Desktop.state(pid) end)
-          :ok = Desktop.command(pid, {:close, b})
-          {:error, :declined} = Desktop.command(pid, {:focus, b})
-          :ok = Desktop.command(pid, {:split, [c, a], "Rows"})
-          :ok = Desktop.command(pid, {:focus, a})
+          :ok = command(pid, {:close, b})
+          {:error, :declined} = command(pid, {:focus, b})
+          :ok = command(pid, {:split, [c, a], "Rows"})
+          :ok = command(pid, {:focus, a})
           result = wait(pid, [base <> "/first", base <> "/third"])
 
           %{"active" => 0, "split" => [1, 0], "layouts" => ["Rows", "Left", _, _]} =
@@ -64,10 +64,10 @@ defmodule Unibrow.Desktop.Check do
         restored = wait(pid, first.row["session"]["urls"])
         true = restored.row == first.row
         [a, c] = restored.row["keys"]
-        :ok = Desktop.command(pid, {:focus, c})
+        :ok = command(pid, {:focus, c})
         %{"active" => 1} = Desktop.state(pid).row["session"]
-        :ok = Desktop.command(pid, {:split, [], nil})
-        :ok = Desktop.command(pid, {:focus, a})
+        :ok = command(pid, {:split, [], nil})
+        :ok = command(pid, {:focus, a})
         %{"active" => 0, "split" => []} = Desktop.state(pid).row["session"]
       end)
 
@@ -77,11 +77,11 @@ defmodule Unibrow.Desktop.Check do
         [a, c] = first.row["keys"]
         %{row: %{"keys" => [^a, ^c]}, docs: [_, 0]} = Desktop.state(pid)
         replacement = base <> "/replacement"
-        :ok = Desktop.command(pid, {:navigate, c, replacement})
+        :ok = command(pid, {:navigate, c, replacement})
         %{docs: [_, 0], row: %{"session" => %{"urls" => [_, ^replacement]}}} = Desktop.state(pid)
-        :ok = Desktop.command(pid, {:focus, c})
+        :ok = command(pid, {:focus, c})
         # The first page might still be deferred if we switched immediately.
-        :ok = Desktop.command(pid, {:split, [a, c], "Rows"})
+        :ok = command(pid, {:split, [a, c], "Rows"})
         wait(pid, [base <> "/first", replacement])
       end)
 
@@ -95,7 +95,7 @@ defmodule Unibrow.Desktop.Check do
           exe,
           fn pid ->
             [a, b, c, d, e] = wait(pid, urls).row["keys"]
-            :ok = Desktop.command(pid, {:split, [e, a, c, b, d], "Top"})
+            :ok = command(pid, {:split, [e, a, c, b, d], "Top"})
             row = wait(pid, urls).row
 
             %{"active" => 4, "split" => [4, 0, 2, 1, 3], "layouts" => [_, _, _, "Top"]} =
@@ -110,10 +110,10 @@ defmodule Unibrow.Desktop.Check do
         launch(five_root, exe, fn pid ->
           ^saved = wait(pid, urls).row
           [a, b, c, d, e] = saved["keys"]
-          :ok = Desktop.command(pid, {:split, [a, b], "Rows"})
-          :ok = Desktop.command(pid, {:focus, b})
-          :ok = Desktop.command(pid, {:split, [e, c, d], "Left"})
-          :ok = Desktop.command(pid, {:focus, d})
+          :ok = command(pid, {:split, [a, b], "Rows"})
+          :ok = command(pid, {:focus, b})
+          :ok = command(pid, {:split, [e, c, d], "Left"})
+          :ok = command(pid, {:focus, d})
           row = Desktop.state(pid).row
 
           [
@@ -127,9 +127,9 @@ defmodule Unibrow.Desktop.Check do
       launch(five_root, exe, fn pid ->
         ^frames = Desktop.state(pid).row
         [_, b | _] = frames["keys"]
-        :ok = Desktop.command(pid, {:focus, b})
+        :ok = command(pid, {:focus, b})
         %{"split" => [0, 1], "active" => 1} = Desktop.state(pid).row["session"]
-        :ok = Desktop.command(pid, {:split, [], nil})
+        :ok = command(pid, {:split, [], nil})
         [%{"tabs" => [4, 2, 3]}] = Desktop.state(pid).row["session"]["frames"]
       end)
 
@@ -179,6 +179,19 @@ defmodule Unibrow.Desktop.Check do
       after
         15_000 -> raise "Desktop did not exit"
       end
+    end
+  end
+
+  # A page can finish loading between the last read and a command, which is
+  # then refused as stale without being applied. Ask again, as callers do.
+  defp command(pid, op, tries \\ 20) do
+    case Desktop.command(pid, op) do
+      {:error, :stale} when tries > 1 ->
+        Process.sleep(50)
+        command(pid, op, tries - 1)
+
+      result ->
+        result
     end
   end
 

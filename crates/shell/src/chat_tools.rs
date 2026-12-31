@@ -108,7 +108,7 @@ impl Shell {
         if t.renaming == Some(id) && !t.rename_in_list {
             self.rename_box(140., cx)
         } else {
-            div().w_full().truncate().child(title).into_any_element()
+            theme::one_line(title).into_any_element()
         }
     }
 

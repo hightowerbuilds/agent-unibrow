@@ -75,6 +75,13 @@ fn click(cx: &mut VisualTestContext, selector: &'static str) {
     cx.run_until_parked();
 }
 
+fn right_click(cx: &mut VisualTestContext, selector: &'static str) {
+    let at = bounds(cx, selector).center();
+    cx.simulate_mouse_down(at, gpui::MouseButton::Right, Modifiers::none());
+    cx.simulate_mouse_up(at, gpui::MouseButton::Right, Modifiers::none());
+    cx.run_until_parked();
+}
+
 fn traced(shell: &Entity<Shell>, cx: &mut VisualTestContext, text: &str) -> usize {
     shell.read_with(cx, |s, _| s.chat.trace.entries().iter().filter(|e| e.summary.contains(text)).count())
 }
@@ -91,25 +98,23 @@ fn frame_names_save_cancel_and_reset(cx: &mut TestAppContext) {
         browser.read_with(cx, |pane, _| serde_json::to_value(pane.session()).unwrap()["frames"].clone())
     };
     click(cx, "icon:Split view");
-    click(cx, "icon:Rename frame");
+    right_click(cx, "frame-0");
     cx.simulate_keystrokes("w o r k enter");
     assert_eq!(frames(cx)[0]["name"], "work");
     click(cx, "icon:New frame");
     assert_eq!(frames(cx).as_array().unwrap().len(), 2);
-    let target = bounds(cx, "frame-0").center();
-    cx.simulate_mouse_down(target, gpui::MouseButton::Right, Modifiers::none());
-    cx.simulate_mouse_up(target, gpui::MouseButton::Right, Modifiers::none());
+    right_click(cx, "frame-0");
     cx.simulate_keystrokes("x enter");
     assert_eq!(frames(cx)[0]["name"], "x");
-    click(cx, "icon:Rename frame");
+    right_click(cx, "frame-1");
     cx.simulate_keystrokes("z escape");
     assert!(frames(cx)[1].get("name").is_none());
-    click(cx, "icon:Rename frame");
+    right_click(cx, "frame-1");
     cx.simulate_keystrokes("n e w s");
     click(cx, "icon:Save frame name");
     assert_eq!(frames(cx)[1]["name"], "news", "{}", frames(cx));
-    click(cx, "frame-0");
-    click(cx, "icon:Rename frame");
+    click(cx, "frame-label-0");
+    right_click(cx, "frame-0");
     cx.simulate_keystrokes("backspace");
     click(cx, "icon:Save frame name");
     assert!(frames(cx)[0].get("name").is_none());
@@ -141,7 +146,7 @@ fn a_collapsed_frame_is_one_small_button_that_still_works(cx: &mut TestAppContex
     click(cx, "icon:Split view");
     let open_width = bounds(cx, "browser-tab-1").right() - bounds(cx, "browser-tab-0").left();
     let next = bounds(cx, "browser-tab-2").left();
-    click(cx, "icon:Collapse Frame 1");
+    click(cx, "icon:Collapse frame");
     assert_eq!(session(cx)["frames"][0]["collapsed"], true);
     assert_eq!(session(cx)["split"], serde_json::json!([0, 1]), "the pages stay on screen");
     let folded = bounds(cx, "collapsed-frame-0");
@@ -200,10 +205,17 @@ fn dragging_tabs_and_pane_headers_between_frames(cx: &mut TestAppContext) {
     };
     click(cx, "icon:Split view");
     click(cx, "icon:New frame");
-    click(cx, "icon:Rename frame");
+    right_click(cx, "frame-1");
     cx.simulate_keystrokes("n e w s enter");
     drag(cx, "browser-tab-4", "frame-0");
     assert_eq!(session(cx)["split"], serde_json::json!([0, 1, 4]));
+    // One row: each label, then its own tabs, wherever they were opened.
+    let row = ["frame-0", "browser-tab-0", "browser-tab-1", "browser-tab-4", "frame-1", "browser-tab-2", "browser-tab-3", "browser-tab-5"]
+        .map(|id| bounds(cx, id));
+    assert!(row.windows(2).all(|w| w[0].right() <= w[1].left()), "{row:?}");
+    browser.update(cx, |pane, cx| pane.cycle_tab(true, cx));
+    assert_eq!(session(cx)["active"], 2, "after the frame's last tab comes the next frame");
+    browser.update(cx, |pane, cx| pane.cycle_tab(false, cx));
     assert_eq!(session(cx)["active"], 4);
     drag(cx, "pane-header-4", "frame-1");
     assert_eq!(session(cx)["split"], serde_json::json!([2, 3, 4]));
@@ -247,11 +259,11 @@ fn frames_keep_focus_layout_and_widths_and_close_independently(cx: &mut TestAppC
     assert_eq!(session(cx)["split"], serde_json::json!([2, 3]));
     click(cx, "icon:Stacked rows");
     click(cx, "browser-tab-3");
-    click(cx, "frame-0");
+    click(cx, "frame-label-0");
     assert_eq!(session(cx)["active"], 1);
     assert_eq!(session(cx)["frames"][0]["layout"], "Columns");
     assert_eq!(bounds(cx, "split-divider-0").center().x, start.x + px(100.));
-    click(cx, "frame-1");
+    click(cx, "frame-label-1");
     assert_eq!(session(cx)["active"], 3);
     assert_eq!(session(cx)["frames"][1]["layout"], "Rows");
     click(cx, "browser-tab-4");
@@ -262,7 +274,7 @@ fn frames_keep_focus_layout_and_widths_and_close_independently(cx: &mut TestAppC
     assert_eq!(session(cx)["split"], serde_json::json!([0, 1]));
     click(cx, "icon:Close split view");
     assert_eq!(session(cx)["urls"].as_array().unwrap().len(), 6);
-    click(cx, "frame-1");
+    click(cx, "frame-label-1");
     let close = bounds(cx, "browser-tab-2").center();
     cx.simulate_mouse_up(close, gpui::MouseButton::Middle, Modifiers::none());
     assert_eq!(session(cx)["frames"].as_array().unwrap().len(), 1);
@@ -1555,4 +1567,21 @@ fn popped_out_chats_sit_side_by_side_and_can_be_resized(cx: &mut TestAppContext)
     redraw(cx);
     click(cx, b);
     assert_eq!(shell.read_with(cx, |s, cx| (s.chat.chat_id, s.input.read(cx).text().to_string())), (ids[1], "typed here".into()));
+}
+
+#[gpui::test]
+fn with_too_many_tabs_the_current_one_and_new_tab_stay_in_view(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
+    cx.simulate_resize(size(px(1400.), px(900.)));
+    let browser = shell.read_with(cx, |s, _| s.chat.browser.clone());
+    browser.update(cx, |pane, cx| pane.test_tabs(40, cx));
+    for (forward, tab) in [(false, "browser-tab-39"), (true, "browser-tab-0")] {
+        browser.update(cx, |pane, cx| pane.cycle_tab(forward, cx));
+        redraw(cx);
+        redraw(cx);
+        let (tab, new) = (bounds(cx, tab), bounds(cx, "icon:New tab"));
+        assert!(tab.left() >= px(420.) && tab.right() <= new.left(), "{tab:?} {new:?}");
+        assert!(new.right() <= px(1400.));
+    }
 }

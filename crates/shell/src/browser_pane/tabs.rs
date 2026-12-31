@@ -98,6 +98,13 @@ impl Tab {
     }
 }
 
+/// Something in the tab bar: a frame's label, or a tab by its index.
+#[derive(Clone, Copy, Debug, PartialEq)]
+enum StripEntry {
+    Frame(usize),
+    Tab(usize),
+}
+
 impl BrowserPane {
     /// Picks up tab `i`'s new frame, if it painted one. The focused tab's
     /// also goes to a pending screenshot. Returns whether anything changed.
@@ -859,9 +866,49 @@ impl BrowserPane {
         self.show_page(cx);
         let n = self.tabs.len();
         if n > 1 {
-            let next = if forward { (self.active + 1) % n } else { (self.active + n - 1) % n };
-            self.activate(next, cx);
+            // In the order they're shown, collapsed frames included.
+            let order = self.tab_order();
+            let at = order.iter().position(|i| *i == self.active).unwrap_or(0);
+            let next = if forward { (at + 1) % n } else { (at + n - 1) % n };
+            self.activate(order[next], cx);
         }
+    }
+
+    /// What the tab bar shows, in order: a frame's tabs follow its label,
+    /// where its first tab is. A collapsed frame is its label alone.
+    fn strip_entries(&self) -> Vec<StripEntry> {
+        let mut entries = Vec::new();
+        let mut seen = Vec::new();
+        for (i, t) in self.tabs.iter().enumerate() {
+            let Some(index) = self.frame_of(t.id) else {
+                entries.push(StripEntry::Tab(i));
+                continue;
+            };
+            if seen.contains(&index) {
+                continue;
+            }
+            seen.push(index);
+            entries.push(StripEntry::Frame(index));
+            if !self.frames[index].collapsed {
+                entries.extend(self.frame_members(index).map(StripEntry::Tab));
+            }
+        }
+        entries
+    }
+
+    /// A frame's tabs, by their place in the tab list.
+    fn frame_members(&self, index: usize) -> impl Iterator<Item = usize> {
+        let members = &self.frames[index].tabs;
+        self.tabs.iter().enumerate().filter(|(_, t)| members.contains(&t.id)).map(|(i, _)| i)
+    }
+
+    /// Every tab in the order shown, those in collapsed frames too.
+    fn tab_order(&self) -> Vec<usize> {
+        self.strip_entries().into_iter().flat_map(|entry| match entry {
+            StripEntry::Tab(i) => vec![i],
+            StripEntry::Frame(index) if self.frames[index].collapsed => self.frame_members(index).collect(),
+            StripEntry::Frame(_) => Vec::new(),
+        }).collect()
     }
 
     /// A small picture in a tab that acts without switching to the tab.
@@ -878,6 +925,21 @@ impl BrowserPane {
 
     pub(super) fn tab_strip(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let agent_tab = self.agent_marked();
+        let entries = self.strip_entries();
+        // With little room each, titles get the space: only the tab on screen
+        // and the one under the pointer show their ×.
+        let crowded = entries.len() > 6;
+        // Keep the tab on screen in view when there are too many to fit.
+        let shown = (self.tabs.get(self.active).map(|t| t.id), entries.len());
+        if self.strip_shown.replace(shown) != shown {
+            let at = entries.iter().position(|e| *e == StripEntry::Tab(self.active)).or_else(|| {
+                let frame = self.frame_of(shown.0?)?;
+                entries.iter().position(|e| *e == StripEntry::Frame(frame))
+            });
+            if let Some(at) = at {
+                self.strip_scroll.scroll_to_item(at);
+            }
+        }
         div()
             .key_context(crate::tooltip::CONTEXT)
             .flex()
@@ -887,12 +949,21 @@ impl BrowserPane {
             .pt_1()
             .bg(rgb(theme::BG))
             .children(self.sidebar_tab_view(cx))
-            .children(self.tabs.iter().enumerate().filter_map(|(i, t)| {
-                // A collapsed frame is one button, where its first tab was.
-                if let Some(index) = self.frame_of(t.id).filter(|f| self.frames[*f].collapsed) {
-                    let first = !self.tabs[..i].iter().any(|t| self.frames[index].tabs.contains(&t.id));
-                    return first.then(|| self.collapsed_frame(index, cx).into_any_element());
-                }
+            .child(div()
+                // Shrinks its tabs to a point, then scrolls.
+                .id("tab-list")
+                .flex()
+                .items_end()
+                .gap(px(2.))
+                .min_w(px(0.))
+                .overflow_x_scroll()
+                .track_scroll(&self.strip_scroll)
+                .children(entries.into_iter().map(|entry| {
+                let i = match entry {
+                    StripEntry::Frame(index) => return self.frame_chip(index, cx),
+                    StripEntry::Tab(i) => i,
+                };
+                let t = &self.tabs[i];
                 let active = i == self.active && !self.sidebar_shown;
                 let title = if t.chrome.title.is_empty() {
                     if t.chrome.loading && !t.view.is_discarded() { "Loading…".to_string() } else { t.chrome.url.clone() }
@@ -932,13 +1003,14 @@ impl BrowserPane {
                             this.toggle_playback(id, cx);
                         }))
                 });
-                Some(div()
+                div()
                     .id(("tab", t.id as usize))
                     .debug_selector(move || format!("browser-tab-{i}"))
                     .when(!self.frames.is_empty(), |tab| {
                         tab.on_drag(frames::TabDrag::new(id, &title), frames::TabDrag::preview)
                     })
                     .group("tab")
+                    .relative()
                     .flex()
                     .items_center()
                     .gap_1()
@@ -977,22 +1049,7 @@ impl BrowserPane {
                         }
                     }))
                     .child(icon)
-                    .child(div().flex_1().min_w(px(0.)).overflow_hidden().truncate().child(SharedString::from(title)))
-                    .when_some(frame, |d, i| d.child(
-                        // Clicking the frame's number folds its tabs into one button.
-                        self.icons.button(("tab-frame", id as usize), format!("Collapse {}", self.frames[i].label(i)), cx)
-                            .flex_none()
-                            .px_1()
-                            .rounded_sm()
-                            .cursor_pointer()
-                            .text_color(rgb(color))
-                            .hover(|s| s.bg(rgb(theme::HOVER)))
-                            .on_click(cx.listener(move |this, _, _, cx| {
-                                cx.stop_propagation();
-                                this.collapse_frame(id, true, cx);
-                            }))
-                            .child(format!("◫ {}", i + 1)),
-                    ))
+                    .child(div().flex_1().min_w(px(0.)).child(theme::one_line(title)))
                     // The tab the agent is working in.
                     .when(agents, |d| {
                         d.child(agent_badge())
@@ -1005,6 +1062,11 @@ impl BrowserPane {
                             .rounded_sm()
                             .text_color(rgb(theme::MUTED))
                             .hover(|s| s.bg(rgb(theme::HOVER)).text_color(rgb(theme::FG)))
+                            .when(crowded && !active, |d| {
+                                d.absolute().right(px(2.)).bg(rgb(theme::RAISED)).invisible()
+                                    .group_hover("tab", |s| s.visible())
+                                    .focus(|s| s.visible())
+                            })
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();
                                 if let Some(i) = this.index_of(id) {
@@ -1013,10 +1075,11 @@ impl BrowserPane {
                             }))
                             .child("×"),
                     )
-                    .into_any_element())
-            }))
+                    .into_any_element()
+            })))
             .child(
                 self.icons.button("tab-new", "New tab", cx)
+                    .flex_none()
                     .px_2()
                     .py_1()
                     .rounded_md()
@@ -1027,6 +1090,7 @@ impl BrowserPane {
                     .on_click(cx.listener(|this, _, window, cx| this.new_tab(window, cx)))
                     .child("+"),
             )
+            .when(!self.frames.is_empty(), |d| d.child(self.new_frame_button(cx)))
     }
 
     /// Closes the pages of tabs that have been in the background too long

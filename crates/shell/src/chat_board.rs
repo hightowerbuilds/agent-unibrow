@@ -209,7 +209,7 @@ impl Shell {
                             .child(self.strip_title(id, chat.title.clone(), cx)),
                     )
                     .children(self.chat_model(chat).map(|m| {
-                        div().truncate().text_size(px(10.)).font_family(theme::MONO).text_color(rgb(color)).child(m)
+                        div().text_size(px(10.)).font_family(theme::MONO).text_color(rgb(color)).child(theme::one_line(m))
                     })),
             )
             .children(state.map(|(label, color)| div().flex_none().text_color(rgb(color)).child(label)))
@@ -319,7 +319,7 @@ impl Shell {
             .p_3()
             .border_t_1()
             .border_color(rgb(theme::RULE))
-            .child(div().px_3().py_2().rounded_md().bg(rgb(theme::PANE)).text_sm().truncate().text_color(rgb(color)).child(text))
+            .child(div().px_3().py_2().rounded_md().bg(rgb(theme::PANE)).text_sm().text_color(rgb(color)).child(theme::one_line(text)))
             .into_any_element()
     }
 }

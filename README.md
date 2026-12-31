@@ -280,13 +280,16 @@ is told to say so plainly rather than retry.
 Right-click another tab and choose **Join tabs** to create your first frame.
 Use **Join group** or Ctrl+click to add pages, up to five per frame.
 
-- **+ New frame** pairs two ungrouped tabs, starting with the current tab if
-  it's ungrouped. If needed, Unibrow opens new tabs at your homepage.
+Each frame has a numbered label in the tab bar, followed by its own tabs.
+
+- **◫+** at the end of the tab bar makes a new frame from two ungrouped tabs,
+  starting with the current tab if it's ungrouped. If needed, Unibrow opens new tabs at your homepage.
 - To choose both pages yourself, select an ungrouped tab and Ctrl+click
   another ungrouped tab.
-- Click **Frame 1**, **Frame 2**, and so on to return to each frame's last
-  focused page. Each frame has its own color. Clicking a numbered tab opens its frame and focuses that tab.
-- Choose **Rename** or double-click a frame label. Enter a name up to 48
+- Click a frame's label to return to its last focused page. Each frame has its own
+  color. Clicking one of its tabs opens the frame and focuses that tab.
+- Right-click or double-click a label to rename the frame, or right-click one of its
+  tabs and choose **Rename frame**. Enter a name up to 48
   characters and press Enter. Escape cancels. Clear the field and click
   **Save** to restore the numbered label. You can also ask the agent to
   rename a frame by number or by one of its pages. It can rename a background
@@ -294,9 +297,9 @@ Use **Join group** or Ctrl+click to add pages, up to five per frame.
 - Drag a tab from the top strip or a page's header onto a frame label.
   The moved page opens in that frame. Moving one page out of a pair
   leaves its partner open as a solo tab. Full frames reject the drop.
-- Click the **◫** number on a tab, or right-click it and choose **Collapse
-  frame**, to fold the whole frame into one small button in the tab bar. Click
-  that button to open the frame and its arrow to show its tabs again. You can still
+- Click the arrow on a label, or right-click a tab and choose **Collapse
+  frame**, to fold the whole frame into its label. Click
+  the label to open the frame and its arrow to show its tabs again. You can still
   drop tabs on it, and its speaker mutes every page in the frame.
 - **Separate tab** removes one page. **Close split view** dissolves the
   current frame. Both leave the pages open.

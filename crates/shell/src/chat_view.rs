@@ -644,12 +644,11 @@ impl Shell {
                             .child(
                                 div().flex().flex_col().flex_1().min_w(px(0.)).child(self.strip_title(id, c.title.clone(), cx)).children(self.chat_model(c).map(|m| {
                                     div()
-                                        .truncate()
                                         .text_size(px(10.))
                                         .font_family(theme::MONO)
                                         .font_weight(gpui::FontWeight::NORMAL)
                                         .text_color(rgb(if active { color } else { theme::chat::SECONDARY }))
-                                        .child(m)
+                                        .child(theme::one_line(m))
                                 })),
                             )
                             .child(

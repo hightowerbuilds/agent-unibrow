@@ -2,7 +2,7 @@
 //!
 //! The colors are for meaning (green on, orange attention, red stop, blue
 //! links) and for telling chats and frames apart. Nothing else is colored.
-use gpui::{App, Div, ElementId, Rgba, Stateful, div, prelude::*, rgb, rgba};
+use gpui::{App, Div, ElementId, Rgba, SharedString, Stateful, div, prelude::*, rgb, rgba};
 
 pub const BG: u32 = 0x101010;
 pub const PANE: u32 = 0x191919;
@@ -92,6 +92,42 @@ pub fn action(id: impl Into<ElementId>, primary: bool) -> Stateful<Div> {
         .when(primary, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
         .cursor_pointer()
         .hover(|s| s.bg(rgb(HOVER)).text_color(rgb(FG)))
+}
+
+/// `text` on one line as wide as its parent, ending in "…" when it doesn't
+/// fit. GPUI's own `truncate` keeps the first layout it makes, which in a
+/// row that shrinks is the whole text, so it cuts through a letter instead.
+pub fn one_line(text: impl Into<SharedString>) -> gpui::Div {
+    let text: SharedString = text.into();
+    let text: SharedString = if text.contains(['\n', '\r']) { text.replace(['\n', '\r'], " ").into() } else { text };
+    div()
+        .relative()
+        .w_full()
+        .min_w(gpui::px(0.))
+        .overflow_hidden()
+        // Gives the line its height.
+        .child("\u{a0}")
+        .child(
+            gpui::canvas(
+                move |bounds, window, _| {
+                    let style = window.text_style();
+                    let size = style.font_size.to_pixels(window.rem_size());
+                    let mut runs = vec![style.to_run(text.len())];
+                    let system = window.text_system().clone();
+                    let whole = system.shape_line(text.clone(), size, &runs, None);
+                    if whole.width <= bounds.size.width {
+                        return whole;
+                    }
+                    let short = system.line_wrapper(style.font(), size).truncate_line(text, bounds.size.width, "…", &mut runs);
+                    system.shape_line(short, size, &runs, None)
+                },
+                |bounds, line, window, cx| {
+                    let _ = line.paint(bounds.origin, bounds.size.height, window, cx);
+                },
+            )
+            .absolute()
+            .inset_0(),
+        )
 }
 
 pub fn tint(color: u32, alpha: u8) -> Rgba {

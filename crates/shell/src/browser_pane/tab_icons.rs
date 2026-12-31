@@ -15,6 +15,8 @@ pub(super) enum TabIcon {
     Pause,
     /// Opens a collapsed frame out into its tabs.
     Expand,
+    /// Folds a frame into its label.
+    Collapse,
 }
 
 impl TabIcon {
@@ -53,7 +55,7 @@ pub(super) fn tab_icon(icon: TabIcon) -> impl IntoElement {
                     fill(&[(3.5, 2.5), (6., 2.5), (6., 11.5), (3.5, 11.5)]);
                     fill(&[(8., 2.5), (10.5, 2.5), (10.5, 11.5), (8., 11.5)]);
                 }
-                TabIcon::Expand => {}
+                TabIcon::Expand | TabIcon::Collapse => {}
                 _ => fill(&[(1., 5.), (3.5, 5.), (7., 2.), (7., 12.), (3.5, 9.), (1., 9.)]),
             }
             // Each line: from, to, and the point it bends towards.
@@ -69,6 +71,10 @@ pub(super) fn tab_icon(icon: TabIcon) -> impl IntoElement {
                 TabIcon::Expand => &[
                     [(5., 3.), (9., 7.), (7., 5.)],
                     [(9., 7.), (5., 11.), (7., 9.)],
+                ],
+                TabIcon::Collapse => &[
+                    [(9., 3.), (5., 7.), (7., 5.)],
+                    [(5., 7.), (9., 11.), (7., 9.)],
                 ],
                 _ => &[],
             };

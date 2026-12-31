@@ -578,6 +578,9 @@ pub struct BrowserPane {
     selected_frame: usize,
     frame_name: Entity<TextInput>,
     renaming_frame: Option<usize>,
+    strip_scroll: gpui::ScrollHandle,
+    /// The tab and number of entries the tab bar last scrolled to.
+    strip_shown: std::cell::Cell<(Option<u32>, usize)>,
     #[cfg(debug_assertions)]
     trial_inset: bool,
     #[cfg(debug_assertions)]
@@ -774,6 +777,8 @@ impl BrowserPane {
             selected_frame: 0,
             frame_name,
             renaming_frame: None,
+            strip_scroll: gpui::ScrollHandle::new(),
+            strip_shown: Default::default(),
             #[cfg(debug_assertions)]
             trial_inset: false,
             #[cfg(debug_assertions)]
@@ -1622,7 +1627,6 @@ impl Render for BrowserPane {
             return root.child(self.page(window, cx));
         }
         root = root.child(self.tab_strip(cx)).children(self.tab_menu_view(cx));
-        root = root.children(self.frame_bar(cx));
         // Popped out and selected: the sidebar in place of the page.
         if let Some(body) = self.sidebar_tab_body() {
             return root.child(body);
