@@ -446,7 +446,7 @@ impl Shell {
                 self.sidebar.open = true;
                 self.tab = match arg {
                     "history" => crate::SidebarTab::History,
-                    "focus" => crate::SidebarTab::Focus,
+                    "focus" => crate::SidebarTab::Watches,
                     "bookmarks" => crate::SidebarTab::Bookmarks,
                     "jev" => crate::SidebarTab::Jev,
                     "permissions" => crate::SidebarTab::Permissions,
@@ -458,6 +458,28 @@ impl Shell {
                     _ => crate::SidebarTab::Chat,
                 };
                 format!("tab: {arg}")
+            }
+            // jevask:<question>|<answers>[|find|check|pick]: as typed in Models › Jev.
+            "jevask" => {
+                let mut parts = arg.split('|');
+                let (question, answers) = (parts.next().unwrap_or_default(), parts.next().unwrap_or_default());
+                self.jev.mode = Some(match parts.next() {
+                    Some("check") => crate::jev_learning::JevMode::Check,
+                    Some("pick") => crate::jev_learning::JevMode::Pick,
+                    Some(_) => crate::jev_learning::JevMode::Find,
+                    None => crate::jev_learning::JevMode::Decide,
+                });
+                self.jev_answers.update(cx, |i, cx| i.set_text(answers, cx));
+                self.ask_jev_typed(question.into(), cx);
+                format!("asked Jev: {:?}", self.jev.hint)
+            }
+            // jevshow: the last answer's "Show on page".
+            "jevshow" => {
+                let words = self.jev.exchanges.last().and_then(|e| e.find.clone()).map(|(_, words)| words);
+                if let Some(words) = &words {
+                    self.chat.browser.update(cx, |b, cx| b.show_text(words, cx));
+                }
+                format!("showing {words:?}")
             }
             // settings:<models|credentials|preferences|explained>: opens that page of Settings.
             "settings" => match crate::settings_tab::SettingsSub::from_key(arg) {
@@ -485,6 +507,14 @@ impl Shell {
             }
             // Pop out: the button (popout/popin), and a link in the sidebar
             // (openurl:<address>), which shows the page again.
+            // chatat:<n>: clicks the nth open chat, in the strip or on the board.
+            "chatat" => {
+                let id = arg.parse::<usize>().ok().and_then(|n| self.chats.open_chats().get(n).map(|c| c.id));
+                if let Some(id) = id {
+                    self.switch_chat(id, cx);
+                }
+                format!("chat {:?}, popped out: {}", id, self.sidebar.popped_out)
+            }
             "popout" | "popin" => {
                 self.set_popped_out(name == "popout", cx);
                 let shown = self.chat.browser.read(cx).sidebar_tab_shown();

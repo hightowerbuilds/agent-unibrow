@@ -1,4 +1,4 @@
-//! Models › Chat: the conversation, approval cards, the chat strip,
+//! Models › LLM: the conversation, approval cards, the chat strip,
 //! the model bar and menu, and the trace.
 
 use super::*;
@@ -53,12 +53,39 @@ pub(super) fn detail_indicator(scroll: ScrollHandle) -> impl IntoElement {
 const NEW_CHAT_MENU_TOP: f32 = 114.;
 
 impl Shell {
+    /// The color `id` is marked with. A chat keeps its color while it's open;
+    /// a new one takes the color fewest open chats have.
+    pub(super) fn chat_color(&self, id: chats::ChatId) -> u32 {
+        let open = self.lists.open_chats(&self.chats);
+        let mut marks = self.chat_marks.borrow_mut();
+        marks.retain(|known, _| *known == id || open.iter().any(|c| c.id == *known));
+        for chat in open.iter().map(|c| c.id).chain([id]) {
+            if !marks.contains_key(&chat) {
+                let next = theme::next_mark(marks.values().copied());
+                marks.insert(chat, next);
+            }
+        }
+        theme::MARKS[usize::from(marks[&id])]
+    }
+
     pub(super) fn render_chat(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.))
+            .child(self.render_chat_strip(cx))
+            .child(self.render_conversation(cx))
+    }
+
+    /// The chat on screen: its messages, what needs an answer and the
+    /// message box (or, in place of the messages, All chats).
+    pub(super) fn render_conversation(&self, cx: &mut Context<Self>) -> gpui::Div {
         // Refilled as this frame's message texts prepaint.
         self.chat_select.registry.clear();
         let mut items = Vec::new();
         for (i, item) in self.chat.items.iter().enumerate() {
-            items.push(self.render_item(i, item, cx).into_any_element());
+            items.push(self.render_item(i, item, true, cx).into_any_element());
             // A turn that changed files ends with what it changed.
             items.extend(self.changes_after(i, cx));
             items.extend(self.receipt_cards(i, cx));
@@ -68,7 +95,6 @@ impl Shell {
             .flex_col()
             .flex_1()
             .min_h(px(0.))
-            .child(self.render_chat_strip(cx))
             .when(self.chat_list_open, |d| d.child(self.render_chat_list(cx)))
             .when_some(self.chat.task_plan.as_ref().filter(|_| !self.chat_list_open), |d, p| d.child(task_plan::render(p)))
             .when(!self.chat_list_open, |d| {
@@ -118,7 +144,8 @@ impl Shell {
                     .gap_2()
                     .p_3()
                     .border_t_1()
-                    .border_color(rgb(theme::RULE))
+                    // Which chat a message goes to, once there are several.
+                    .border_color(rgb(if self.lists.open_chats(&self.chats).len() > 1 { self.chat_color(self.chat.chat_id) } else { theme::RULE }))
                     .when(self.chat.can_continue && !self.chat.busy, |d| {
                         d.child(
                             theme::action("continue-agent", true)
@@ -222,13 +249,14 @@ impl Shell {
                     .child(div().text_color(rgb(theme::MUTED)).child("Model"))
                     .child(
                         div()
+                            .font_family(theme::MONO)
                             .text_color(rgb(theme::FG))
                             .child(format!("{} · {}", kind.label(), self.model_label(kind))),
                     )
                     .child(div().text_color(rgb(theme::MUTED)).child(if open { "▾" } else { "▴" })),
             )
             .child(div().flex_1())
-            .children(status.map(|s| div().text_xs().text_color(rgb(theme::MUTED)).child(s)))
+            .children(status.map(|s| div().font_family(theme::MONO).text_xs().text_color(rgb(theme::MUTED)).child(s)))
     }
 
     /// The agents; clicking one shows its models, and picking a model
@@ -328,6 +356,7 @@ impl Shell {
             .right(px(8.))
             // Under the button that opened it.
             .map(|d| if new_chat { d.top(px(NEW_CHAT_MENU_TOP)) } else { d.bottom(px(48.)) })
+            .when(new_chat && self.board_open(), |d| d.left_auto().w(px(400.)))
             .max_h(px(520.))
             .overflow_y_scroll()
             .py_1()
@@ -339,11 +368,14 @@ impl Shell {
             .children(rows)
     }
 
-    pub(super) fn render_item(&self, ix: usize, item: &Item, cx: &mut Context<Self>) -> impl IntoElement {
+    /// One message. `on_screen` is false in the board's other columns,
+    /// where text can't be selected or copied.
+    pub(super) fn render_item(&self, ix: usize, item: &Item, on_screen: bool, cx: &mut Context<Self>) -> impl IntoElement {
         let base = div().text_sm().line_height(px(20.)).text_color(rgb(theme::chat::BODY)).cursor_text();
         let shown = item.shown().clone();
-        let selected = self.chat_select.range_for(ix, &shown.text);
-        let text = chat_text::selectable(ix, shown, selected, self.chat_select.registry.clone());
+        let selected = if on_screen { self.chat_select.range_for(ix, &shown.text) } else { None };
+        let registry = if on_screen { self.chat_select.registry.clone() } else { Default::default() };
+        let text = chat_text::selectable(ix, shown, selected, registry);
         match item.kind {
             ItemKind::User => div().flex().justify_end().child(
                 base.max_w(px(360.))
@@ -354,6 +386,7 @@ impl Shell {
                     .text_color(rgb(theme::chat::USER))
                     .child(text),
             ),
+            ItemKind::Assistant if !on_screen => base.child(text),
             ItemKind::Assistant => {
                 let group = SharedString::from(format!("chat-item-{ix}"));
                 let copied = self.chat_select.copied == Some(ix);
@@ -387,18 +420,18 @@ impl Shell {
             }
             ItemKind::Source => {
                 let url = item.text.clone();
-                div().child(div().id(("source", ix)).text_xs().underline().text_color(rgb(theme::chat::LINK))
+                div().child(div().id(("source", ix)).font_family(theme::MONO).text_xs().underline().text_color(rgb(theme::chat::LINK))
                     .cursor_pointer().child(format!("Source · {url}"))
                     .on_click(cx.listener(move |this, _, _, cx| {
                         if site_of(&url).is_some() { this.open_url(url.clone(), cx); }
                     })))
             }
-            ItemKind::Note => base.text_xs().italic().text_color(rgb(theme::chat::SECONDARY)).child(text),
+            ItemKind::Note => base.font_family(theme::MONO).text_xs().text_color(rgb(theme::chat::SECONDARY)).child(text),
             ItemKind::PageWarning => div()
                 .flex().flex_col().gap_1()
                 .px_3().py_2()
                 .rounded_md().bg(rgb(theme::RAISED))
-                .child(div().text_xs().font_weight(gpui::FontWeight::SEMIBOLD).text_color(rgb(theme::WARN)).child("Page warning"))
+                .child(div().font_family(theme::MONO).text_xs().text_color(rgb(theme::WARN)).child("Page warning"))
                 .child(base.child(text)),
             ItemKind::Error => base.text_color(rgb(theme::ERROR)).child(text),
             ItemKind::System => base
@@ -424,7 +457,7 @@ impl Shell {
                         .text_color(rgb(theme::chat::USER))
                         .child(text),
                 )
-                .child(div().text_xs().text_color(rgb(color)).child(label))
+                .child(div().font_family(theme::MONO).text_xs().text_color(rgb(color)).child(label))
             }
         }
     }
@@ -467,7 +500,6 @@ impl Shell {
         self.chat.settings = self.chat_settings(id);
         self.refresh_placeholder(cx);
         self.load_draft(cx);
-        self.chat.jev_context.clear();
         self.chat.change_log.told_agent.clear();
         self.chat.trace = Trace::open_chat(id, self.chats.clone());
         self.expanded.clear();
@@ -561,7 +593,88 @@ impl Shell {
         {
             self.tabs_scroll.scroll_to_item(ix);
         }
-        let buttons = div()
+        div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap_1()
+            .px_3()
+            .py_2()
+            .border_b_1()
+            .border_color(rgb(theme::RULE))
+            .child(self.chat_buttons(cx))
+            .child(
+                div()
+                    .id("chat-tabs")
+                    .flex()
+                    .flex_wrap()
+                    .gap_1()
+                    // Three rows, then it scrolls.
+                    .max_h(px(140.))
+                    .overflow_y_scroll()
+                    .track_scroll(&self.tabs_scroll)
+                    .children(open.iter().map(|c| {
+                        let active = c.id == self.chat.chat_id;
+                        let id = c.id;
+                        let color = self.chat_color(id);
+                        chip(SharedString::from(format!("chat-{id}")))
+                            .debug_selector(move || format!("chat-{id}"))
+                            // Two to a row in a sidebar of the usual width.
+                            .flex_1()
+                            .min_w(px(140.))
+                            .max_w(px(260.))
+                            .border_b_2()
+                            .border_color(theme::tint(color, if active { 255 } else { 90 }))
+                            .when(!active, |d| d.bg(theme::panel()))
+                            .when(active, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
+                            .text_color(rgb(if active { theme::FG } else { theme::MUTED }))
+                            .when(!active, |d| d.cursor_pointer().hover(|s| s.bg(rgb(theme::HOVER)).text_color(rgb(theme::FG))))
+                            // Double-click the title to rename the chat.
+                            .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, window, cx| {
+                                if ev.click_count() >= 2 {
+                                    this.start_rename(id, false, window, cx);
+                                } else {
+                                    this.switch_from_strip(id, window, cx);
+                                }
+                            }))
+                            .when(self.background.get(&id).is_some_and(|chat| chat.waiting(cx)), |d|
+                                d.child(div().text_color(rgb(theme::WARN)).child("Your turn")))
+                            .when((active && self.chat.busy) || self.background.get(&id).is_some_and(|chat| chat.busy), |d| d.child(div().text_color(rgb(color)).child("●")))
+                            // The title, over the agent and model this chat uses.
+                            .child(
+                                div().flex().flex_col().flex_1().min_w(px(0.)).child(self.strip_title(id, c.title.clone(), cx)).children(self.chat_model(c).map(|m| {
+                                    div()
+                                        .truncate()
+                                        .text_size(px(10.))
+                                        .font_family(theme::MONO)
+                                        .font_weight(gpui::FontWeight::NORMAL)
+                                        .text_color(rgb(if active { color } else { theme::chat::SECONDARY }))
+                                        .child(m)
+                                })),
+                            )
+                            .child(
+                                self.icons.button(SharedString::from(format!("chat-close-{id}")), "Close chat", cx)
+                                    .px(px(3.))
+                                    .rounded_sm()
+                                    .text_color(rgb(theme::MUTED))
+                                    .cursor_pointer()
+                                    .hover(|s| s.bg(rgb(theme::HOVER)).text_color(rgb(theme::FG)))
+                                    .on_click(cx.listener(move |this, _, _, cx| {
+                                        cx.stop_propagation();
+                                        this.close_chat(id, false, cx);
+                                    }))
+                                    .child("×"),
+                            )
+                    })),
+            )
+    }
+
+    /// New chat, new chat with another model, and All chats.
+    pub(super) fn chat_buttons(&self, cx: &mut Context<Self>) -> gpui::Div {
+        let chip = |id: SharedString| {
+            div().id(id).flex().items_center().gap_1().px_2().py(px(3.)).rounded_md().text_xs().bg(rgb(theme::RAISED))
+        };
+        div()
             .flex()
             .items_center()
             .gap_1()
@@ -603,78 +716,6 @@ impl Shell {
                         cx.notify();
                     }))
                     .child("All chats"),
-            );
-        div()
-            .flex()
-            .flex_col()
-            .flex_none()
-            .gap_1()
-            .px_3()
-            .py_2()
-            .border_b_1()
-            .border_color(rgb(theme::RULE))
-            .child(buttons)
-            .child(
-                div()
-                    .id("chat-tabs")
-                    .flex()
-                    .flex_wrap()
-                    .gap_1()
-                    // Three rows, then it scrolls.
-                    .max_h(px(140.))
-                    .overflow_y_scroll()
-                    .track_scroll(&self.tabs_scroll)
-                    .children(open.iter().map(|c| {
-                        let active = c.id == self.chat.chat_id;
-                        let id = c.id;
-                        chip(SharedString::from(format!("chat-{id}")))
-                            .debug_selector(move || format!("chat-{id}"))
-                            // Two to a row in a sidebar of the usual width.
-                            .flex_1()
-                            .min_w(px(140.))
-                            .max_w(px(260.))
-                            .border_b_2()
-                            .border_color(theme::tint(theme::ACCENT, if active { 255 } else { 0 }))
-                            .when(!active, |d| d.bg(theme::panel()))
-                            .when(active, |d| d.font_weight(gpui::FontWeight::SEMIBOLD))
-                            .text_color(rgb(if active { theme::FG } else { theme::MUTED }))
-                            .when(!active, |d| d.cursor_pointer().hover(|s| s.bg(rgb(theme::HOVER)).text_color(rgb(theme::FG))))
-                            // Double-click the title to rename the chat.
-                            .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, window, cx| {
-                                if ev.click_count() >= 2 {
-                                    this.start_rename(id, false, window, cx);
-                                } else {
-                                    this.switch_from_strip(id, window, cx);
-                                }
-                            }))
-                            .when(self.background.get(&id).is_some_and(|chat| chat.waiting(cx)), |d|
-                                d.child(div().text_color(rgb(theme::WARN)).child("Your turn")))
-                            .when((active && self.chat.busy) || self.background.get(&id).is_some_and(|chat| chat.busy), |d| d.child(div().text_color(rgb(theme::ACCENT)).child("●")))
-                            // The title, over the agent and model this chat uses.
-                            .child(
-                                div().flex().flex_col().flex_1().min_w(px(0.)).child(self.strip_title(id, c.title.clone(), cx)).children(self.chat_model(c).map(|m| {
-                                    div()
-                                        .truncate()
-                                        .text_size(px(10.))
-                                        .font_weight(gpui::FontWeight::NORMAL)
-                                        .text_color(rgb(if active { theme::ACCENT } else { theme::chat::SECONDARY }))
-                                        .child(m)
-                                })),
-                            )
-                            .child(
-                                self.icons.button(SharedString::from(format!("chat-close-{id}")), "Close chat", cx)
-                                    .px(px(3.))
-                                    .rounded_sm()
-                                    .text_color(rgb(theme::MUTED))
-                                    .cursor_pointer()
-                                    .hover(|s| s.bg(rgb(theme::HOVER)).text_color(rgb(theme::FG)))
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        cx.stop_propagation();
-                                        this.close_chat(id, false, cx);
-                                    }))
-                                    .child("×"),
-                            )
-                    })),
             )
     }
 
@@ -716,6 +757,7 @@ impl Shell {
                 .p_2()
                 .rounded_sm()
                 .bg(rgb(theme::BG))
+                .font_family(theme::MONO)
                 .text_xs()
                 .text_color(rgb(theme::MUTED))
                 .child(d)
@@ -737,6 +779,7 @@ impl Shell {
                 div()
                     .flex()
                     .gap_2()
+                    .font_family(theme::MONO)
                     .text_xs()
                     .child(div().text_color(rgb(theme::MUTED)).child(e.at.format("%H:%M:%S").to_string()))
                     .child(div().w(px(52.)).flex_none().text_color(rgb(color)).child(label))

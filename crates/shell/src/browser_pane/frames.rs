@@ -46,6 +46,7 @@ impl Render for TabPreview {
                 .py_1()
                 .shadow_md()
                 .bg(rgb(theme::JOINED_ACTIVE))
+                .font_family(theme::SANS)
                 .text_xs()
                 .text_color(rgb(theme::FG))
                 .child(self.label.clone()),
@@ -87,11 +88,22 @@ pub(super) struct Frame<T> {
     /// Shown as one button in the tab bar instead of a tab for each page.
     #[serde(default, skip_serializing_if = "std::ops::Not::not")]
     pub collapsed: bool,
+    /// Which of [`theme::MARKS`] it's marked with. Older sessions have none.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub color: Option<u8>,
 }
 
 impl<T: Copy> Frame<T> {
     pub(super) fn valid_name(&self) -> bool {
         self.name == clean_name(&self.name)
+    }
+
+    pub(super) fn valid_color(&self) -> bool {
+        self.color.is_none_or(|c| usize::from(c) < theme::MARKS.len())
+    }
+
+    pub(super) fn color(&self) -> u32 {
+        theme::MARKS[usize::from(self.color.unwrap_or_default()) % theme::MARKS.len()]
     }
 
     pub(super) fn label(&self, index: usize) -> String {
@@ -110,11 +122,18 @@ impl<T: Copy> Frame<T> {
             layout: self.layout,
             widths: self.widths.clone(),
             collapsed: self.collapsed,
+            color: self.color,
         })
     }
 }
 
 impl BrowserPane {
+    /// Adds a frame, in the color fewest others have unless it has its own.
+    pub(super) fn push_frame(&mut self, mut frame: Frame<u32>) {
+        frame.color.get_or_insert_with(|| theme::next_mark(self.frames.iter().filter_map(|f| f.color)));
+        self.frames.push(frame);
+    }
+
     pub(super) fn frame_of(&self, id: u32) -> Option<usize> {
         self.frames.iter().position(|f| f.tabs.contains(&id))
     }
@@ -300,9 +319,9 @@ impl BrowserPane {
             .py_1()
             .rounded_t_md()
             .border_t_2()
-            .border_color(rgb(theme::ACCENT))
+            .border_color(rgb(frame.color()))
             .text_xs()
-            .bg(rgb(if active { theme::JOINED_ACTIVE } else { theme::JOINED }))
+            .bg(rgb(theme::wash(frame.color(), active)))
             .text_color(rgb(theme::FG))
             .drag_over::<TabDrag>(move |s, drag, _, _| drop_style(s, &members, drag.id))
             .on_drop(cx.listener(move |this, drag: &TabDrag, _, cx| this.move_to_frame(drag.id, focus, cx)))
@@ -334,7 +353,7 @@ impl BrowserPane {
                             this.activate(i, cx);
                         }
                     }))
-                    .child(div().flex_none().text_color(rgb(theme::ACCENT)).child(format!("◫ {}", index + 1)))
+                    .child(div().flex_none().text_color(rgb(frame.color())).child(format!("◫ {}", index + 1)))
                     .when(!frame.name.is_empty(), |d| d.child(div().max_w(px(100.)).truncate().child(frame.name.clone())))
                     .children(tabs().map(|t| t.icon())),
             )
@@ -426,7 +445,7 @@ impl BrowserPane {
                 .child(div().max_w(px(160.)).truncate().child(label))
                 .child(
                     div()
-                        .text_color(rgb(theme::ACCENT))
+                        .text_color(rgb(frame.color()))
                         .child("•".repeat(frame.tabs.len().min(MAX_SPLIT))),
                 )
                 .on_mouse_down(
@@ -492,8 +511,8 @@ impl BrowserPane {
                         .py_1()
                         .rounded_md()
                         .cursor_pointer()
-                        .text_color(rgb(theme::ACCENT))
-                        .hover(|s| s.bg(rgb(theme::HOVER)))
+                        .text_color(rgb(theme::MUTED))
+                        .hover(|s| s.bg(rgb(theme::HOVER)).text_color(rgb(theme::FG)))
                         .child("+ New frame")
                         .on_click(cx.listener(|this, _, _, cx| {
                             if let Err(reason) = this.new_frame(cx) {

@@ -10,6 +10,17 @@ impl BrowserPane {
         cx.notify();
     }
 
+    /// Opens find with `words` and scrolls to where the page says them.
+    pub fn show_text(&mut self, words: &str, cx: &mut Context<Self>) {
+        self.show_page(cx);
+        self.find_open = true;
+        self.find_input.update(cx, |i, cx| i.set_text(words, cx));
+        if let Some(v) = self.view() {
+            v.find(words, true, false);
+        }
+        cx.notify();
+    }
+
     pub(super) fn close_find(&mut self, cx: &mut Context<Self>) {
         self.find_open = false;
         if let Some(v) = self.view() {
@@ -116,7 +127,7 @@ impl BrowserPane {
     }
 
     pub(super) fn toolbar(&self, cx: &mut Context<Self>) -> impl IntoElement {
-        let nav = |button: gpui::Stateful<gpui::Div>, label: &'static str, enabled: bool| {
+        let nav = |button: gpui::Stateful<gpui::Div>, label: gpui::AnyElement, enabled: bool| {
             button
                 .w(px(28.))
                 .h(px(28.))
@@ -137,15 +148,15 @@ impl BrowserPane {
             .min_w(px(0.))
             .items_center()
             .gap_1()
-            .child(self.history_button(nav(self.icons.button("back", "Back", cx), "←", self.chrome.can_go_back), true, cx))
+            .child(self.history_button(nav(self.icons.button("back", "Back", cx), "←".into_any_element(), self.chrome.can_go_back), true, cx))
             .child(self.history_button(
-                nav(self.icons.button("forward", "Forward", cx), "→", self.chrome.can_go_forward),
+                nav(self.icons.button("forward", "Forward", cx), "→".into_any_element(), self.chrome.can_go_forward),
                 false,
                 cx,
             ))
             .child(nav(
                 self.icons.button("reload", if loading { "Stop loading" } else { "Reload" }, cx),
-                if loading { "✕" } else { "↻" },
+                if loading { "✕".into_any_element() } else { tab_icons::unibrow(!self.tabs.is_empty()).into_any_element() },
                 !self.tabs.is_empty(),
             )
             .on_click(cx.listener(

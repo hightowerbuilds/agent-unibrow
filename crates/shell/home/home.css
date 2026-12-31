@@ -1,8 +1,11 @@
+@font-face { font-family: Lato; src: url("/fonts/lato.ttf"); }
+@font-face { font-family: Lato; font-weight: 600 700; src: url("/fonts/lato-bold.ttf"); }
+@font-face { font-family: "JetBrains Mono"; src: url("/fonts/jetbrains-mono.ttf"); }
 :root {
   --bg: #101010;
   --pane: #191919;
   --raised: #242424;
-  --rule: #3b5d4e;
+  --rule: #343434;
   --fg: #f2f2f2;
   --muted: #c2c2c2;
   --accent: #68e7ac;
@@ -13,7 +16,7 @@
 html, body { margin: 0; background: var(--bg); color: var(--fg); }
 body {
   min-height: 100vh;
-  font: 15px/1.5 system-ui, -apple-system, "Segoe UI", sans-serif;
+  font: 15px/1.5 Lato, system-ui, sans-serif;
 }
 main { max-width: 860px; margin: 0 auto; padding: 56px 16px 64px; display: grid; grid-template-columns: 1fr 1fr; column-gap: 28px; align-content: start; }
 main > * { grid-column: 1 / -1; min-width: 0; }
@@ -48,7 +51,7 @@ button.small[disabled] { opacity: 0.6; cursor: default; }
 .cards b { color: var(--fg); font-weight: 600; }
 .cards span { color: var(--muted); font-size: 14px; }
 .shortcuts { display: grid; grid-template-columns: max-content 1fr; gap: 4px 16px; margin: 0; }
-.shortcuts dt { font-family: ui-monospace, monospace; color: var(--accent); }
+.shortcuts dt { font-family: "JetBrains Mono", ui-monospace, monospace; color: var(--accent); }
 .shortcuts dd { margin: 0; color: var(--muted); }
 .visually-hidden { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); }
 .rows { list-style: none; padding: 0; margin: 0; display: grid; gap: 2px; }
@@ -80,7 +83,7 @@ section[hidden] { display: none; }
 .back { margin: 0 0 8px; }
 .back a, .more a { color: var(--accent); text-decoration: none; }
 .pagetitle { text-align: left; }
-.facts code, .json { font-family: ui-monospace, monospace; font-size: 13px; color: var(--fg); word-break: break-all; }
+.facts code, .json { font-family: "JetBrains Mono", ui-monospace, monospace; font-size: 13px; color: var(--fg); word-break: break-all; }
 .json { background: var(--raised); border: 0; border-radius: 8px; padding: 10px 12px; overflow-x: auto; margin: 0; white-space: pre-wrap; }
 .buttons { display: flex; gap: 6px; flex-wrap: wrap; }
 .guide { list-style: none; padding: 0; margin: 0; display: grid; grid-template-columns: repeat(auto-fit, minmax(170px, 1fr)); gap: 8px; }

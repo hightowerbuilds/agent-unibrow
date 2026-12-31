@@ -60,7 +60,7 @@ impl Session {
                 && f.tabs.contains(&f.focused)
                 && (!f.tabs.contains(&self.active) || (f.tabs == self.split && f.focused == self.active))
                 && f.tabs.iter().all(|&i| i < self.urls.len() && seen.insert(i))
-                && f.widths.valid() && f.valid_name()
+                && f.widths.valid() && f.valid_name() && f.valid_color()
         })
     }
 
@@ -156,7 +156,7 @@ impl BrowserPane {
                 if frame.tabs == state.split {
                     self.selected_frame = self.frames.len();
                 }
-                self.frames.push(frame.remap(|i| ids.get(i).copied()).ok_or("Invalid saved frame.")?);
+                self.push_frame(frame.remap(|i| ids.get(i).copied()).ok_or("Invalid saved frame.")?);
             }
         } else if (2..=MAX_SPLIT).contains(&state.split.len()) {
             let panes = state.split.iter().map(|&i| ids.get(i).copied()).collect::<Option<Vec<_>>>();
@@ -176,7 +176,7 @@ fn saved_frames_validate_membership_focus_and_widths() {
         "active": 1, "split": [0, 1],
         "frames": [
             {"tabs": [0, 1], "focused": 1, "name": "Research 📚", "layout": "Columns", "widths": {"2": [0.35]}},
-            {"tabs": [3, 2], "focused": 2, "layout": "Rows", "widths": {}, "collapsed": true}
+            {"tabs": [3, 2], "focused": 2, "layout": "Rows", "widths": {}, "collapsed": true, "color": 2}
         ]
     });
     let decode = |value: &serde_json::Value| serde_json::from_value::<Session>(value.clone()).unwrap();
@@ -185,12 +185,14 @@ fn saved_frames_validate_membership_focus_and_widths() {
     assert_eq!(saved.frames[0].name, "Research 📚");
     assert!(saved.frames[1].name.is_empty());
     assert!(!saved.frames[0].collapsed && saved.frames[1].collapsed);
+    assert_eq!((saved.frames[0].color, saved.frames[1].color), (None, Some(2)));
     let encoded = serde_json::to_string(&saved).unwrap();
     assert_eq!(encoded.matches("collapsed").count(), 1);
     assert_eq!(serde_json::from_str::<Session>(&encoded).unwrap().frames, saved.frames);
     for (path, invalid) in [
         ("/frames/0/name", serde_json::json!("x".repeat(49))),
         ("/frames/0/name", serde_json::json!("two\nlines")),
+        ("/frames/1/color", serde_json::json!(4)),
         ("/frames/1/tabs/0", serde_json::json!(0)),
         ("/frames/0/focused", serde_json::json!(0)),
         ("/frames/1/layout", serde_json::json!("Grid")),

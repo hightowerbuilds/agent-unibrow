@@ -27,7 +27,7 @@ scripts/beam unibrow.browse https://example.com/ https://example.org/
 | Add or remove a pane | Ctrl+click a tab or use the split control |
 | Focus chat or stop a running request | Alt+1 or Escape |
 | Take control of the page from the agent | Alt+T |
-| View history, watched sites or trace | Alt+2, Alt+3 or Alt+4 |
+| View history, Jev or trace | Alt+2, Alt+3 or Alt+4 |
 | Open saved files in the file manager | Home → Settings and files → Open saved files |
 | Open Studio | Alt+6 |
 | Open Settings | Alt+7 |
@@ -60,11 +60,12 @@ The configuration paths above follow `XDG_CONFIG_HOME` when set. The first launc
 
 | Where | What you can do |
 | --- | --- |
-| Models → Chat | Talk to the active model, change models and review approvals. |
-| Models → Jev learning | Add a focus site, start learning or inspect playbooks and past actions with **View**. The ◎ Focus toolbar button adds the same kind of site. Normal chat requests include this list. |
+| Models → Jev | Have the decision model find an answer on the open page, check the page, pick a link, or decide between options. |
+| Models → LLM | Talk to the active model, change models and review approvals. |
+| Models → Jev → Learned sites | Add a focus site, start learning or inspect playbooks and past actions with **View**. The ◎ Focus toolbar button adds the same kind of site. Normal chat requests include this list. |
 | Models → Permissions | Set strict reads, action scope and purchase warnings. The agent harness enforces these settings across models in this profile. |
-| Focus → Watched sites | Manage scheduled checks. **Watch this page** starts a draft in Chat when a web page is open and the input is empty. Finish the request and send it to create a watch. |
-| Focus → Bookmarks | Open or remove saved pages. Use ☆ in the toolbar to save one. |
+| Models → Jev → Watched sites | Manage scheduled checks. **Watch this page** starts a draft in Chat when a web page is open and the input is empty. Finish the request and send it to create a watch. |
+| Models → Jev → Bookmarks | Open or remove saved pages. Use ☆ in the toolbar to save one. |
 | Studio | Record a page, design a Garble voice, narrate a saved clip or ask for a narrated walkthrough. |
 | Settings → Credentials | Manage saved website logins. |
 | Settings → Preferences | Manage draft recovery and all remembered site permissions. |

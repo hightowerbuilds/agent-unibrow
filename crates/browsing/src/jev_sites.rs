@@ -74,7 +74,7 @@ pub struct JevSite {
     pub site: String,
     pub status: String,
     pub skills: JevSkills,
-    /// How learning went, step by step, for the Focus tab.
+    /// How learning went, step by step, for the site's view.
     pub log: Vec<String>,
     pub updated: i64,
     /// Requests about the site go to Jev. Off keeps what was learned.

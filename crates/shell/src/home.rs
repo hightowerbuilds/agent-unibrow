@@ -309,7 +309,7 @@ const LIGHT: [(&str, u32); 9] = [
     ("warn", 0xa15c00),
     ("error", 0xc0392b),
 ];
-/// The accent on light pages: the app's emerald, darker so it reads on white.
+/// The accent on light pages: the app's green, darker so it reads on white.
 const LIGHT_ACCENT: u32 = 0x087049;
 
 /// `/theme.css`: the shell's palette (`theme.rs`), so the page matches the
@@ -494,7 +494,7 @@ pub fn publish(status: Status) {
     }
 }
 
-/// The line under a focus site about Jev, shared by Models › Jev learning and the
+/// The line under a focus site about Jev, shared by Models › Jev and the
 /// home page: learning progress, ready (and what it can do), off, failed.
 pub fn jev_line(progress: Option<&str>, learned: Option<&JevSite>) -> Option<String> {
     match (progress, learned) {
@@ -684,6 +684,9 @@ impl AppPages for Home {
                 None => Page::not_found(),
             },
             "/home.css" => Page::ok("text/css", asset("home.css", CSS).as_bytes()),
+            "/fonts/lato.ttf" => Page::ok("font/ttf", crate::theme::LATO),
+            "/fonts/lato-bold.ttf" => Page::ok("font/ttf", crate::theme::LATO_BOLD),
+            "/fonts/jetbrains-mono.ttf" => Page::ok("font/ttf", crate::theme::JETBRAINS_MONO),
             "/home.js" => Page::ok("text/javascript", asset("home.js", JS).as_bytes()),
             "/favicon.svg" => Page::ok("image/svg+xml", asset("favicon.svg", ICON).as_bytes()),
             "/settings" => Page::ok("text/html", asset("settings.html", SETTINGS).replace("{{TOKEN}}", token())),

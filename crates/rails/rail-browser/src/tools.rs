@@ -345,7 +345,10 @@ use app_pages_guard::*;
 pub(crate) use downloads::file_stamp;
 use keys::*;
 pub use extract::watch_value;
-pub use jev_sites::{Handled, PageAnswer, PageStatus, handle as jev_handle, learn as jev_learn, site_words as jev_site_words};
+pub use jev_sites::{
+    Handled, PageAnswer, PageStatus, Pick, Task as JevTask, ask as jev_ask, handle as jev_handle, learn as jev_learn,
+    site_words as jev_site_words,
+};
 
 pub use playbooks::{Decider, Decision, WordMatch};
 

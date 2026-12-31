@@ -1,4 +1,4 @@
-//! Models › Jev learning. Preferred sites, learning progress and site details.
+//! Models › Jev › Learned sites. Preferred sites, learning progress and site details.
 
 use super::*;
 
@@ -188,7 +188,7 @@ impl Shell {
                         div()
                             .text_xs()
                             .text_color(rgb(theme::MUTED))
-                            .child("Your agent sees these sites in normal chats. Learn lets Jev explore a site."),
+                            .child("Learn lets Jev explore a site, so you can ask it to search or check prices there. LLM chats see these sites too."),
                     )
                     .children(current_site.map(|site| {
                         let label = if current_title.is_empty() {
@@ -259,7 +259,7 @@ impl Shell {
                     .items_center()
                     .gap_2()
                     .child(
-                        Self::small_button("site-view-back".into(), "← Jev learning", false).on_click(cx.listener(
+                        Self::small_button("site-view-back".into(), "← Learned sites", false).on_click(cx.listener(
                             |this, _, _, cx| {
                                 this.site_view = None;
                                 cx.notify();
@@ -296,7 +296,7 @@ impl Shell {
             (None, Some(j)) => {
                 let status = match (j.status.as_str(), j.enabled) {
                     ("ready", true) => format!("Ready: {}", j.skills.abilities().join(" · ")),
-                    ("ready", false) => "Jev is off. Requests go to your selected model.".to_string(),
+                    ("ready", false) => "Jev is off for this site.".to_string(),
                     _ => "Learning failed".to_string(),
                 };
                 col = col.child(div().text_sm().text_color(rgb(theme::FG)).child(status));

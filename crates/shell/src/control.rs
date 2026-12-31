@@ -249,7 +249,7 @@ impl Shell {
         }
         self.chat.reviewed = self.preview.take().unwrap();
         let text = self.chat.reviewed.instruction();
-        self.prepare_message(share::Request { display: Some(text.clone()), text, page: None, site: None }, cx);
+        self.prepare_message(share::Request { display: Some(text.clone()), text, page: None }, cx);
         self.scroll_to_bottom();
         cx.notify();
     }

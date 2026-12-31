@@ -29,7 +29,7 @@ impl Shell {
             .rev()
             .take_while(|e| !(e.kind == Kind::Info && e.summary == "Trial outcome"))
             .any(|e| e.kind == Kind::User);
-        let message = if self.chat.busy || self.jev.pending.is_some() {
+        let message = if self.chat.busy || self.jev.browsing() {
             "Wait for the current task to finish before recording an outcome."
         } else if let Some(detail) = outcome(text, &site) {
             if !has_request {

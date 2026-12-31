@@ -91,6 +91,7 @@ fn name_box(name: SharedString, selector: &'static str) -> Div {
         .rounded_md()
         .bg(rgb(theme::RAISED))
         .shadow_md()
+        .font_family(theme::SANS)
         .text_xs()
         .text_color(rgb(theme::FG))
         .whitespace_nowrap()

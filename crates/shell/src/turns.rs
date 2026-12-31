@@ -42,8 +42,9 @@ impl Shell {
             self.chat.trace.push(Kind::Info, "Private information hidden before sending", None);
         }
         let text = filtered;
-        if self.jev.pending.is_some() {
-            self.notice("Jev is still on your last request. One moment.".into());
+        if self.jev.browsing() {
+            self.notice("Jev is using the open page. One moment.".into());
+            self.input.update(cx, |i, cx| i.set_text(&text, cx));
             cx.notify();
             return;
         }
@@ -80,11 +81,6 @@ impl Shell {
                 return;
             }
         }
-        if !self.chat.busy && translation_request.is_none() && let Some(site) = self.jev_route(&text, cx) {
-            let page = self.chat.browser.read(cx).location().0;
-            self.prepare_message(share::Request { display: Some(text.clone()), text, site: Some(site), page: Some(page) }, cx);
-            return;
-        }
         if self.chat.agent.is_none() {
             return;
         }
@@ -108,18 +104,18 @@ impl Shell {
         self.chat_list_open = false;
         let page = translation_request.as_ref().map(|_| self.chat.browser.read(cx).location().0);
         self.prepare_message(
-            share::Request { display: Some(text.clone()), text: translation_request.unwrap_or(text), page, site: None },
+            share::Request { display: Some(text.clone()), text: translation_request.unwrap_or(text), page },
             cx,
         );
     }
 
     /// Retry or continue a message already in the chat.
     pub(super) fn send_to_agent(&mut self, text: String, cx: &mut Context<Self>) {
-        self.prepare_message(share::Request { text, display: None, page: None, site: None }, cx);
+        self.prepare_message(share::Request { text, display: None, page: None }, cx);
     }
 
     pub(super) fn prepare_message(&mut self, request: share::Request, cx: &mut Context<Self>) {
-        let broad = self.chat.pending_recap.is_some() || !self.chat.jev_context.is_empty() || request.page.is_some();
+        let broad = self.chat.pending_recap.is_some() || request.page.is_some();
         if !self.strict_reads() && broad && test_hooks::var("UNIBROW_TEST_SHARE").is_none() {
             self.recap_preview = Some(request);
             self.share_scroll = ScrollHandle::new();
@@ -137,7 +133,7 @@ impl Shell {
     }
 
     pub(super) fn confirm_message(&mut self, request: share::Request, cx: &mut Context<Self>) {
-        let share::Request { display, text, page, site } = request;
+        let share::Request { display, text, page } = request;
         if page.as_ref().is_some_and(|url| self.chat.browser.read(cx).location().0 != *url) {
             self.notice("The page changed. Review the request again.".into());
             self.input.update(cx, |i, cx| i.set_text(display.as_ref().unwrap_or(&text), cx));
@@ -151,11 +147,7 @@ impl Shell {
             self.chat.trace.push(Kind::User, summary, Some(shown.clone()));
             self.push(ItemKind::User, shown);
         }
-        if let Some(site) = site {
-            self.start_jev_request(site, text, page.unwrap_or_default(), cx);
-        } else {
-            self.dispatch_message(text, cx);
-        }
+        self.dispatch_message(text, cx);
         self.scroll_to_bottom();
         cx.notify();
     }
@@ -205,12 +197,6 @@ impl Shell {
             message = format!(
                 "[Since your last reply, the user undid some of your file changes:]\n{}\n[End.]\n\n{message}",
                 lines.join("\n")
-            );
-        }
-        if !self.chat.jev_context.is_empty() {
-            message = format!(
-                "[The app answered these on its own with Jev, before this message:]\n{}\n[End.]\n\n{message}",
-                std::mem::take(&mut self.chat.jev_context).join("\n")
             );
         }
         if let Some(recap) = self.chat.pending_recap.take() {
@@ -338,20 +324,8 @@ impl Shell {
             self.chat.trace.push(Kind::User, format!("Interrupt: {}", first_line(&text)), Some(text));
             self.chat.interrupt_unsent += 1;
         }
-        // Jev can't be interrupted mid-request: stop it and send what's
-        // queued to the agent straight away.
-        if self.jev.pending.is_some() {
-            self.stop_agent("Stopped.", cx);
-            let queued = self.queued_steering();
-            self.chat.interrupt_unsent = 0;
-            if !queued.is_empty() {
-                if self.chat.agent.is_some() {
-                    self.mark_steered(queued.len(), SteerState::Delivered);
-                    self.send_to_agent(queued.join("\n\n"), cx);
-                } else {
-                    self.mark_steered(queued.len(), SteerState::NotSent);
-                }
-            }
+        if self.jev.browsing() {
+            self.stop_jev(cx);
             return;
         }
         if self.queued_steering().is_empty() {
@@ -387,13 +361,8 @@ impl Shell {
             self.end_order("Stopped. No purchase.".into(), cx);
             return;
         }
-        // Jev's request: its answer is dropped when it arrives.
-        if self.jev.pending.take().is_some() {
-            self.chat.routes.finish("stopped", &serde_json::Value::Null);
-            self.push(ItemKind::System, "Stopped.".into());
-            self.chat.trace.push(Kind::Info, "Stopped Jev's request".to_string(), None);
-            self.set_busy(false, "", cx);
-            cx.notify();
+        if self.jev.browsing() {
+            self.stop_jev(cx);
             return;
         }
         if self.chat.stopping {

@@ -5,11 +5,10 @@ use super::{Shell, chat_view, theme};
 use gpui::{Context, div, prelude::*, px, rgb};
 use trace::Kind;
 
-/// A message on its way to the agent or to Jev.
+/// A message on its way to the agent.
 pub(super) struct Request {
     pub text: String,
     pub display: Option<String>,
-    pub site: Option<browsing::jev_sites::JevSite>,
     pub page: Option<String>,
 }
 
@@ -37,15 +36,8 @@ impl Shell {
             .line_height(px(18.))
             .overflow_y_scroll()
             .track_scroll(&self.share_scroll);
-        let recipient = if let Some(site) = &request.site {
-            details = details.child(div().child(format!(
-                "Your question and page or search results from {}. No chat history, visits or attachments.",
-                site.site
-            )));
-            "Jev".to_owned()
-        } else {
-            let count = self.chat.pending_recap.as_deref().unwrap_or_default().chars().count()
-                + self.chat.jev_context.iter().map(|t| t.chars().count()).sum::<usize>();
+        let recipient = {
+            let count = self.chat.pending_recap.as_deref().unwrap_or_default().chars().count();
             details =
                 details
                     .when(count > 0, |d| {

@@ -903,9 +903,10 @@ impl BrowserPane {
                 let agents = agent_tab == Some(t.id);
                 let frame = self.frame_of(id);
                 let paned = frame.is_some();
+                let color = frame.map_or(theme::ACCENT, |f| self.frames[f].color());
                 let background = match (paned, active) {
-                    (true, true) => theme::JOINED_ACTIVE,
-                    (true, false) => theme::JOINED,
+                    (true, true) => theme::wash(color, true),
+                    (true, false) => theme::wash(color, false),
                     (false, true) => theme::RAISED,
                     (false, false) => theme::BG,
                 };
@@ -951,9 +952,9 @@ impl BrowserPane {
                     .text_xs()
                     .bg(rgb(background))
                     .text_color(rgb(if active || paned { theme::FG } else { theme::MUTED }))
-                    .when(agents || paned, |d| d.border_t_2().border_color(rgb(theme::ACCENT)))
+                    .when(agents || paned, |d| d.border_t_2().border_color(rgb(color)))
                     .when(!agents && !paned, |d| d.pt(px(6.)))
-                    .when(!active, |d| d.cursor_pointer().hover(move |s| s.bg(rgb(if paned { theme::JOINED_ACTIVE } else { theme::RAISED }))))
+                    .when(!active, |d| d.cursor_pointer().hover(move |s| s.bg(rgb(if paned { theme::wash(color, true) } else { theme::RAISED }))))
                     .on_mouse_down(MouseButton::Right, cx.listener(move |this, ev: &MouseDownEvent, window, cx| {
                         cx.stop_propagation();
                         window.focus(&this.page_focus);
@@ -984,7 +985,7 @@ impl BrowserPane {
                             .px_1()
                             .rounded_sm()
                             .cursor_pointer()
-                            .text_color(rgb(theme::ACCENT))
+                            .text_color(rgb(color))
                             .hover(|s| s.bg(rgb(theme::HOVER)))
                             .on_click(cx.listener(move |this, _, _, cx| {
                                 cx.stop_propagation();

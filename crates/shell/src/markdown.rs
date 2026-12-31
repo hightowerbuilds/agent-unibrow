@@ -16,6 +16,7 @@ pub struct Style {
     pub italic: bool,
     pub code: bool,
     pub link: bool,
+    pub heading: bool,
 }
 
 /// Text to draw, the styled parts of it (in order, never overlapping) and
@@ -70,7 +71,7 @@ pub fn render(raw: &str) -> Styled {
         let indent = &line[..line.len() - body.len()];
         let hashes = body.bytes().take_while(|b| *b == b'#').count();
         if (1..=6).contains(&hashes) && body[hashes..].starts_with(' ') {
-            inline(body[hashes..].trim(), Style { bold: true, ..Default::default() }, &mut out);
+            inline(body[hashes..].trim(), Style { bold: true, heading: true, ..Default::default() }, &mut out);
         } else if let Some(item) = ["- ", "* ", "+ "].iter().find_map(|m| body.strip_prefix(m)) {
             out.push(indent, Style::default());
             out.push("• ", Style::default());
@@ -236,10 +237,10 @@ fn inline(src: &str, style: Style, out: &mut Styled) {
 mod tests {
     use super::*;
 
-    const BOLD: Style = Style { bold: true, italic: false, code: false, link: false };
-    const ITALIC: Style = Style { bold: false, italic: true, code: false, link: false };
-    const CODE: Style = Style { bold: false, italic: false, code: true, link: false };
-    const LINK: Style = Style { bold: false, italic: false, code: false, link: true };
+    const BOLD: Style = Style { bold: true, italic: false, code: false, link: false, heading: false };
+    const ITALIC: Style = Style { bold: false, italic: true, code: false, link: false, heading: false };
+    const CODE: Style = Style { bold: false, italic: false, code: true, link: false, heading: false };
+    const LINK: Style = Style { bold: false, italic: false, code: false, link: true, heading: false };
 
     /// The styled pieces of the drawn text.
     fn pieces(s: &Styled) -> Vec<(&str, Style)> {
@@ -286,7 +287,7 @@ mod tests {
     fn headings_bullets_and_fenced_code() {
         let s = render("## Options\n- **Blue**, $20\n  * nested\n1. first\n\n```sh\ncargo test **x**\n```\nDone");
         assert_eq!(s.text, "Options\n• Blue, $20\n  • nested\n1. first\n\ncargo test **x**\nDone");
-        assert_eq!(pieces(&s), [("Options", BOLD), ("Blue", BOLD), ("cargo test **x**", CODE)]);
+        assert_eq!(pieces(&s), [("Options", Style { heading: true, ..BOLD }), ("Blue", BOLD), ("cargo test **x**", CODE)]);
         // A fence still open (the reply is streaming) is code to the end.
         let open = render("Run:\n```\nls -la");
         assert_eq!((open.text.as_str(), pieces(&open)), ("Run:\nls -la", vec![("ls -la", CODE)]));

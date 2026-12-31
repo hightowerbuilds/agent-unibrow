@@ -1,4 +1,4 @@
-//! Focus shows scheduled page watches and bookmarks.
+//! Models › Jev's scheduled page watches and bookmarks.
 
 use super::*;
 
@@ -110,7 +110,7 @@ impl Shell {
                                 .text_xs()
                                 .text_color(rgb(theme::MUTED))
                                 .child(if sites.is_empty() {
-                                    "Ask in Models → Chat to watch a page."
+                                    "Ask in Models → LLM to watch a page."
                                 } else {
                                     "Page alerts"
                                 }),

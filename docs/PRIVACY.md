@@ -60,7 +60,9 @@ When you request a CSV quote, the current profile keeps the supplier URL, item n
 
 The [order shortcuts](REPEAT_WORKFLOWS.md#w4--check-an-order-or-prepare-a-reorder) read the open Focus page locally. The order number and result appear in the chat. Approved proposals are recorded in action history. Strict reads allows only the status shortcut. An order watch stores the URL, order number, latest value and check times. It revisits that URL with the profile's browser session while the app runs. Notifications can show the order number, status, source and time. Use Pause or Stop in Watches to suspend or remove it. Removing a Focus site does not delete a watch.
 
-The recent request summary under Models → Jev learning → View keeps counts, timing, route labels and reported usage in window memory. Conversation and trace retention are separate.
+Questions asked in Models → Jev go to TypeSafe, the provider of Jev. **Find** and **Check** send the open page's visible text, and **Pick** sends the text of its visible links and what is next to them, each time you press them. **Decide** sends only what you type. Naming a learned site can send search results or a product page from it. Questions and answers on that page stay in window memory. The local trace keeps the answers.
+
+The recent request summary under Models → Jev → Learned sites → View keeps counts, timing, route labels and reported usage in window memory. Conversation and trace retention are separate.
 
 ### Local ad profile
 

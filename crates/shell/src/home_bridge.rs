@@ -95,7 +95,7 @@ impl Shell {
                     }
                     _ => {
                         self.site_view = site.filter(|s| self.store.is_focused(s));
-                        self.tab = if self.site_view.is_some() { SidebarTab::Jev } else { SidebarTab::Focus };
+                        self.tab = if self.site_view.is_some() { SidebarTab::Jev } else { SidebarTab::Watches };
                     }
                 }
                 Ok(format!("showed {tab}"))

@@ -304,10 +304,10 @@ impl BrowserPane {
             for &id in &ids {
                 self.split_forget(id);
             }
-            self.frames.push(frames::Frame {
+            self.push_frame(frames::Frame {
                 name: String::new(),
                 layout: layout.unwrap_or(self.layouts[ids.len() - 2]),
-                focused: ids[0], tabs: ids, widths: Widths::default(), collapsed: false,
+                focused: ids[0], tabs: ids, widths: Widths::default(), collapsed: false, color: None,
             });
         }
         self.focus_frame_tab(self.tabs[first].id);
@@ -559,7 +559,7 @@ impl BrowserPane {
             .flex().items_center().justify_center()
             .cursor(gpui::CursorStyle::ResizeLeftRight)
             .bg(rgb(theme::PANE)).hover(|s| s.bg(rgb(theme::JOINED_ACTIVE)))
-            .child(div().w(px(3.)).h(px(36.)).rounded_full().bg(rgb(theme::ACCENT)))
+            .child(div().w(px(3.)).h(px(36.)).rounded_full().bg(rgb(self.frames.get(self.selected_frame).map_or(theme::ACCENT, |f| f.color()))))
             .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
             .on_drag(divider, |_, _, _, cx| cx.new(|_| crate::sidebar_width::Ghost))
             .on_click(cx.listener(move |this, ev: &gpui::ClickEvent, _, cx| {
@@ -573,6 +573,7 @@ impl BrowserPane {
 
     /// The panes of the split shown: each a header and the tab's page.
     pub(super) fn split_panes(&self, cx: &mut Context<Self>) -> Vec<AnyElement> {
+        let color = self.frames.get(self.selected_frame).map_or(theme::ACCENT, |f| f.color());
         self.split_cells()
             .into_iter()
             .flat_map(|(i, c)| {
@@ -596,10 +597,10 @@ impl BrowserPane {
                     .pl_2()
                     .pr_1()
                     .text_xs()
-                    .bg(rgb(if focused { theme::JOINED_ACTIVE } else { theme::JOINED }))
+                    .bg(rgb(theme::wash(color, focused)))
                     .text_color(rgb(if focused { theme::FG } else { theme::MUTED }))
                     .border_b_2()
-                    .border_color(rgb(if focused { theme::ACCENT } else { theme::JOINED }))
+                    .border_color(rgb(if focused { color } else { theme::wash(color, false) }))
                     .cursor_pointer()
                     .on_mouse_down(MouseButton::Left, |_, _, cx| cx.stop_propagation())
                     .on_click(cx.listener(move |this, _, _, cx| {

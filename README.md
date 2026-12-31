@@ -83,7 +83,7 @@ chat marked as waiting to review a request. These panes share your signed-in
 accounts and files. Only the foreground tabs reopen after a restart.
 
 When a message needs a sharing decision, a panel above the chat input shows
-the destination (Jev or the selected model) and what will be shared. Scroll
+the selected model and what will be shared. Scroll
 the details as needed. **Send** and **Cancel** stay visible. Cancel restores
 your message for editing.
 
@@ -208,15 +208,27 @@ HTML pages created with `page_save`), `Chats` (Markdown exports) and `Files` (wh
 agent can create new files without asking). The agent can save screenshots with
 passwords and card numbers masked.
 
-**Pop out** (⤢ at the top of the sidebar, or Ctrl+Shift+B) turns the sidebar into a tab in
-the tab strip, next to your web tabs, with chat, history and the rest at full size; the
-Sidebar tab's × returns it to the selected sidebar layout.
+**Jev** has its own page under **Models**, next to **LLM**. Jev is a decision model: it
+picks an answer and says how sure it is, and doesn't write prose. On an open website it
+offers four jobs, each with examples to tap. **Find** quotes the part of the page that answers
+a question, and **Show on page** scrolls to it. **Check** says how likely the page is to want
+money or personal details, charge again later, rush you or be a scam. **Pick** chooses the
+links that best fit what you want. **Decide** chooses between options you type, or yes and no,
+and reads no page. Percentages are Jev's estimate and can be wrong. **Learned sites** holds the sites it can search and check prices on, with **Watched sites** and **Bookmarks**
+next to it. Chats under
+LLM are always answered by the model on their tab.
+
+**Pop out** (the diagonal arrows at the top of the sidebar, or Ctrl+Shift+B) turns the sidebar into a tab in
+the tab strip, next to your web tabs, with every open chat side by side. Drag the strip between
+two chats to resize them, double-click it to make them all equal, and click a chat to write in
+it. Chats that are working keep updating in their columns. History and the rest open there too.
+The Sidebar tab's × returns it to the selected sidebar layout.
 
 **Change log**: every file the agent changes is kept with the message that asked for it.
 A strip after each reply lists the changes with Undo, and History → Changes shows all of
 them and which chat made each (undo only touches files still as the agent left them).
 Playbooks keep their earlier versions too: saving one again, or removing it, keeps the old
-steps, and the site's view in Models → Jev learning can restore any version.
+steps, and the site's view in Models → Jev → Learned sites can restore any version.
 
 **Decision gate**: with a Jev key saved (see Focus sites below), every click, Enter and
 submit is first judged by Jev in about a tenth of a second: would it pay now, send or
@@ -273,7 +285,7 @@ Use **Join group** or Ctrl+click to add pages, up to five per frame.
 - To choose both pages yourself, select an ungrouped tab and Ctrl+click
   another ungrouped tab.
 - Click **Frame 1**, **Frame 2**, and so on to return to each frame's last
-  focused page. Clicking a numbered emerald tab opens its frame and focuses that tab.
+  focused page. Each frame has its own color. Clicking a numbered tab opens its frame and focuses that tab.
 - Choose **Rename** or double-click a frame label. Enter a name up to 48
   characters and press Enter. Escape cancels. Clear the field and click
   **Save** to restore the numbered label. You can also ask the agent to

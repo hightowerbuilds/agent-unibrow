@@ -36,8 +36,6 @@ pub(super) struct ChatSession {
     pub(super) pending_recap: Option<String>,
     /// The last message sent, for resending after a failed resume.
     pub(super) last_sent: Option<String>,
-    /// Requests Jev answered, for Claude's context with the next message.
-    pub(super) jev_context: Vec<String>,
     pub(super) status: SharedString,
     pub(super) busy: bool,
     pub(super) routes: routes::Routes,
@@ -83,7 +81,6 @@ impl ChatSession {
             stream_saved: Instant::now(),
             pending_recap: None,
             last_sent: None,
-            jev_context: Vec::new(),
             status: "".into(),
             busy: false,
             routes: Default::default(),
@@ -135,7 +132,7 @@ impl Shell {
             |this: &mut Self, _, _: &browser_pane::DockSidebar, cx| this.set_popped_out(false, cx),
         );
         let browsing_sub = cx.subscribe(browser, |this: &mut Self, _, _: &BrowsingChanged, cx| {
-            if matches!(this.tab, SidebarTab::History | SidebarTab::Focus | SidebarTab::Bookmarks | SidebarTab::Jev | SidebarTab::Permissions)
+            if matches!(this.tab, SidebarTab::History | SidebarTab::Watches | SidebarTab::Bookmarks | SidebarTab::Jev | SidebarTab::Permissions)
                 || (this.tab == SidebarTab::Settings && this.settings_sub == crate::settings_tab::SettingsSub::Preferences)
             {
                 cx.notify();
@@ -174,19 +171,23 @@ impl Shell {
         };
         // The whole session changes places, its stop and interrupt state
         // included, so the event is handled as that chat's own.
+        let follows = self.board.follows(id);
         chat.exchange(self);
         self.background_event = true;
         self.on_event(event, cx);
         self.background_event = false;
         chat.exchange(self);
         self.background.insert(id, chat);
+        if follows {
+            self.board.follow(id);
+        }
         cx.notify();
     }
 
     pub(super) fn can_leave_running(&self) -> bool {
         !self.chat.stopping
             && !self.chat.interrupt_pending
-            && self.jev.pending.is_none()
+            && !self.jev.browsing()
             && self.order_task.is_none()
             && !self.needs_key
             && !self.sharing()
@@ -235,11 +236,15 @@ impl Shell {
             return;
         };
         self.save_draft(cx);
+        // Each running chat has its own pages: a popped-out sidebar moves
+        // to the strip of the chat it now shows.
+        let popped = self.sidebar.popped_out;
         self.set_popped_out(false, cx);
         self.chat.browser
             .update(cx, |b, _| b.park(true));
         incoming.exchange(self);
         self.chat.browser.update(cx, |b, _| b.park(false));
+        self.set_popped_out(popped, cx);
         self.background.insert(incoming.chat_id, incoming);
         *self.watch_bridge.lock().unwrap() = self.chat.bridge.clone();
         self.sync_collection(cx);

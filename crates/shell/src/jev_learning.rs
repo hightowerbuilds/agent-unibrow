@@ -1,53 +1,228 @@
-//! Learn with Jev: sending a focus site to the Jev worker, following its
-//! progress, and saying on the site's row how it went.
+//! Models › Jev's work: questions asked of Jev directly, and learning focus
+//! sites, both done by the Jev worker. Chats never go through here: they
+//! belong to the LLM chosen for them.
 
 use super::*;
+use rail_browser::tools::{JevTask, Pick};
 
-/// The window shares one learning worker across its focus sites.
+/// Questions kept on the page. They last until the window closes.
+const KEPT: usize = 50;
+
+/// The jobs offered on the page.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(super) enum JevMode {
+    Find,
+    Check,
+    Pick,
+    Decide,
+}
+
+/// A question put to Jev, and what came of it.
+#[derive(Default)]
+pub(super) struct Exchange {
+    pub(super) asked: String,
+    pub(super) answer: String,
+    pub(super) note: String,
+    pub(super) answered: bool,
+    /// The page a quote came from, and the words that find it there.
+    pub(super) find: Option<(String, String)>,
+    /// Links Jev picked, best first.
+    pub(super) picks: Vec<Pick>,
+}
+
+pub(super) struct Pending {
+    id: u64,
+    pub(super) asked: String,
+    /// The learned site it is for, if any.
+    site: Option<String>,
+    /// The address of the page it is about.
+    page: Option<String>,
+    /// It reads or moves the open page, so the chat's agent has to wait.
+    browser: bool,
+}
+
+/// The window shares one worker across its questions and focus sites.
 pub(super) struct JevState {
     jobs: async_channel::Sender<jev_worker::Job>,
     pub(super) progress: std::collections::HashMap<String, String>,
     pub(super) notes: std::collections::HashMap<String, String>,
-    /// Request id, original question and site. A pending request keeps
-    /// this chat in the foreground until it finishes or is cancelled.
-    pub(super) pending: Option<(u64, String, String)>,
+    pub(super) pending: Option<Pending>,
+    pub(super) exchanges: Vec<Exchange>,
+    /// Why the last question wasn't sent.
+    pub(super) hint: Option<String>,
+    /// The job chosen; until then, one that suits what's open.
+    pub(super) mode: Option<JevMode>,
+    /// Learned sites are showing instead of the questions.
+    pub(super) sites_open: bool,
     next_id: u64,
 }
 
 impl JevState {
     pub(super) fn new(jobs: async_channel::Sender<jev_worker::Job>) -> Self {
-        Self { jobs, progress: Default::default(), notes: Default::default(), pending: None, next_id: 1 }
+        Self {
+            jobs,
+            progress: Default::default(),
+            notes: Default::default(),
+            pending: None,
+            exchanges: Vec::new(),
+            hint: None,
+            mode: None,
+            sites_open: false,
+            next_id: 1,
+        }
+    }
+
+    /// Whether a question is using the open page.
+    pub(super) fn browsing(&self) -> bool {
+        self.pending.as_ref().is_some_and(|p| p.browser)
+    }
+
+    fn keep(&mut self, exchange: Exchange) {
+        self.exchanges.push(exchange);
+        let extra = self.exchanges.len().saturating_sub(KEPT);
+        self.exchanges.drain(..extra);
     }
 }
 
+/// The answers to choose between, as typed: separated by commas.
+pub(super) fn split_answers(text: &str) -> Vec<String> {
+    let mut answers: Vec<String> = Vec::new();
+    for a in text.split(',').map(str::trim).filter(|a| !a.is_empty()) {
+        if !answers.iter().any(|known| known == a) && answers.len() < 50 {
+            answers.push(a.to_string());
+        }
+    }
+    answers
+}
+
 impl Shell {
-    pub(super) fn start_jev_request(
-        &mut self,
-        site: browsing::jev_sites::JevSite,
-        text: String,
-        page: String,
-        cx: &mut Context<Self>,
-    ) {
+    /// Gives Jev a job. When it can't be sent, says why under the box and
+    /// leaves the question there.
+    pub(super) fn ask_jev(&mut self, text: &str, mut task: JevTask, cx: &mut Context<Self>) -> bool {
+        let text = router::privacy::redact(text.trim());
+        if let JevTask::Decide(answers) = &mut task {
+            answers.iter_mut().for_each(|a| *a = router::privacy::redact(a));
+        }
+        let page = task.page().map(str::to_string);
+        let site = match &task {
+            JevTask::Find(_) => self.jev_route(&text, true, cx),
+            JevTask::Decide(answers) if answers.is_empty() => self.jev_route(&text, false, cx),
+            _ => None,
+        };
+        let browser = page.is_some() || site.is_some();
+        let refused = if text.is_empty() {
+            Some("Type something first, or tap an example.")
+        } else if self.jev.pending.is_some() {
+            Some("Jev is still on your last question. One moment.")
+        } else if matches!(&task, JevTask::Decide(answers) if answers.len() == 1) {
+            Some("Give at least two answers to choose between, or none.")
+        } else if page.is_some() && self.strict_reads() {
+            Some("Jev can't read pages while strict reads are on. Review Models → Permissions.")
+        } else if browser && (self.chat.busy || self.sharing() || self.preview.is_some()) {
+            Some("Your LLM chat is using the browser. Wait for it to finish, or use Decide.")
+        } else {
+            None
+        };
+        if let Some(why) = refused {
+            self.jev.hint = Some(why.into());
+            cx.notify();
+            return false;
+        }
         let id = self.jev.next_id;
-        let name = site.site.clone();
-        let job = jev_worker::Job::Handle { bridge: self.chat.bridge.clone(), id, site, text: text.clone(), page };
+        let name = site.as_ref().map(|s| s.site.clone());
+        let job = jev_worker::Job::Ask { bridge: self.chat.bridge.clone(), id, text: text.clone(), task, site };
         if self.jev.jobs.try_send(job).is_err() {
             let error = "Jev's background worker has stopped. Restart Unibrow and try again.";
             self.chat.trace.push(Kind::Error, error, None);
-            self.push(ItemKind::Error, error.into());
-            self.set_busy(false, "", cx);
-            return;
+            self.jev.hint = Some(error.into());
+            cx.notify();
+            return false;
         }
         self.jev.next_id += 1;
-        self.chat.trace.push(Kind::Info, format!("Jev handling a request on {name}"), None);
-        self.chat.routes.start(name.clone(), "Learned site");
-        self.jev.pending = Some((id, text, name));
-        self.set_busy(true, "Jev is on it…", cx);
+        self.jev.hint = None;
+        self.chat.trace.push(
+            Kind::Info,
+            match &name {
+                Some(name) => format!("Jev handling a request on {name}"),
+                None => "Jev is answering a question".into(),
+            },
+            None,
+        );
+        if let Some(name) = &name {
+            self.chat.routes.start(name.clone(), "Learned site");
+        }
+        self.jev.pending = Some(Pending { id, asked: text, site: name, page, browser });
+        if browser {
+            self.set_busy(true, "Jev is using the page…", cx);
+        }
+        self.jev_scroll.set_offset(Default::default());
+        cx.notify();
+        true
     }
 
-    /// The Jev-ready site a request is about: one it names, or the one the
-    /// page is on.
-    pub(super) fn jev_route(&self, text: &str, cx: &mut Context<Self>) -> Option<browsing::jev_sites::JevSite> {
+    /// Does the chosen job with what is typed in Models › Jev.
+    pub(super) fn ask_jev_typed(&mut self, text: String, cx: &mut Context<Self>) {
+        let mode = self.jev_mode(cx);
+        let url = self.chat.browser.read(cx).location().0;
+        let text = match (mode, site_of(&url)) {
+            (JevMode::Check, Some(site)) => format!("Check this page on {site}"),
+            _ => text,
+        };
+        let task = match mode {
+            JevMode::Decide => JevTask::Decide(split_answers(self.jev_answers.read(cx).text())),
+            JevMode::Find => JevTask::Find(url),
+            JevMode::Check => JevTask::Check(url),
+            JevMode::Pick => JevTask::Pick(url),
+        };
+        let sent = self.ask_jev(&text, task, cx);
+        if mode == JevMode::Check {
+            return;
+        }
+        self.jev_input.update(cx, |i, cx| i.set_text(if sent { "" } else { &text }, cx));
+        if sent {
+            self.jev_answers.update(cx, |i, cx| i.set_text("", cx));
+        }
+    }
+
+    /// The job showing. Without a website open only Decide has anything to
+    /// work with.
+    pub(super) fn jev_mode(&self, cx: &Context<Self>) -> JevMode {
+        if site_of(&self.chat.browser.read(cx).location().0).is_none() {
+            return JevMode::Decide;
+        }
+        self.jev.mode.unwrap_or(JevMode::Find)
+    }
+
+    /// Drops the question Jev is on; its answer is ignored when it comes.
+    pub(super) fn stop_jev(&mut self, cx: &mut Context<Self>) {
+        let Some(p) = self.jev.pending.take() else { return };
+        self.jev.keep(Exchange { asked: p.asked, answer: "Stopped.".into(), ..Default::default() });
+        self.chat.trace.push(Kind::Info, "Stopped Jev's request".to_string(), None);
+        if p.site.is_some() {
+            self.chat.routes.finish("stopped", &serde_json::Value::Null);
+        }
+        if p.browser {
+            self.set_busy(false, "", cx);
+        }
+        cx.notify();
+    }
+
+    /// The question an event is for, now over.
+    fn jev_done(&mut self, id: u64, outcome: &str, counts: rail_browser::jev::Counts, cx: &mut Context<Self>) -> Option<Pending> {
+        let p = self.jev.pending.take_if(|p| p.id == id)?;
+        if p.site.is_some() {
+            self.chat.routes.learned(outcome, counts);
+        }
+        if p.browser {
+            self.set_busy(false, "", cx);
+        }
+        self.jev_scroll.set_offset(Default::default());
+        Some(p)
+    }
+
+    /// The Jev-ready site a question is about: one it names, or the one the
+    /// included page is on.
+    fn jev_route(&self, text: &str, page: bool, cx: &mut Context<Self>) -> Option<browsing::jev_sites::JevSite> {
         if self.strict_reads() {
             return None;
         }
@@ -68,6 +243,9 @@ impl Shell {
         });
         if let Some(s) = named {
             return Some(s.clone());
+        }
+        if !page {
+            return None;
         }
         let (url, _) = self.chat.browser.read(cx).location();
         let here = site_of(&url)?;
@@ -137,7 +315,7 @@ impl Shell {
                 let line = match result {
                     Ok(abilities) => {
                         self.jev.notes.remove(&site);
-                        format!("Jev learned {site}. It can now {} there without Claude.", abilities.join(", "))
+                        format!("Jev learned {site}. Ask in Models → Jev to {} there.", abilities.join(", "))
                     }
                     Err(e) => {
                         // A missing key says how to save one; anything else can be retried.
@@ -151,56 +329,71 @@ impl Shell {
             }
             Event::Answer { id, text, calls, secs, counts } => {
                 use rail_browser::jev::{MODEL, NAME};
-                let Some((_, asked, site)) = self.jev.pending.take_if(|p| p.0 == id) else { return };
-                self.push(ItemKind::Assistant, text.clone());
-                let decisions = format!("{calls} decisions");
-                self.chat.routes.learned(NAME, counts);
-                self.push(ItemKind::Note, format!("Answered by {NAME} on {site} · {decisions} · {secs:.1} s · no Claude tokens"));
+                let Some(p) = self.jev_done(id, NAME, counts, cx) else { return };
+                let on = p.site.map(|s| format!(" on {s}")).unwrap_or_default();
                 self.chat.trace.push(
                     Kind::Assistant,
-                    format!("Turn finished (jev, {decisions}, {secs:.1} s on {site})"),
+                    format!("Turn finished (jev, {calls} decisions, {secs:.1} s{on})"),
                     Some(format!("{text}\n\nmodel: {MODEL}")),
                 );
-                self.chat.jev_context.push(format!("User: {asked}\nApp: {text}"));
-                self.set_busy(false, "", cx);
-                self.scroll_to_bottom();
+                self.jev.keep(Exchange {
+                    asked: p.asked,
+                    answer: text,
+                    note: format!("{NAME}{on} · {secs:.1} s"),
+                    answered: true,
+                    ..Default::default()
+                });
+            }
+            Event::Picks { id, picks, secs, counts } => {
+                use rail_browser::jev::{MODEL, NAME};
+                let Some(p) = self.jev_done(id, NAME, counts, cx) else { return };
+                let list: Vec<String> = picks.iter().map(|k| format!("{} · {}%", k.name, k.sure)).collect();
+                self.chat.trace.push(
+                    Kind::Assistant,
+                    format!("Turn finished (jev, {} links picked, {secs:.1} s)", picks.len()),
+                    Some(format!("{}\n\nmodel: {MODEL}", list.join("\n"))),
+                );
+                self.jev.keep(Exchange {
+                    asked: p.asked,
+                    note: format!("{NAME} · {secs:.1} s"),
+                    answered: true,
+                    picks,
+                    ..Default::default()
+                });
             }
             Event::Page { id, answer, secs, counts } => {
                 use rail_browser::tools::{PageAnswer, PageStatus};
-                let Some((_, asked, site)) = self.jev.pending.take_if(|p| p.0 == id) else { return };
-                let PageAnswer { text, status, asked: reached_jev, mut detail } = answer;
-                let service = if reached_jev { rail_browser::jev::NAME } else { "No provider" };
+                let PageAnswer { text, status, asked: reached_jev, find, mut detail } = answer;
                 let outcome = status.label();
-                self.chat.routes.learned(outcome, counts);
+                let Some(p) = self.jev_done(id, outcome, counts, cx) else { return };
+                let service = if reached_jev { rail_browser::jev::NAME } else { "No provider" };
                 detail["provider"] = serde_json::json!(reached_jev.then_some(rail_browser::jev::NAME));
                 detail["status"] = serde_json::json!(outcome);
                 let reference = detail["passage"].as_u64().map(|n| format!(" · passage {n}")).unwrap_or_default();
                 let note = format!("{service} · {outcome}{reference}");
                 self.chat.trace.push(Kind::Info, format!("Page evidence · {note}"), Some(detail.to_string()));
-                self.push(ItemKind::Assistant, text.clone());
-                self.push(ItemKind::Note, format!("{note} · {site} · {secs:.1} s"));
                 let complete = matches!(status, PageStatus::Supported | PageStatus::NotStated);
                 let result = if complete { "jev" } else { "jev incomplete" };
                 let model = if reached_jev { rail_browser::jev::MODEL } else { "No provider" };
                 self.chat.trace.push(Kind::Assistant, format!("Turn finished ({result}, {note})"), Some(format!("{text}\n\nmodel: {model}")));
-                if complete {
-                    self.chat.jev_context.push(format!("User: {asked}\nApp: {text}"));
-                }
-                self.set_busy(false, "", cx);
-                self.scroll_to_bottom();
+                self.jev.keep(Exchange {
+                    asked: p.asked,
+                    answer: text,
+                    note: format!("{note} · {secs:.1} s"),
+                    answered: complete,
+                    find: p.page.zip(find),
+                    ..Default::default()
+                });
             }
-            Event::Fallback { id, reason, counts } => {
-                let Some((_, asked, _)) = self.jev.pending.take_if(|p| p.0 == id) else { return };
-                self.chat.routes.learned("fallback to agent", counts);
-                self.set_busy(false, "", cx);
-                self.push(ItemKind::Note, format!("Jev: {reason}. Passing this to Claude."));
-                self.chat.trace.push(Kind::Info, format!("Jev passed to Claude: {reason}"), None);
-                if self.chat.agent.is_some() {
-                    self.send_to_agent(asked, cx);
-                } else {
-                    self.push(ItemKind::Error, "No agent is running to take it.".into());
-                }
-                self.scroll_to_bottom();
+            Event::CannotAnswer { id, reason, counts } => {
+                let Some(p) = self.jev_done(id, "not answered", counts, cx) else { return };
+                let text = format!("Jev can't answer: {reason}");
+                self.chat.trace.push(
+                    Kind::Assistant,
+                    "Turn finished (jev, not answered)",
+                    Some(format!("{text}\n\nmodel: {}", rail_browser::jev::MODEL)),
+                );
+                self.jev.keep(Exchange { asked: p.asked, answer: text, ..Default::default() });
             }
         }
         self.publish_home(cx);

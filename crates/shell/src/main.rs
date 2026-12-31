@@ -22,12 +22,14 @@ mod saved_logins;
 mod history_tab;
 mod home_bridge;
 mod jev_learning;
+mod jev_tab;
 mod turns;
 mod trial;
 mod desktop;
 #[cfg(debug_assertions)]
 mod dev;
 mod accessibility;
+mod chat_board;
 mod chat_text;
 mod change_log;
 mod chat_tools;
@@ -80,7 +82,7 @@ use trace::{Kind, Trace};
 
 gpui::actions!(
     shell,
-    [ToggleSidebar, ShowChat, ShowHistory, ShowAdProfile, ShowFocus, ShowTrace, ShowExplained, ShowStudio, ShowSettings, TogglePopOut, StopAgent, TakeOver, ReviewFocus, ReviewNext, ReviewChoose, LargeText, PrintPage, ReopenTabs, Quit, NewTab, CloseTab, NextTab, PrevTab, FocusAddress, FindInPage, ZoomIn, ZoomOut, ZoomReset]
+    [ToggleSidebar, ShowChat, ShowHistory, ShowAdProfile, ShowJev, ShowTrace, ShowExplained, ShowStudio, ShowSettings, TogglePopOut, StopAgent, TakeOver, ReviewFocus, ReviewNext, ReviewChoose, LargeText, PrintPage, ReopenTabs, Quit, NewTab, CloseTab, NextTab, PrevTab, FocusAddress, FindInPage, ZoomIn, ZoomOut, ZoomReset]
 );
 
 #[cfg(debug_assertions)]
@@ -241,15 +243,26 @@ const RECAP_CHARS: usize = 12_000;
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 enum SidebarTab {
     // Models opens directly to conversation, including approval shortcuts.
+    /// Models › LLM: chats with the language models.
     Chat,
+    /// Models › Jev: the decision model, asked directly (jev_tab.rs).
     Jev,
     Permissions,
     /// History, changes and trace, as sub-tabs ([`HistorySub`]).
     History,
-    Focus,
+    /// Models › Jev › Watched sites.
+    Watches,
+    /// Models › Jev › Bookmarks.
     Bookmarks,
     Studio,
     Settings,
+}
+
+impl SidebarTab {
+    /// Whether it is one of the pages under Models › Jev.
+    fn in_jev(self) -> bool {
+        matches!(self, Self::Jev | Self::Watches | Self::Bookmarks)
+    }
 }
 
 /// The sub-tabs of the History tab.
@@ -303,7 +316,13 @@ struct Shell {
     /// Start the next agent without resuming the saved conversation (the
     /// API model changed, and a conversation can't move between models).
     skip_resume: bool,
+    /// The color each open chat is marked with ([`theme::MARKS`]).
+    chat_marks: std::cell::RefCell<std::collections::BTreeMap<chats::ChatId, u8>>,
     jev: jev_learning::JevState,
+    /// Models › Jev: the question, and the answers to choose between.
+    jev_input: Entity<TextInput>,
+    jev_answers: Entity<TextInput>,
+    jev_scroll: ScrollHandle,
     recap_preview: Option<share::Request>,
     share_scroll: ScrollHandle,
     read_exception: bool,
@@ -331,6 +350,8 @@ struct Shell {
     /// The home page asked for the chat box: focus it on the next render.
     focus_chat_pending: bool,
     sidebar: preferences::SidebarLayout,
+    /// The open chats side by side, while the sidebar is popped out.
+    board: chat_board::Board,
     /// The sidebar, as its own cached view (see [`SidebarView`]).
     sidebar_view: Option<Entity<SidebarView>>,
     /// The icon-only buttons and their names (tooltip.rs).
@@ -394,6 +415,7 @@ impl Shell {
         let subscription = cx.subscribe(&input, |this: &mut Self, _, ev: &Submit, cx| this.submit(ev.0.clone(), cx));
         let filter_sub = cx.subscribe(&history_filter, |_: &mut Self, _, _: &Changed, cx| cx.notify());
         window.focus(&input.focus_handle(cx));
+        let (jev_input, jev_answers, jev_subs) = jev_tab::inputs(cx);
         let (homepage, homepage_subs) = preferences::Homepage::new(cx);
         let (chat_tools, chat_tools_subs) = chat_tools::ChatTools::new(window, cx);
 
@@ -433,7 +455,11 @@ impl Shell {
             chat_list_open: false,
             model_menu: Default::default(),
             skip_resume: false,
+            chat_marks: Default::default(),
             jev: jev_learning::JevState::new(jev_jobs),
+            jev_input,
+            jev_answers,
+            jev_scroll: ScrollHandle::new(),
             recap_preview: None,
             share_scroll: ScrollHandle::new(),
             read_exception: test_hooks::var("UNIBROW_TEST_STRICT").as_deref() == Some("once"),
@@ -457,6 +483,7 @@ impl Shell {
             home_keys: home::Keys::default(),
             focus_chat_pending: false,
             sidebar: preferences::SidebarLayout::load(),
+            board: Default::default(),
             sidebar_view: None,
             icons: Default::default(),
             lists: Default::default(),
@@ -481,6 +508,7 @@ impl Shell {
         };
         shell.subscribe_pane(&shell.chat.browser.clone(), cx);
         shell.init_ad_profile(cx);
+        shell._subscriptions.extend(jev_subs);
         shell._subscriptions.extend(homepage_subs);
         shell._subscriptions.extend(chat_tools_subs);
         shell.refresh_placeholder(cx);
@@ -538,7 +566,7 @@ impl Shell {
                 let ok = this.update(cx, |s, cx| {
                     match f {
                         Some(f) => s.watch_fired(f, cx),
-                        None if matches!(s.tab, SidebarTab::Focus) => cx.notify(),
+                        None if matches!(s.tab, SidebarTab::Watches) => cx.notify(),
                         None => {}
                     }
                     s.publish_home(cx);
@@ -622,6 +650,10 @@ impl Shell {
                 let _ = this.update(cx, |s, cx| {
                     if s.needs_key {
                         s.chat.trace.push(Kind::Error, "Missing API key for this test backend", None);
+                    } else if test_hooks::var("UNIBROW_TEST_JEV_ASK").is_some() {
+                        // As asked with Find in Models › Jev.
+                        let page = s.chat.browser.read(cx).location().0;
+                        s.ask_jev(&task, rail_browser::tools::JevTask::Find(page), cx);
                     } else {
                         s.submit(task, cx);
                     }
@@ -712,6 +744,7 @@ impl Shell {
             SidebarTab::History if self.history_sub == HistorySub::Visits => {
                 window.focus(&self.history_filter.focus_handle(cx))
             }
+            SidebarTab::Jev if !self.jev.sites_open => window.focus(&self.jev_input.focus_handle(cx)),
             SidebarTab::Studio => self.refresh_videos(cx),
             // Loads what the open page shows.
             SidebarTab::Settings => self.show_settings(self.settings_sub, cx),
@@ -721,7 +754,7 @@ impl Shell {
         cx.notify();
     }
 
-    /// The sidebar tabs (Models, History, Focus, Studio, Settings).
+    /// The sidebar tabs (Models, History, Studio, Settings).
     fn render_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = |id: &'static str, label: String, selected: bool, badge: Option<String>| {
             div()
@@ -759,21 +792,12 @@ impl Shell {
             .child(
                 div()
                     .flex()
-                    .child(tab("tab-chat", "Models".into(), matches!(self.tab, SidebarTab::Chat | SidebarTab::Jev | SidebarTab::Permissions), pending).on_click(
+                    .child(tab("tab-chat", "Models".into(), self.tab == SidebarTab::Chat || self.tab.in_jev() || self.tab == SidebarTab::Permissions, pending).on_click(
                         cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::Chat, window, cx)),
                     ))
                     .child(tab("tab-history", "History".into(), self.tab == SidebarTab::History, None).on_click(
                         cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::History, window, cx)),
                     ))
-                    .child(
-                        tab(
-                            "tab-focus",
-                            "Focus".into(),
-                            matches!(self.tab, SidebarTab::Focus | SidebarTab::Bookmarks),
-                            None,
-                        )
-                        .on_click(cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::Focus, window, cx))),
-                    )
                     .child(tab("tab-studio", "Studio".into(), self.tab == SidebarTab::Studio, None).on_click(
                         cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::Studio, window, cx)),
                     ))
@@ -789,16 +813,14 @@ impl Shell {
     fn pop_out_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         div()
             .id("pop-out")
-            .mb_1()
-            .px_2()
-            .py(px(2.))
+            .debug_selector(|| "pop-out".into())
+            .mb(px(3.))
+            .p(px(4.))
             .rounded_md()
-            .text_xs()
-            .text_color(rgb(theme::MUTED))
             .cursor_pointer()
-            .hover(|s| s.bg(rgb(theme::RAISED)).text_color(rgb(theme::FG)))
+            .hover(|s| s.bg(rgb(theme::HOVER)))
             .on_click(cx.listener(|this, _, _, cx| this.set_popped_out(true, cx)))
-            .child("⤢ Pop out")
+            .child(chat_board::pop_out_icon())
     }
 
     fn finish_sidebar_resize(&mut self, _: &gpui::MouseUpEvent, _: &mut Window, _: &mut Context<Self>) {
@@ -882,9 +904,12 @@ impl Shell {
             .px_2()
             .py_1()
             .children(pages.iter().map(|&(page, id, label)| {
-                Self::small_button(id.into(), label, self.tab == page)
+                Self::small_button(id.into(), label, self.tab == page || (page == SidebarTab::Jev && self.tab.in_jev()))
                     .on_click(cx.listener(move |this, _, window, cx| {
-                        if page == SidebarTab::Jev { this.site_view = None; }
+                        if page == SidebarTab::Jev {
+                            this.site_view = None;
+                            this.jev.sites_open = false;
+                        }
                         this.select_tab(page, window, cx);
                     }))
             }));
@@ -893,31 +918,25 @@ impl Shell {
 
     /// The sidebar's contents. Rendered by [`SidebarView`].
     fn render_sidebar(&mut self, cx: &mut Context<Self>) -> impl IntoElement {
+        let board = self.board_open();
+        if board {
+            self.prepare_board();
+        }
         let body = match self.tab {
-            SidebarTab::Chat | SidebarTab::Jev | SidebarTab::Permissions => {
+            SidebarTab::Chat | SidebarTab::Jev | SidebarTab::Watches | SidebarTab::Bookmarks | SidebarTab::Permissions => {
                 let page = match self.tab {
-                    SidebarTab::Jev => self.render_learning(cx),
+                    SidebarTab::Jev | SidebarTab::Watches | SidebarTab::Bookmarks => self.render_jev(cx),
                     SidebarTab::Permissions => self.render_safety(cx).into_any_element(),
+                    _ if board => self.render_board(cx),
                     _ => self.render_chat(cx).into_any_element(),
                 };
                 self.sidebar_pages(&[
-                    (SidebarTab::Chat, "models-chat", "Chat"),
-                    (SidebarTab::Jev, "models-jev", "Jev learning"),
+                    (SidebarTab::Chat, "models-chat", "LLM"),
+                    (SidebarTab::Jev, "models-jev", "Jev"),
                     (SidebarTab::Permissions, "models-permissions", "Permissions"),
                 ], page, cx)
             }
             SidebarTab::History => self.render_history_tab(cx),
-            SidebarTab::Focus | SidebarTab::Bookmarks => {
-                let page = if self.tab == SidebarTab::Bookmarks {
-                    self.render_bookmarks(cx).into_any_element()
-                } else {
-                    self.render_watches(cx).into_any_element()
-                };
-                self.sidebar_pages(&[
-                    (SidebarTab::Focus, "focus-watches", "Watched sites"),
-                    (SidebarTab::Bookmarks, "focus-bookmarks", "Bookmarks"),
-                ], page, cx)
-            }
             SidebarTab::Studio => self.render_studio(cx).into_any_element(),
             SidebarTab::Settings => self.render_settings(cx),
         };
@@ -928,12 +947,16 @@ impl Shell {
             .h_full()
             .bg(theme::sidebar(self.sidebar.overlay && !self.sidebar.popped_out))
             .relative()
-            // Popped out: a centered column of readable width.
-            .when(self.sidebar.popped_out, |d| d.w_full().max_w(px(POPPED_WIDTH)).border_x_1().border_color(rgb(theme::RULE)))
+            // Popped out: the chats side by side, and other pages as a
+            // centered column of readable width.
+            .when(self.sidebar.popped_out, |d| d.w_full())
+            .when(self.sidebar.popped_out && !board, |d| d.max_w(px(POPPED_WIDTH)).border_x_1().border_color(rgb(theme::RULE)))
             .when(!self.sidebar.popped_out, |d| d.w(px(self.sidebar.width)).flex_none())
             .child(self.render_tabs(cx))
             .child(div().flex().flex_col().flex_1().min_h(px(0.)).child(body))
-            .when(self.tab != SidebarTab::History || self.history_sub != HistorySub::AdProfile, |v| v.child(self.render_model_bar(cx)))
+            // Jev isn't one of the chat models, so its page has no model to pick.
+            // On the board it's under the chat it belongs to.
+            .when(!board && !self.tab.in_jev() && (self.tab != SidebarTab::History || self.history_sub != HistorySub::AdProfile), |v| v.child(self.render_model_bar(cx)))
             .when(self.model_menu.open, |d| {
                 d.child(
                     // Clicking anywhere else closes the menu.
@@ -951,7 +974,7 @@ impl Shell {
                             cx.notify();
                         })),
                 )
-                .child(self.render_model_menu(cx))
+                .when(!board || self.model_menu.new_chat, |d| d.child(self.render_model_menu(cx)))
             });
         if !self.sidebar.popped_out {
             return column.into_any_element();
@@ -1057,7 +1080,7 @@ impl Render for Shell {
                 this.open_ad_profile(cx);
             }))
             .on_action(cx.listener(|this, _: &ShowHistory, window, cx| this.show_tab(SidebarTab::History, window, cx)))
-            .on_action(cx.listener(|this, _: &ShowFocus, window, cx| this.show_tab(SidebarTab::Focus, window, cx)))
+            .on_action(cx.listener(|this, _: &ShowJev, window, cx| this.show_tab(SidebarTab::Jev, window, cx)))
             .on_action(cx.listener(|this, _: &ShowTrace, window, cx| {
                 this.history_sub = HistorySub::Trace;
                 this.show_tab(SidebarTab::History, window, cx)
@@ -1096,7 +1119,7 @@ impl Render for Shell {
                     .child(self.chat.browser.clone()),
             );
         // A sibling focus path keeps page and approval shortcuts out of the image viewer.
-        div().relative().size_full().child(content).children(self.evidence_modal(window, cx))
+        div().relative().size_full().font_family(theme::SANS).child(content).children(self.evidence_modal(window, cx))
     }
 }
 
@@ -1277,6 +1300,7 @@ fn main() -> std::process::ExitCode {
         if router::instance::beam_desktop() {
             cx.bind_keys([gpui::KeyBinding::new("ctrl-shift-m", ToggleSize, None)]);
         }
+        theme::load_fonts(cx);
         text_input::bind_keys(cx);
         chat_text::bind_keys(cx);
         tooltip::bind_keys(cx);
@@ -1309,7 +1333,7 @@ fn main() -> std::process::ExitCode {
             gpui::KeyBinding::new("alt-1", ShowChat, None),
             gpui::KeyBinding::new("alt-2", ShowHistory, None),
             gpui::KeyBinding::new("alt-8", ShowAdProfile, None),
-            gpui::KeyBinding::new("alt-3", ShowFocus, None),
+            gpui::KeyBinding::new("alt-3", ShowJev, None),
             gpui::KeyBinding::new("alt-4", ShowTrace, None),
             gpui::KeyBinding::new("alt-5", ShowExplained, None),
             gpui::KeyBinding::new("alt-6", ShowStudio, None),

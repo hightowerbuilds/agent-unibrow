@@ -288,7 +288,7 @@ impl Shell {
             ready: keys.jev,
             state: if keys.jev { "Key saved".into() } else { "No key".into() },
             help: if keys.jev {
-                "Manage learned sites in Models → Jev learning.".into()
+                "Ask it questions in Models → Jev.".into()
             } else {
                 "Save one in a terminal: secret-tool store --label=\"agent-unibrow Jev key\" service agent-unibrow-models account jev".into()
             },

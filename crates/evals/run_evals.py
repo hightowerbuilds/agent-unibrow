@@ -625,6 +625,8 @@ def run_case(case, server, port, workdir: Path, site: Path, tls_port=None, *, se
             f.write_text(text)
     if case.get("decision_mock"):
         env["UNIBROW_TEST_DECISION_PORT"] = str(port)
+        # Ask in Models › Jev, with the open page included.
+        env["UNIBROW_TEST_JEV_ASK"] = "1"
     if "focus" in case:
         env["UNIBROW_TEST_FOCUS"] = case["focus"]
     if "autostop_secs" in case:

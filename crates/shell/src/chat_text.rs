@@ -448,11 +448,14 @@ impl Shown {
                 run.font.weight = FontWeight::BOLD;
                 run.color = rgb(theme::FG).into();
             }
+            if style.heading {
+                run.font.family = theme::MONO.into();
+            }
             if style.italic {
                 run.font.style = FontStyle::Italic;
             }
             if style.code {
-                run.font.family = "monospace".into();
+                run.font.family = theme::MONO.into();
                 // Keep code readable even in a muted note and let the selection show through.
                 run.color = rgb(theme::chat::BODY).into();
                 run.background_color = Some(theme::tint(0xffffff, 0x10).into());
@@ -884,6 +887,10 @@ mod tests {
         assert!(runs[3].background_color.unwrap().a < 1.);
         assert_eq!(runs[5].color, rgb(theme::chat::LINK).into());
         assert!(runs[5].underline.is_some());
+        // Headings and code stand out in the second font; bold words don't change font.
+        let shown = Shown::new("# Title\n**bold** `code`", true);
+        let families: Vec<_> = shown.runs(&base).into_iter().map(|r| r.font.family == theme::MONO).collect();
+        assert_eq!(families, [true, false, false, false, true]);
     }
 
     #[test]

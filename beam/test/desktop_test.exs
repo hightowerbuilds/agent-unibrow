@@ -75,9 +75,11 @@ defmodule Unibrow.DesktopTest do
     resized = put_in(added, ["session", "frames", Access.at(0), "widths"], %{"2" => [0.35]})
     resized = put_in(resized, ["session", "frames", Access.at(1), "name"], "Research 📚")
     resized = put_in(resized, ["session", "frames", Access.at(1), "collapsed"], true)
+    resized = put_in(resized, ["session", "frames", Access.at(1), "color"], 3)
     Store.save(root, resized)
     assert Store.load(root) == resized
     refute Store.valid?(put_in(resized, ["session", "frames", Access.at(1), "collapsed"], 1))
+    refute Store.valid?(put_in(resized, ["session", "frames", Access.at(1), "color"], 4))
 
     for bad <- ["x\ny", String.duplicate("x", 49), 123] do
       refute Store.valid?(put_in(resized, ["session", "frames", Access.at(1), "name"], bad))

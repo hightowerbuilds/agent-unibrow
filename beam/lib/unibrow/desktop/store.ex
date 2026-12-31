@@ -120,6 +120,10 @@ defmodule Unibrow.Desktop.Store do
 
   defp valid_frames?(session, _), do: map_size(session) == 6
 
+  # Which of the four colors marks the frame.
+  defp valid_name?(%{"color" => color} = frame) when color in 0..3,
+    do: valid_name?(Map.delete(frame, "color"))
+
   # Written only when the frame is folded in the tab bar.
   defp valid_name?(%{"collapsed" => true} = frame),
     do: valid_name?(Map.delete(frame, "collapsed"))

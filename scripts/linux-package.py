@@ -145,6 +145,9 @@ def package(dest, stock):
         copy_cef_credits(cef, runtime)
         for name in ('LICENSE-APACHE', 'LICENSE-MIT'):
             shutil.copy2(ROOT/name, out/name)
+        # The fonts inside the program ask for their license to come along.
+        for font in ('Lato', 'JetBrainsMono'):
+            shutil.copy2(ROOT/'crates/shell/fonts'/f'{font}-OFL.txt', out/f'LICENSE-{font}-OFL.txt')
         check(out)
         out.rename(dest)
 

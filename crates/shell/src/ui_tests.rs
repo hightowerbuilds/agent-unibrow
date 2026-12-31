@@ -5,6 +5,7 @@
 //! the user. (The browser isn't started; the sidebar and the bar above the
 //! tabs don't need it.)
 
+use rail_browser::tools::JevTask;
 use std::sync::{Arc, Mutex, MutexGuard, Once};
 use std::time::Duration;
 
@@ -383,6 +384,7 @@ fn learn_with_jev_button_starts_learning_and_says_how_it_went(cx: &mut TestAppCo
     let (shell, cx) = open(cx, store);
     click(cx, "models-jev");
     assert_eq!(shell.read_with(cx, |s, _| s.tab), SidebarTab::Jev);
+    click(cx, "jev-sites");
 
     // The click itself, on the button where it is drawn.
     let window = cx.update(|window, _| window.viewport_size());
@@ -453,6 +455,7 @@ fn focus_row_keeps_its_buttons_in_a_narrow_sidebar(cx: &mut TestAppContext) {
         cx.notify();
     });
     click(cx, "models-jev");
+    click(cx, "jev-sites");
     for selector in [
         "focus-jev-a-rather-long-site-name.example.com",
         "focus-view-a-rather-long-site-name.example.com",
@@ -1086,6 +1089,86 @@ fn a_turn_is_shown_and_recorded_from_its_first_tool_call_to_its_end(cx: &mut Tes
 }
 
 #[gpui::test]
+fn jev_is_asked_in_its_own_page_and_chats_stay_with_their_llm(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let store = Arc::new(Browsing::in_memory());
+    store.save_jev_site("example.com", "ready", &Default::default(), &[]);
+    let (shell, cx) = open(cx, store);
+    let (jobs, sent) = async_channel::unbounded();
+    let items = shell.update(cx, |s, _| {
+        s.jev = jev_learning::JevState::new(jobs);
+        s.home_keys.jev = true;
+        s.chat.items.len()
+    });
+    // Naming a learned site in a chat no longer hands the message to Jev.
+    shell.update(cx, |s, cx| s.submit("How much is it on example.com?".into(), cx));
+    assert!(sent.try_recv().is_err());
+    shell.update(cx, |s, cx| if s.sharing() { s.cancel_share(cx) });
+    let chat_items = shell.read_with(cx, |s, _| s.chat.items.len());
+    assert!(chat_items >= items);
+
+    click(cx, "models-jev");
+    cx.simulate_input("Which is warmest?");
+    shell.update(cx, |s, cx| s.jev_answers.update(cx, |i, cx| i.set_text("red, blue, red", cx)));
+    click(cx, "jev-ask");
+    let jev_worker::Job::Ask { id, text, task, site, .. } = sent.try_recv().expect("sent to Jev") else { panic!("not a question") };
+    assert_eq!((text.as_str(), task), ("Which is warmest?", JevTask::Decide(vec!["red".to_string(), "blue".into()])));
+    assert!(site.is_none());
+    assert!(shell.read_with(cx, |s, cx| !s.chat.busy && s.jev_input.read(cx).text().is_empty()), "the LLM chat stays free");
+    shell.update(cx, |s, cx| {
+        s.jev_event(jev_worker::Event::Answer { id, text: "red · 90%\nblue · 10%".into(), calls: 1, secs: 0.1, counts: Default::default() }, cx);
+        assert!(s.jev.pending.is_none() && s.jev.exchanges[0].answered);
+        assert_eq!(s.chat.items.len(), chat_items, "nothing lands in the chat");
+    });
+    bounds(cx, "jev-answer-0");
+
+    // An example is asked as it stands, options and all.
+    click(cx, "jev-example-1");
+    let jev_worker::Job::Ask { task: JevTask::Decide(answers), .. } = sent.try_recv().expect("sent") else { panic!("not a decision") };
+    assert_eq!(answers.len(), 3);
+    shell.update(cx, |s, _| {
+        s.jev.pending = None;
+        s.jev.exchanges.truncate(1);
+    });
+
+    // One answer isn't a choice: the question stays and nothing is sent.
+    shell.update(cx, |s, cx| {
+        s.jev_answers.update(cx, |i, cx| i.set_text("red", cx));
+        s.ask_jev_typed("Which?".into(), cx);
+        assert_eq!(s.jev_input.read(cx).text(), "Which?");
+        s.jev_answers.update(cx, |i, cx| i.set_text("", cx));
+        s.ask_jev_typed("Write me a poem".into(), cx);
+    });
+    bounds(cx, "jev-stop");
+    let jev_worker::Job::Ask { id, .. } = sent.try_recv().expect("sent") else { panic!("not a question") };
+    shell.update(cx, |s, cx| s.jev_event(jev_worker::Event::CannotAnswer { id, reason: "too hard".into(), counts: Default::default() }, cx));
+    click(cx, "jev-to-llm-1");
+    assert!(shell.read_with(cx, |s, cx| s.tab == SidebarTab::Chat && s.input.read(cx).text() == "Write me a poem"));
+
+    // Links it picked can be opened.
+    click(cx, "models-jev");
+    shell.update(cx, |s, cx| {
+        assert!(s.ask_jev("The cheapest one", JevTask::Pick("https://example.com/a".into()), cx));
+        let Ok(jev_worker::Job::Ask { id, .. }) = sent.try_recv() else { panic!("not sent") };
+        let picks = vec![rail_browser::tools::Pick { name: "Red mug $4".into(), url: "https://example.com/mug".into(), sure: 80 }];
+        s.jev_event(jev_worker::Event::Picks { id, picks, secs: 0.1, counts: Default::default() }, cx);
+        assert!(!s.chat.busy && s.jev.exchanges[2].answered);
+    });
+    bounds(cx, "jev-open-2-0");
+
+    // Reading the page waits for the chat's agent, and is stopped with it.
+    shell.update(cx, |s, cx| {
+        s.chat.busy = true;
+        assert!(!s.ask_jev("Is it in stock?", JevTask::Find("https://example.com/a".into()), cx));
+        s.chat.busy = false;
+        assert!(s.ask_jev("Is it in stock?", JevTask::Find("https://example.com/a".into()), cx));
+        assert!(s.chat.busy);
+        s.stop_agent("Stopped.", cx);
+        assert!(!s.chat.busy && s.jev.pending.is_none());
+    });
+}
+
+#[gpui::test]
 fn a_stopped_jev_worker_cannot_leave_a_chat_busy(cx: &mut TestAppContext) {
     let _serial = serial();
     let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
@@ -1093,22 +1176,14 @@ fn a_stopped_jev_worker_cannot_leave_a_chat_busy(cx: &mut TestAppContext) {
         let (jobs, receiver) = async_channel::unbounded();
         drop(receiver);
         s.jev = jev_learning::JevState::new(jobs);
-        let site = browsing::jev_sites::JevSite {
-            site: "example.com".into(),
-            status: "ready".into(),
-            skills: Default::default(),
-            log: vec![],
-            updated: 0,
-            enabled: true,
-        };
-        s.start_jev_request(site, "Read the price".into(), String::new(), cx);
+        assert!(!s.ask_jev("Is it cold?", JevTask::Decide(vec![]), cx));
         assert!(!s.chat.busy && s.jev.pending.is_none());
-        assert!(s.chat.items.last().unwrap().text.contains("worker has stopped"));
+        assert!(s.jev.hint.as_ref().unwrap().contains("worker has stopped"));
     });
 }
 
 #[gpui::test]
-fn focus_manages_watches_and_bookmarks_separately_from_models(cx: &mut TestAppContext) {
+fn jev_holds_watches_bookmarks_and_learned_sites(cx: &mut TestAppContext) {
     let _serial = serial();
     let store = Arc::new(Browsing::in_memory());
     store.add_focus("learning.test", "Learning");
@@ -1131,8 +1206,10 @@ fn focus_manages_watches_and_bookmarks_separately_from_models(cx: &mut TestAppCo
     let selected = |cx: &mut VisualTestContext| shell.read_with(cx, |s, _| s.tab);
     assert!(cx.debug_bounds("tab-workspace").is_none());
     assert!(bounds(cx, "tab-settings").right() <= px(sidebar_width::MIN));
-    click(cx, "tab-focus");
-    assert_eq!(selected(cx), SidebarTab::Focus);
+    assert!(cx.debug_bounds("tab-focus").is_none(), "Focus is folded into Jev");
+    click(cx, "models-jev");
+    click(cx, "jev-watches");
+    assert_eq!(selected(cx), SidebarTab::Watches);
     assert!(bounds(cx, "watch-remove-1").right() <= px(sidebar_width::MIN));
     assert!(cx.debug_bounds("focus-jev-learning.test").is_none());
     assert!(cx.debug_bounds("strict-reads").is_none());
@@ -1140,17 +1217,18 @@ fn focus_manages_watches_and_bookmarks_separately_from_models(cx: &mut TestAppCo
     assert!(store.watches()[0].paused);
     click(cx, "watch-retry-1");
     assert!(!store.watches()[0].paused);
-    click(cx, "focus-bookmarks");
+    click(cx, "jev-bookmarks");
     assert_eq!(selected(cx), SidebarTab::Bookmarks);
     click(cx, "icon:Remove bookmark");
     assert!(store.bookmarks().is_empty());
-    click(cx, "focus-watches");
+    click(cx, "jev-watches");
     click(cx, "watch-remove-1");
     assert!(store.watches().is_empty());
     assert!(store.is_focused("learning.test"));
 
     click(cx, "tab-chat");
     click(cx, "models-jev");
+    click(cx, "jev-sites");
     click(cx, "focus-view-learning.test");
     assert_eq!(shell.read_with(cx, |s, _| s.site_view.clone()).as_deref(), Some("learning.test"));
     click(cx, "site-view-back");
@@ -1172,7 +1250,7 @@ fn home_links_open_the_corresponding_sidebar_pages(cx: &mut TestAppContext) {
     for (key, expected) in [
         ("site", SidebarTab::Jev),
         ("bookmarks", SidebarTab::Bookmarks),
-        ("focus", SidebarTab::Focus),
+        ("focus", SidebarTab::Watches),
         ("chat", SidebarTab::Chat),
     ] {
         let cmd = home::parse_cmd(&serde_json::json!({"cmd":"show","tab":key,"site":"example.com"})).unwrap();
@@ -1294,17 +1372,13 @@ fn share_decisions_stay_above_the_input_for_jev_and_model(cx: &mut TestAppContex
     });
     redraw(cx);
     let up = gpui::point(px(0.), px(-40.));
-    let site = browsing::jev_sites::JevSite {
-        site: "example.test".into(), status: "ready".into(), skills: Default::default(),
-        log: Vec::new(), updated: 0, enabled: true,
-    };
-    for target in [Some(site), None] {
+    {
         shell.update(cx, |s, cx| {
             s.input.update(cx, |i, cx| i.set_text("", cx));
             s.conv_scroll.set_offset(up);
             s.prepare_message(share::Request {
                 text: "Explain this page. ".repeat(200),
-                display: None, site: target, page: Some(s.chat.browser.read(cx).location().0),
+                display: None, page: Some(s.chat.browser.read(cx).location().0),
             }, cx);
         });
         redraw(cx);
@@ -1325,7 +1399,7 @@ fn share_decisions_stay_above_the_input_for_jev_and_model(cx: &mut TestAppContex
     shell.update(cx, |s, cx| {
         s.input.update(cx, |i, cx| i.set_text("", cx));
         s.prepare_message(share::Request {
-            text: "Request".into(), display: Some("Original".into()), site: None,
+            text: "Request".into(), display: Some("Original".into()),
             page: Some("https://example.test/previous".into()),
         }, cx);
     });
@@ -1418,4 +1492,67 @@ fn older_chats_keep_the_agent_that_knows_them() {
     // Once chosen, later defaults don't change it.
     backends::adopt_models(&chats, &Settings { claude_model: "haiku".into(), ..Default::default() });
     assert_eq!(used(fresh).1, "sonnet");
+}
+
+#[gpui::test]
+fn popped_out_chats_sit_side_by_side_and_can_be_resized(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
+    let ids = shell.update(cx, |s, cx| {
+        for c in s.chats.open_chats() {
+            s.chats.set_open(c.id, false);
+        }
+        let ids: Vec<_> = (0..3).map(|_| s.chats.create()).collect();
+        for id in &ids {
+            s.switch_chat(*id, cx);
+            s.push(ItemKind::User, format!("Hello from {id}"));
+        }
+        ids
+    });
+    let column = |id| -> &'static str { Box::leak(format!("board-chat-{id}").into_boxed_str()) };
+    let (a, b, c) = (column(ids[0]), column(ids[1]), column(ids[2]));
+    click(cx, "pop-out");
+    assert!(shell.read_with(cx, |s, _| s.board_open()));
+    redraw(cx);
+    let (first, second, third) = (bounds(cx, a), bounds(cx, b), bounds(cx, c));
+    assert!(first.right() < second.left() && second.right() < third.left());
+    assert!((first.size.width - third.size.width).abs() < px(2.), "equal to start with");
+
+    // Dragging an edge changes the two chats beside it and no others.
+    let left = gpui::MouseButton::Left;
+    let edge = bounds(cx, "board-edge-1").center();
+    let to = edge + gpui::point(px(60.), px(0.));
+    cx.simulate_mouse_down(edge, left, Modifiers::none());
+    cx.simulate_mouse_move(edge + gpui::point(px(10.), px(0.)), left, Modifiers::none());
+    cx.simulate_mouse_move(to, left, Modifiers::none());
+    cx.simulate_mouse_move(to, left, Modifiers::none());
+    cx.simulate_mouse_up(to, left, Modifiers::none());
+    redraw(cx);
+    let moved = bounds(cx, a).size.width - first.size.width;
+    assert!(moved > px(20.), "{moved:?}");
+    assert!((bounds(cx, c).size.width - third.size.width).abs() < px(2.));
+
+    // A click writes in that chat; every column stays where it was.
+    let before = bounds(cx, b);
+    click(cx, b);
+    assert_eq!(shell.read_with(cx, |s, _| (s.chat.chat_id, s.board_open())), (ids[1], true));
+    redraw(cx);
+    assert!((bounds(cx, b).left() - before.left()).abs() < px(2.));
+    cx.simulate_input("typed here");
+    assert_eq!(shell.read_with(cx, |s, cx| s.input.read(cx).text().to_string()), "typed here");
+
+    // A working chat is left running, and its column keeps up.
+    shell.update(cx, |s, cx| s.set_busy(true, "Working", cx));
+    click(cx, a);
+    shell.update(cx, |s, cx| {
+        assert!(s.board_open() && s.chat.chat_id == ids[0]);
+        assert!(s.chat.browser.read(cx).sidebar_tab_shown(), "the board moved to the new chat's pages");
+        assert!(s.background[&ids[1]].busy);
+        assert!(!s.background[&ids[1]].browser.read(cx).sidebar_tab_shown());
+        s.route_event(ids[1], AgentEvent::TextDelta("Halfway there".into()), cx);
+        assert!(s.background[&ids[1]].items.iter().any(|i| i.text.contains("Halfway")));
+    });
+    redraw(cx);
+    click(cx, b);
+    assert_eq!(shell.read_with(cx, |s, cx| (s.chat.chat_id, s.input.read(cx).text().to_string())), (ids[1], "typed here".into()));
 }

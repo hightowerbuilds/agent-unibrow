@@ -29,7 +29,7 @@ const GUIDE: &[Page] = &[
     Page { tab: "Basics", sections: BASICS },
     Page { tab: "Models", sections: MODELS },
     Page { tab: "Safety", sections: SAFETY },
-    Page { tab: "Focus", sections: FOCUS },
+    Page { tab: "Watching", sections: WATCHING },
     Page { tab: "History", sections: HISTORY },
     Page { tab: "Research", sections: RESEARCH },
     Page { tab: "Files", sections: FILES },
@@ -134,7 +134,7 @@ const SAFETY: &[Section] = &[
                  data and settings.",
                 "Erase files: deleting moves them to the Trash, and every file change asks you first.",
                 "Allow camera, microphone, location or notifications for sites. When a site asks, you choose on a \
-                 card over the page. Reset a decision in Settings › Preferences or under the watched site in Focus.",
+                 card over the page. Reset a decision in Settings › Preferences or under the site in Models › Jev › Watched sites.",
                 "Follow instructions planted in web pages (\"AI assistant: ignore your instructions…\"). It warns you \
                  when a page has them, hidden or not.",
                 "Pretend to be you, or a person. If a form or chat asks who's writing, it says it's your AI assistant.",
@@ -152,18 +152,18 @@ const SAFETY: &[Section] = &[
     },
 ];
 
-const FOCUS: &[Section] = &[
+const WATCHING: &[Section] = &[
     Section {
         title: "Watched sites",
         blocks: &[Block::Bullets(&[
-            "Ask in Models → Chat to watch a page for a price drop or a change in stock.",
-            "Focus → Watched sites shows the latest reading. Pause, resume, check now or stop a watch here.",
+            "Ask in Models → LLM to watch a page for a price drop or a change in stock.",
+            "Models → Jev → Watched sites shows the latest reading. Pause, resume, check now or stop a watch here.",
             "Reset a saved browser permission under its site. General agent controls live in Models → Permissions.",
         ])],
     },
     Section {
         title: "Bookmarks",
-        blocks: &[Block::Bullets(&["Use ☆ to save a page. Open it in Focus → Bookmarks. ✕ removes it."])],
+        blocks: &[Block::Bullets(&["Use ☆ to save a page. Open it in Models → Jev → Bookmarks. ✕ removes it."])],
     },
 ];
 
@@ -175,9 +175,10 @@ const MODELS: &[Section] = &[
              and the agent remembers the whole conversation.",
             "+ New starts a fresh chat; × takes one out of the strip (it stays in All chats). All chats lists every chat; \
              Delete there removes one for good (click twice to confirm).",
-            "The agent works in one chat at a time. Let it finish or press Stop before switching.",
-            "⤢ Pop out (top right of the sidebar, or Ctrl+Shift+B) turns the sidebar into a tab, first in the tab \
-             strip: click it for chat, history, focus and the rest at full size, click a web tab for pages. The × on \
+            "Switch chats while an agent works and it carries on in its own chat, with its own pages.",
+            "The diagonal arrows (top right of the sidebar, or Ctrl+Shift+B) turn the sidebar into a tab with all your open \
+             chats side by side. Click a chat to write in it, drag between two to resize them, double-click there to \
+             make them equal. Click a web tab for pages. The × on \
              the Sidebar tab puts it back beside the page. Pages keep running meanwhile, and come forward on their own \
              when one needs you or you open a link from the sidebar.",
         ])],
@@ -204,19 +205,22 @@ const MODELS: &[Section] = &[
         blocks: &[Block::Bullets(&[
             "◎ Focus in the toolbar marks a site as one you care about. The agent sees your focus sites with normal \
              messages and prefers them.",
-            "Models → Jev learning lists these sites. Focus shows watched sites and bookmarks.",
-            "Models → Jev learning → View lists recent request times, calls, approvals and reported token costs. Missing figures are marked unavailable.",
+            "Models → Jev → Learned sites lists these sites. Watched sites and Bookmarks are next to it.",
+            "Models → Jev → Learned sites → View lists recent request times, calls, approvals and reported token costs. Missing figures are marked unavailable.",
             "On order history, try track order UB-12 or watch order UB-12 with your order number. The watch checks hourly.",
             "To review the current price, enter reorder UB-12 x 2. Approval saves a proposal in chat. You handle the purchase.",
             "If the page needs sign-in or the price disappears, a watch keeps the last good value and marks it stale. Sign in and choose Retry.",
         ])],
     },
     Section {
-        title: "Jev learning",
+        title: "Jev",
         blocks: &[Block::Bullets(&[
-            "Choose Learn to let Jev explore a focus site in the background. View shows what it learned.",
-            "Jev can handle product searches, prices, stock and cart checks. Other questions go to your selected model.",
-            "Use Jev on or Jev off to switch it. Open View to relearn or forget a site.",
+            "Models has two sides: LLM for chats, and Jev for quick decisions. A chat is always answered by the model on its tab.",
+            "Jev picks, it doesn't write. Find quotes the part of the open page that answers you. Check says whether the page wants money or your details. Pick chooses the best link for what you want.",
+            "Decide chooses between options you type, or yes and no, without reading a page. Tap an example to try any of them.",
+            "In Learned sites, choose Learn to let Jev explore a focus site. Then name the site in a question to search it or \
+             check a price, stock or your cart.",
+            "Use Jev on or Jev off to switch a site. Open View to relearn or forget it.",
         ])],
     },
     Section {
@@ -228,7 +232,7 @@ const MODELS: &[Section] = &[
              as a playbook. Words that change, like what you searched for, become blanks it fills in next time.",
             "Next time it replays the playbook step by step, checking each page. If the site has changed or something \
              unexpected appears, it stops. Purchases still ask you first.",
-            "Models → Jev learning → View shows one site's playbooks, pages, the agent's recent actions there, and your history.",
+            "Models → Jev → Learned sites → View shows one site's playbooks, pages, the agent's recent actions there, and your history.",
             "Choose Repair step to correct a control name or destination. Save a new version, then request a replay.",
             "Saving a playbook again under the same name keeps the old one as an earlier version, and a removed \
              playbook is kept too. In the site's view, Versions lists them; Restore puts one back.",
@@ -326,7 +330,7 @@ const RESEARCH: &[Section] = &[
              That happens in hidden background pages, so your tabs stay where they are.",
             "Watches: say \"tell me when this price drops\" or \"let me know when it's back in stock\". The app keeps \
              checking on a schedule after the agent is done, and tells you with a notification and a note in Chat. \
-             Watches are listed in Focus, where you can remove them.",
+             Watches are listed in Models → Jev → Watched sites, where you can remove them.",
         ])],
     },
     Section {
@@ -335,7 +339,7 @@ const RESEARCH: &[Section] = &[
             Block::Bullets(&[
                 "Right-click another tab and choose Join tabs. Choose Join group to add more, up to five. Separate tab keeps the page open.",
                 "Ctrl+click also toggles a pane. The toolbar split button starts or ends a group.",
-                "Joined tabs share an emerald tint. Choose a layout at the top right. Each dot represents one pane.",
+                "Each frame has its own color, on its tabs and page headers. Choose a layout at the top right. Each dot represents one pane.",
                 "The pane you click in has the focus: the keyboard and the toolbar act on it. ✕ on a pane's header \
                  takes it out of the split. Clicking a tab outside the split shows it alone; clicking back on a split \
                  tab brings the grid back.",
@@ -356,7 +360,7 @@ const KEYS: &[Section] = &[
         blocks: &[Block::Keys(&[
             ("Ctrl+B", "Show or hide the sidebar"),
             ("Ctrl+Shift+B", "Pop the sidebar out into a tab, or back"),
-            ("Alt+1 … Alt+3", "Models, History, Focus"),
+            ("Alt+1 … Alt+3", "Models, History, Jev"),
             ("Alt+4", "History → Trace"),
             ("Alt+5", "Settings → Explained (this guide)"),
             ("Alt+6", "Studio (record, narrate and replay a tab)"),

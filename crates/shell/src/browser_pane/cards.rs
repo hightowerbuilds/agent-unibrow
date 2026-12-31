@@ -77,7 +77,7 @@ impl BrowserPane {
                                 .flex()
                                 .items_center()
                                 .gap_3()
-                                .child(div().text_2xl().font_family("monospace").text_color(rgb(theme::FG)).child(spaced))
+                                .child(div().text_2xl().font_family(theme::MONO).text_color(rgb(theme::FG)).child(spaced))
                                 .child(button("code-copy", "Copy", false).on_click(cx.listener(move |this, _, _, cx| {
                                     cx.write_to_clipboard(ClipboardItem::new_string(copy_code.clone()));
                                     if let Some(s) = this.code_card.as_mut() {

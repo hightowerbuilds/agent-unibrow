@@ -1,6 +1,5 @@
 //! Runs Jev work (roadmap Phase 12) on its own thread: learning focus sites,
-//! and handling requests about learned sites without Claude. Decisions too
-//! long for Jev (whole long pages) go to Claude.
+//! and answering the questions asked in Models › Jev.
 //!
 //! Like the watch checker, it has its own Tokio runtime, so it works
 //! whether or not an agent is running.
@@ -9,7 +8,7 @@ use browsing::Browsing;
 use browsing::jev_sites::{JevSite, JevSkills};
 use rail_browser::BrowserBridge;
 use rail_browser::jev::{Counts, Jev};
-use rail_browser::tools::{Handled, jev_handle, jev_learn};
+use rail_browser::tools::{Handled, JevTask, Pick, jev_ask, jev_handle, jev_learn};
 use std::sync::Arc;
 use std::time::Instant;
 
@@ -20,17 +19,18 @@ pub enum Job {
         site: String,
         start: Option<String>,
     },
-    Handle {
+    /// A job from Models › Jev, or a question about a learned `site`.
+    Ask {
         bridge: BrowserBridge,
         id: u64,
-        site: JevSite,
         text: String,
-        page: String,
+        task: JevTask,
+        site: Option<JevSite>,
     },
 }
 
 pub enum Event {
-    /// A line of learning progress for Models › Jev learning.
+    /// A line of learning progress for Models › Jev.
     Progress { site: String, line: String },
     /// Learning finished: what the site can do now, or why it failed.
     Learned { site: String, result: Result<Vec<&'static str>, String> },
@@ -42,14 +42,16 @@ pub enum Event {
         secs: f32,
         counts: Counts,
     },
+    /// Links on the page that fit what was asked for, best first.
+    Picks { id: u64, picks: Vec<Pick>, secs: f32, counts: Counts },
     Page {
         id: u64,
         answer: rail_browser::tools::PageAnswer,
         secs: f32,
         counts: Counts,
     },
-    /// A request Jev couldn't handle; it goes to Claude.
-    Fallback {
+    /// A question Jev couldn't answer, and why.
+    CannotAnswer {
         id: u64,
         reason: String,
         counts: Counts,
@@ -78,29 +80,33 @@ pub fn spawn(store: Arc<Browsing>) -> (async_channel::Sender<Job>, async_channel
                     tokio::spawn(async move {
                         match job {
                             Job::Learn { bridge, site, start } => learn(&store, &bridge, &tx, site, start).await,
-                            Job::Handle { bridge, id, site, text, page } => {
+                            Job::Ask { bridge, id, text, task, site } => {
                                 let started = Instant::now();
                                 let client = crate::test_hooks::decision_port().map(Jev::local_fixture).or_else(Jev::from_saved_key);
                                 let ev = match client {
-                                    None => Event::Fallback {
+                                    None => Event::CannotAnswer {
                                         id,
                                         counts: Counts::default(),
-                                        reason: "no Jev key is saved".into(),
+                                        reason: NO_KEY.into(),
                                     },
-                                    Some(jev) => match jev_handle(&bridge, &jev, &site, &text, &page).await {
-                                        Ok(Handled::Answer { text }) => {
-                                            Event::Answer {
-                                                id,
-                                                text,
-                                                calls: jev.calls(),
-                                                counts: jev.counts(),
-                                                secs: started.elapsed().as_secs_f32(),
-                                            }
+                                    Some(jev) => {
+                                        let mut handled = match &site {
+                                            Some(site) => jev_handle(&bridge, &jev, site, &text, task.page().unwrap_or_default()).await,
+                                            None => Ok(jev_ask(&bridge, &jev, &text, &task).await),
+                                        };
+                                        // Not something it learned to do on the site: ask about the page itself.
+                                        if site.is_some() && task.page().is_some() && matches!(handled, Ok(Handled::NotForJev(_))) {
+                                            handled = Ok(jev_ask(&bridge, &jev, &text, &task).await);
                                         }
-                                        Ok(Handled::Page(answer)) => Event::Page { id, answer, counts: jev.counts(), secs: started.elapsed().as_secs_f32() },
-                                        Ok(Handled::NotForJev(reason)) => Event::Fallback { id, counts: jev.counts(), reason },
-                                        Err(e) => Event::Fallback { id, counts: jev.counts(), reason: format!("Jev ran into a problem ({e})") },
-                                    },
+                                        let (counts, secs) = (jev.counts(), started.elapsed().as_secs_f32());
+                                        match handled {
+                                            Ok(Handled::Answer { text }) => Event::Answer { id, text, calls: jev.calls(), counts, secs },
+                                            Ok(Handled::Picks(picks)) => Event::Picks { id, picks, counts, secs },
+                                            Ok(Handled::Page(answer)) => Event::Page { id, answer, counts, secs },
+                                            Ok(Handled::NotForJev(reason)) => Event::CannotAnswer { id, counts, reason },
+                                            Err(e) => Event::CannotAnswer { id, counts, reason: format!("Jev ran into a problem ({e})") },
+                                        }
+                                    }
                                 };
                                 let _ = tx.send(ev).await;
                             }

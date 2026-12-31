@@ -85,3 +85,36 @@ pub(super) fn tab_icon(icon: TabIcon) -> impl IntoElement {
     .size(px(SIZE))
     .flex_none()
 }
+
+/// The app's face, from `home/favicon.svg` without its square: Reload.
+pub(super) fn unibrow(enabled: bool) -> impl IntoElement {
+    // The drawing's own units: 32 wide, from (8, 13.5).
+    const SCALE: f32 = 22. / 32.;
+    let (brow, eyes) = if enabled { (theme::ACCENT, theme::FG) } else { (theme::DISABLED, theme::DISABLED) };
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let at = |x: f32, y: f32| bounds.origin + point(px((x - 8.) * SCALE), px((y - 13.5) * SCALE));
+            let mut path = PathBuilder::stroke(px(4. * SCALE));
+            path.move_to(at(10., 20.));
+            path.cubic_bezier_to(at(24., 18.), at(14., 14.), at(20., 14.));
+            path.cubic_bezier_to(at(38., 20.), at(28., 14.), at(34., 14.));
+            if let Ok(path) = path.build() {
+                window.paint_path(path, rgb(brow));
+            }
+            let mut dot = |x: f32, y: f32, r: f32, color: u32| {
+                let size = px(2. * r * SCALE);
+                let circle = Bounds::new(at(x - r, y - r), gpui::size(size, size));
+                window.paint_quad(gpui::fill(circle, rgb(color)).corner_radii(size / 2.));
+            };
+            // The brow's round ends.
+            dot(10., 20., 2., brow);
+            dot(38., 20., 2., brow);
+            dot(17., 29., 4., eyes);
+            dot(31., 29., 4., eyes);
+        },
+    )
+    .w(px(22.))
+    .h(px(14.))
+    .flex_none()
+}

@@ -91,7 +91,7 @@ impl Shell {
             .child(div().flex().flex_wrap().gap_1()
                 .child(Self::small_button("strict-reads".into(),if strict {"● Strict reads"} else {"Strict reads"},strict)
                     .on_click(cx.listener(move |s,_,_,cx| {
-                        if s.chat.busy || s.background_running() || s.sharing() || s.preview.is_some() || !s.jev.progress.is_empty() {
+                        if s.chat.busy || s.background_running() || s.sharing() || s.preview.is_some() || !s.jev.progress.is_empty() || s.jev.pending.is_some() {
                             s.notice("Finish or cancel pending work before changing privacy settings.".into());
                         } else {
                             s.end_agent(cx);
@@ -99,13 +99,11 @@ impl Shell {
                                 chat.agent = None;
                                 chat._events = None;
                                 chat.pending_recap = None;
-                                chat.jev_context.clear();
                                 chat.change_log.told_agent.clear();
                             }
                             let saved = s.policy.lock().unwrap().set_strict_reads(!strict);
                             if let Err(e)=saved {s.notice(e);s.tab=crate::SidebarTab::Chat;}
                             s.chat.pending_recap = None;
-                            s.chat.jev_context.clear();
                             s.chat.change_log.told_agent.clear();
                             s.start_backend(cx);
                         }
