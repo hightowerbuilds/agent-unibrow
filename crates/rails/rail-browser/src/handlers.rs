@@ -41,6 +41,15 @@ wrap_app! {
             if browser_process && desktop_prefers_dark() {
                 cl.append_switch(Some(&"force-dark-mode".into()));
             }
+            // The browser's own account chooser (FedCM, "Sign in with
+            // Google") and digital ID requests open over a Chrome tab. A
+            // windowless page has none, and Chromium 158 crashes looking for
+            // it. Without them sites use their ordinary sign-in button.
+            const OFF: &str = "FedCm,WebIdentityDigitalCredentials,WebIdentityDigitalCredentialsCreation";
+            let name = "disable-features".into();
+            let off = CefString::from(&cl.switch_value(Some(&name))).to_string();
+            let off = if off.is_empty() { OFF.to_string() } else { format!("{off},{OFF}") };
+            cl.append_switch_with_value(Some(&name), Some(&off.as_str().into()));
             cl.append_switch(Some(&"noerrdialogs".into()));
             cl.append_switch(Some(&"hide-crash-restore-bubble".into()));
             // Store passwords in Chromium's own encrypted file, not the

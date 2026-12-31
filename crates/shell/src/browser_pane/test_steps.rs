@@ -119,6 +119,13 @@ impl BrowserPane {
                 self.open_user_tab(cx);
                 eprintln!("pane test: new tab, address bar {:?}", self.address.read(cx).text());
             }
+            "bgtab" => {
+                // bgtab:<url>: a background tab, as the agent opens one.
+                let op = rail_browser::bridge::TabOp::New { url: Some(arg.to_string()), background: true, muted: false };
+                if let Err(e) = self.apply_tab_op(op, cx) {
+                    eprintln!("pane test: {step}: {e}");
+                }
+            }
             "open" => {
                 // What typing an address and Enter does.
                 self.navigate(arg, cx);
