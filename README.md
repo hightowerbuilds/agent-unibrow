@@ -216,9 +216,13 @@ of page, its title and the passage that describes it best; when unsure, it shows
 part and says so. Of a very long page it reads the start and the parts closest to the question. **Check** says how likely the page is to want
 money or personal details, charge again later, rush you or be a scam. **Pick** chooses the
 links that best fit what you want. **Decide** chooses between options you type, or yes and no,
-and reads no page. Percentages are Jev's estimate and can be wrong. **Learned sites** holds the sites it can search and check prices on, with **Watched sites** and **Bookmarks**
-next to it. Chats under
+and reads no page. Percentages are Jev's estimate and can be wrong. **Learned sites** holds the sites it can search and check prices on. Chats under
 LLM are always answered by the model on their tab.
+
+**Alerts** holds the pages Unibrow checks for you. Press the bell in the toolbar and choose
+**Price drops**, **Back in stock** or **Price changes**. The app reads the page straight away, says
+what it found, then checks it every hour while it is open, without using a model. For anything
+else, such as a word appearing on a page, ask in a chat. **Bookmarks** are under **History**.
 
 **Pop out** (the diagonal arrows at the top of the sidebar, or Ctrl+Shift+B) turns the sidebar into a tab in
 the tab strip, next to your web tabs, with every open chat side by side. Drag the strip between

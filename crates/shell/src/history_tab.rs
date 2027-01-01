@@ -12,6 +12,7 @@ impl Shell {
             let selected = sub == key;
             div()
                 .id(id)
+                .debug_selector(move || id.into())
                 .px_3()
                 .py(px(3.))
                 .rounded_md()
@@ -42,11 +43,13 @@ impl Shell {
             .border_color(rgb(theme::RULE))
             .flex_wrap()
             .child(pill(HistorySub::Visits, "history-sub-visits", "History".into()))
+            .child(pill(HistorySub::Bookmarks, "history-sub-bookmarks", "Bookmarks".into()))
             .child(pill(HistorySub::Trace, "history-sub-trace", count(self.chat.trace.entries().len(), "Trace")))
             .child(pill(HistorySub::Changes, "history-sub-changes", "Changes".into()));
         let body = match sub {
             HistorySub::AdProfile => unreachable!(),
             HistorySub::Visits => self.render_history(cx).into_any_element(),
+            HistorySub::Bookmarks => self.render_bookmarks(cx).into_any_element(),
             HistorySub::Trace => self.render_trace(cx).into_any_element(),
             HistorySub::Changes => self.render_changes(cx).into_any_element(),
         };

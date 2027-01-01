@@ -106,7 +106,7 @@ impl Lists {
         self.watches.get(store.revision(), "", || {
             let mut sites = WatchedSites::new();
             for watch in store.watches() {
-                sites.entry(crate::focus_tab::watch_origin(&watch.url)).or_default().push(watch);
+                sites.entry(crate::alerts_tab::watch_origin(&watch.url)).or_default().push(watch);
             }
             sites
         })

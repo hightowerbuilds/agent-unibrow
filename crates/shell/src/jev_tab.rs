@@ -29,22 +29,16 @@ pub(super) fn inputs(cx: &mut Context<Shell>) -> (Entity<TextInput>, Entity<Text
 
 impl Shell {
     pub(super) fn render_jev(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        if self.tab == SidebarTab::Jev && self.site_view.is_some() {
+        if self.site_view.is_some() {
             return self.render_learning(cx);
         }
         let sites = self.jev.sites_open;
-        let page = match self.tab {
-            SidebarTab::Watches => self.render_watches(cx).into_any_element(),
-            SidebarTab::Bookmarks => self.render_bookmarks(cx).into_any_element(),
-            _ if sites => self.render_learning(cx),
-            _ => self.render_jev_ask(cx),
-        };
-        let switch = |id: &'static str, label, tab: SidebarTab, open: bool| {
-            let active = self.tab == tab && (tab != SidebarTab::Jev || sites == open);
-            Self::small_button(id.into(), label, active).on_click(cx.listener(move |this, _, window, cx| {
+        let page = if sites { self.render_learning(cx) } else { self.render_jev_ask(cx) };
+        let switch = |id: &'static str, label, open: bool| {
+            Self::small_button(id.into(), label, sites == open).on_click(cx.listener(move |this, _, window, cx| {
                 this.jev.sites_open = open;
                 this.site_view = None;
-                this.select_tab(tab, window, cx);
+                this.select_tab(SidebarTab::Jev, window, cx);
             }))
         };
         div()
@@ -61,10 +55,8 @@ impl Shell {
                     .pb_1()
                     .border_b_1()
                     .border_color(rgb(theme::RULE))
-                    .child(switch("jev-ask-page", "Ask Jev", SidebarTab::Jev, false))
-                    .child(switch("jev-sites", "Learned sites", SidebarTab::Jev, true))
-                    .child(switch("jev-watches", "Watched sites", SidebarTab::Watches, false))
-                    .child(switch("jev-bookmarks", "Bookmarks", SidebarTab::Bookmarks, false)),
+                    .child(switch("jev-ask-page", "Ask Jev", false))
+                    .child(switch("jev-sites", "Learned sites", true)),
             )
             .child(page)
             .into_any_element()

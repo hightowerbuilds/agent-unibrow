@@ -21,7 +21,7 @@ fn fast() -> bool {
 /// Let the browser start before the first check.
 const FIRST_CHECK_AFTER: Duration = Duration::from_secs(20);
 
-/// Starts the checker. Each check sends `None` (so Watched sites can show
+/// Starts the checker. Each check sends `None` (so Alerts can show
 /// the new value), or `Some` when a watch fired.
 pub fn spawn(store: Arc<Browsing>, bridge: Arc<std::sync::Mutex<BrowserBridge>>) -> async_channel::Receiver<Option<WatchFired>> {
     let (tx, rx) = async_channel::unbounded();
@@ -63,6 +63,22 @@ pub fn spawn(store: Arc<Browsing>, bridge: Arc<std::sync::Mutex<BrowserBridge>>)
     rx
 }
 
+/// Reads a page once, the way its checks will, for an alert the user is
+/// setting up.
+pub fn read_now(bridge: BrowserBridge, url: String, kind: &'static str) -> async_channel::Receiver<Result<String, String>> {
+    let (tx, rx) = async_channel::bounded(1);
+    let run = move || {
+        let read = match tokio::runtime::Builder::new_current_thread().enable_all().build() {
+            Ok(rt) => rt.block_on(rail_browser::tools::watch_value(&bridge, &url, kind, None, None)),
+            Err(e) => Err(e.to_string()),
+        };
+        let _ = tx.send_blocking(read);
+    };
+    // Without a thread the channel closes, which the caller reports.
+    let _ = std::thread::Builder::new().name("alert".into()).spawn(run);
+    rx
+}
+
 /// The line shown in chat and in the notification.
 pub fn describe(f: &WatchFired) -> String {
     let change = match f.watch.when.as_str() {
@@ -70,9 +86,11 @@ pub fn describe(f: &WatchFired) -> String {
         "rises" => "went up",
         "appears" => "now shows",
         "disappears" => "no longer shows",
+        "restocks" => "is back in stock",
         _ => "changed",
     };
     let summary = match f.watch.needle.as_deref() {
+        _ if f.watch.when == "restocks" => format!("{} {change}.", f.watch.label),
         Some(needle) if matches!(f.watch.when.as_str(), "appears" | "disappears") => {
             format!("{} {change} “{needle}”.", f.watch.label)
         }
@@ -88,7 +106,7 @@ fn notify(f: &WatchFired) {
         return;
     }
     let _ = std::process::Command::new("notify-send")
-        .args(["--app-name=agent-unibrow", "Watch", &format!("{}\n{}", describe(f), f.watch.url)])
+        .args(["--app-name=agent-unibrow", "Alert", &format!("{}\n{}", describe(f), f.watch.url)])
         .stdout(std::process::Stdio::null())
         .stderr(std::process::Stdio::null())
         .spawn();

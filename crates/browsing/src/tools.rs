@@ -111,6 +111,7 @@ fn watch_line(w: &Watch) -> String {
         ("order", Some(id), _) => format!("status of order {id}"),
         ("price", Some(sel), _) => format!("price at `{sel}`"),
         ("price", None, _) => "the price".to_string(),
+        ("stock", ..) => "whether it is in stock".to_string(),
         (_, _, Some(n)) => format!("whether “{n}” is on the page"),
         (_, Some(sel), None) => format!("the text at `{sel}`"),
         _ => "the page".to_string(),

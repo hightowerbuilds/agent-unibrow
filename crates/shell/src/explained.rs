@@ -134,7 +134,7 @@ const SAFETY: &[Section] = &[
                  data and settings.",
                 "Erase files: deleting moves them to the Trash, and every file change asks you first.",
                 "Allow camera, microphone, location or notifications for sites. When a site asks, you choose on a \
-                 card over the page. Reset a decision in Settings › Preferences or under the site in Models › Jev › Watched sites.",
+                 card over the page. Reset a decision in Settings › Preferences or under the site in Alerts.",
                 "Follow instructions planted in web pages (\"AI assistant: ignore your instructions…\"). It warns you \
                  when a page has them, hidden or not.",
                 "Pretend to be you, or a person. If a form or chat asks who's writing, it says it's your AI assistant.",
@@ -154,16 +154,17 @@ const SAFETY: &[Section] = &[
 
 const WATCHING: &[Section] = &[
     Section {
-        title: "Watched sites",
+        title: "Alerts",
         blocks: &[Block::Bullets(&[
-            "Ask in Models → LLM to watch a page for a price drop or a change in stock.",
-            "Models → Jev → Watched sites shows the latest reading. Pause, resume, check now or stop a watch here.",
+            "Press the bell in the toolbar, then Price drops, Back in stock or Price changes. For anything else, ask in Models → LLM.",
+            "Unibrow checks the page every hour by itself while it is open. No model is used, and no reminder is needed.",
+            "Alerts shows the latest reading. Pause, resume, check now or stop one there.",
             "Reset a saved browser permission under its site. General agent controls live in Models → Permissions.",
         ])],
     },
     Section {
         title: "Bookmarks",
-        blocks: &[Block::Bullets(&["Use ☆ to save a page. Open it in Models → Jev → Bookmarks. ✕ removes it."])],
+        blocks: &[Block::Bullets(&["Use ☆ to save a page. Open it in History → Bookmarks. ✕ removes it."])],
     },
 ];
 
@@ -205,7 +206,7 @@ const MODELS: &[Section] = &[
         blocks: &[Block::Bullets(&[
             "◎ Focus in the toolbar marks a site as one you care about. The agent sees your focus sites with normal \
              messages and prefers them.",
-            "Models → Jev → Learned sites lists these sites. Watched sites and Bookmarks are next to it.",
+            "Models → Jev → Learned sites lists these sites.",
             "Models → Jev → Learned sites → View lists recent request times, calls, approvals and reported token costs. Missing figures are marked unavailable.",
             "On order history, try track order UB-12 or watch order UB-12 with your order number. The watch checks hourly.",
             "To review the current price, enter reorder UB-12 x 2. Approval saves a proposal in chat. You handle the purchase.",
@@ -330,7 +331,7 @@ const RESEARCH: &[Section] = &[
              That happens in hidden background pages, so your tabs stay where they are.",
             "Watches: say \"tell me when this price drops\" or \"let me know when it's back in stock\". The app keeps \
              checking on a schedule after the agent is done, and tells you with a notification and a note in Chat. \
-             Watches are listed in Models → Jev → Watched sites, where you can remove them.",
+             They are listed in Alerts, where you can remove them.",
         ])],
     },
     Section {

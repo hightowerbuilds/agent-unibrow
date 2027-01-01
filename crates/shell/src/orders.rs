@@ -183,7 +183,7 @@ impl Shell {
             .iter()
             .any(|w| w.kind == "order" && w.url == url && w.selector.as_deref() == Some(id))
         {
-            return Ok("Watch already saved. Manage it in Watches.".into());
+            return Ok("Watch already saved. Manage it in Alerts.".into());
         }
         let key = self.store.add_watch(&browsing::NewWatch {
             url: url.into(),

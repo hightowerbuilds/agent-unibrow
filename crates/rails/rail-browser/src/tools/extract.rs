@@ -790,8 +790,15 @@ pub async fn watch_value(
     if url::Url::parse(&page.url().await?).ok().map(|u| u.origin()) != url::Url::parse(url).ok().map(|u| u.origin()) {
         return Err("Watch redirected to a different origin. Check sign-in.".into());
     }
-    let v =
-        page.eval(json!({"mode": "watch", "kind": kind, "selector": selector, "needle": needle, "url":url})).await?;
+    let args = json!({"mode": "watch", "kind": kind, "selector": selector, "needle": needle, "url":url});
+    // Many shops fill in the price and stock a moment after the page loads.
+    let late = Instant::now() + if matches!(kind, "price" | "stock") { Duration::from_secs(6) } else { Duration::ZERO };
+    let v = loop {
+        match page.eval(args.clone()).await {
+            Err(e) if Instant::now() < late && !e.contains("Sign in") => tokio::time::sleep(Duration::from_millis(750)).await,
+            read => break read?,
+        }
+    };
     let value = s(&v, "value").to_string();
     if value.is_empty() {
         return Err("nothing to read on the page".into());

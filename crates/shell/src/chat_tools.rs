@@ -445,8 +445,11 @@ impl Shell {
                 self.sidebar.open = true;
                 self.tab = match arg {
                     "history" => crate::SidebarTab::History,
-                    "focus" => crate::SidebarTab::Watches,
-                    "bookmarks" => crate::SidebarTab::Bookmarks,
+                    "focus" | "alerts" => crate::SidebarTab::Watches,
+                    "bookmarks" => {
+                        self.history_sub = crate::HistorySub::Bookmarks;
+                        crate::SidebarTab::History
+                    }
                     "jev" => crate::SidebarTab::Jev,
                     "permissions" => crate::SidebarTab::Permissions,
                     "studio" => {
@@ -472,6 +475,12 @@ impl Shell {
                 self.ask_jev_typed(question.into(), cx);
                 format!("asked Jev: {:?}", self.jev.hint)
             }
+            // alert:<drops|stock|changes>: as picked in Alerts for the open page.
+            "alert" => {
+                self.set_alert(crate::alerts_tab::Alert::ALL.into_iter().find(|a| a.id() == format!("alert-{arg}")).unwrap(), cx);
+                "setting an alert".into()
+            }
+            "alertlast" => format!("alert said {:?}; {:?}", self.alert.said, self.store.watches().iter().map(|w| (&w.kind, &w.last_value)).collect::<Vec<_>>()),
             // jevlast: the last answer Jev gave, and its note.
             "jevlast" => match self.jev.exchanges.last() {
                 Some(e) => format!("jev said [{}] {}", e.note, e.answer.replace('\n', " ⏎ ")),

@@ -2030,7 +2030,7 @@
         "url=unibrow://home/",
         "title=\"Home\"",
         "js => Home",
-        "js => rgb(36, 36, 36)",
+        "js => rgb(16, 16, 16)",
         "js => ask|recent",
         "js => 0",
         "js => true",
@@ -2254,7 +2254,7 @@
     "expect": {
       "log_contains": [
         "js => Settings",
-        "js => rgb(36, 36, 36)",
+        "js => rgb(16, 16, 16)",
         "home-settings/traces",
         "Open saved files",
         "browsing.sqlite3"
@@ -2528,9 +2528,9 @@
     },
     "expect": {
       "log_contains": [
-        "js => WatchesBass nut price$13.98 · checked just now",
-        "js => WatchesBass nut price$13.98 · not checked yet",
-        "Ask the agent to watch a page"
+        "js => AlertsBass nut price$13.98 · checked just now",
+        "js => AlertsBass nut price$13.98 · not checked yet",
+        "Press the bell on a page"
       ],
       "trace_contains": [
         "Home: check_watch #1",

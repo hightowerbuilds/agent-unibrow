@@ -6,7 +6,7 @@
 //! This file has the `Shell` itself: its state, `new`, the sidebar frame
 //! and `render`. The rest of `impl Shell` is in modules by subject:
 //! `backends` (which agent and model), `turns` (sending, steering and the
-//! agent's events), `chat_view`, `history_tab`, `focus_tab`, `settings_tab`,
+//! agent's events), `chat_view`, `history_tab`, `alerts_tab`, `settings_tab`,
 //! `home_bridge` (the home page), `jev_learning`, and the smaller ones
 //! declared below.
 
@@ -16,7 +16,7 @@ mod backends;
 mod background;
 mod browser_pane;
 mod chat_view;
-mod focus_tab;
+mod alerts_tab;
 mod learning_tab;
 mod saved_logins;
 mod history_tab;
@@ -250,19 +250,10 @@ enum SidebarTab {
     Permissions,
     /// History, changes and trace, as sub-tabs ([`HistorySub`]).
     History,
-    /// Models › Jev › Watched sites.
+    /// Alerts: pages the app checks by itself (alerts_tab.rs).
     Watches,
-    /// Models › Jev › Bookmarks.
-    Bookmarks,
     Studio,
     Settings,
-}
-
-impl SidebarTab {
-    /// Whether it is one of the pages under Models › Jev.
-    fn in_jev(self) -> bool {
-        matches!(self, Self::Jev | Self::Watches | Self::Bookmarks)
-    }
 }
 
 /// The sub-tabs of the History tab.
@@ -270,6 +261,7 @@ impl SidebarTab {
 enum HistorySub {
     AdProfile,
     Visits,
+    Bookmarks,
     Trace,
     /// The agent's changes to files (change_log.rs).
     Changes,
@@ -300,6 +292,7 @@ struct Shell {
     /// The chat on screen: its agent, page, conversation and turn state.
     chat: background::ChatSession,
     watch_bridge: Arc<Mutex<BrowserBridge>>,
+    alert: alerts_tab::AlertSetup,
     ad_profile: ad_profile::Dashboard,
     focus_handle: FocusHandle,
     input: Entity<TextInput>,
@@ -443,6 +436,7 @@ impl Shell {
             chat,
             background: Default::default(),
             background_event: false,
+            alert: Default::default(),
             watch_bridge: Arc::new(Mutex::new(bridge.clone())),
             ad_profile: ad_profile::Dashboard::new(),
             focus_handle: cx.focus_handle(),
@@ -754,7 +748,7 @@ impl Shell {
         cx.notify();
     }
 
-    /// The sidebar tabs (Models, History, Studio, Settings).
+    /// The sidebar tabs (Models, History, Alerts, Studio, Settings).
     fn render_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = |id: &'static str, label: String, selected: bool, badge: Option<String>| {
             div()
@@ -792,11 +786,14 @@ impl Shell {
             .child(
                 div()
                     .flex()
-                    .child(tab("tab-chat", "Models".into(), self.tab == SidebarTab::Chat || self.tab.in_jev() || self.tab == SidebarTab::Permissions, pending).on_click(
+                    .child(tab("tab-chat", "Models".into(), matches!(self.tab, SidebarTab::Chat | SidebarTab::Jev | SidebarTab::Permissions), pending).on_click(
                         cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::Chat, window, cx)),
                     ))
                     .child(tab("tab-history", "History".into(), self.tab == SidebarTab::History, None).on_click(
                         cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::History, window, cx)),
+                    ))
+                    .child(tab("tab-alerts", "Alerts".into(), self.tab == SidebarTab::Watches, None).on_click(
+                        cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::Watches, window, cx)),
                     ))
                     .child(tab("tab-studio", "Studio".into(), self.tab == SidebarTab::Studio, None).on_click(
                         cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::Studio, window, cx)),
@@ -871,7 +868,7 @@ impl Shell {
 
     fn watch_fired(&mut self, f: browsing::WatchFired, cx: &mut Context<Self>) {
         let line = watcher::describe(&f);
-        self.push(ItemKind::System, format!("◷ Watch: {line}\n{}", f.watch.url));
+        self.push(ItemKind::System, format!("◷ Alert: {line}\n{}", f.watch.url));
         self.chat.trace.push(Kind::Info, format!("Watch fired: {line}"), Some(f.watch.url.clone()));
         cx.notify();
     }
@@ -904,7 +901,7 @@ impl Shell {
             .px_2()
             .py_1()
             .children(pages.iter().map(|&(page, id, label)| {
-                Self::small_button(id.into(), label, self.tab == page || (page == SidebarTab::Jev && self.tab.in_jev()))
+                Self::small_button(id.into(), label, self.tab == page)
                     .on_click(cx.listener(move |this, _, window, cx| {
                         if page == SidebarTab::Jev {
                             this.site_view = None;
@@ -923,9 +920,9 @@ impl Shell {
             self.prepare_board();
         }
         let body = match self.tab {
-            SidebarTab::Chat | SidebarTab::Jev | SidebarTab::Watches | SidebarTab::Bookmarks | SidebarTab::Permissions => {
+            SidebarTab::Chat | SidebarTab::Jev | SidebarTab::Permissions => {
                 let page = match self.tab {
-                    SidebarTab::Jev | SidebarTab::Watches | SidebarTab::Bookmarks => self.render_jev(cx),
+                    SidebarTab::Jev => self.render_jev(cx),
                     SidebarTab::Permissions => self.render_safety(cx).into_any_element(),
                     _ if board => self.render_board(cx),
                     _ => self.render_chat(cx).into_any_element(),
@@ -937,6 +934,7 @@ impl Shell {
                 ], page, cx)
             }
             SidebarTab::History => self.render_history_tab(cx),
+            SidebarTab::Watches => self.render_watches(cx).into_any_element(),
             SidebarTab::Studio => self.render_studio(cx).into_any_element(),
             SidebarTab::Settings => self.render_settings(cx),
         };
@@ -954,9 +952,10 @@ impl Shell {
             .when(!self.sidebar.popped_out, |d| d.w(px(self.sidebar.width)).flex_none())
             .child(self.render_tabs(cx))
             .child(div().flex().flex_col().flex_1().min_h(px(0.)).child(body))
-            // Jev isn't one of the chat models, so its page has no model to pick.
+            // Jev isn't one of the chat models and alerts use none, so there
+            // is no model to pick.
             // On the board it's under the chat it belongs to.
-            .when(!board && !self.tab.in_jev() && (self.tab != SidebarTab::History || self.history_sub != HistorySub::AdProfile), |v| v.child(self.render_model_bar(cx)))
+            .when(!board && !matches!(self.tab, SidebarTab::Jev | SidebarTab::Watches) && (self.tab != SidebarTab::History || self.history_sub != HistorySub::AdProfile), |v| v.child(self.render_model_bar(cx)))
             .when(self.model_menu.open, |d| {
                 d.child(
                     // Clicking anywhere else closes the menu.

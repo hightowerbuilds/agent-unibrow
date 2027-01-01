@@ -239,6 +239,9 @@ impl Control {
 /// beside the page.
 pub struct DockSidebar;
 
+/// The bell was clicked: the shell offers alerts for the open page.
+pub struct AlertMe;
+
 /// The agent asked the user to do something on the page (browser_handoff).
 struct Handoff {
     message: String,
@@ -659,6 +662,7 @@ impl EventEmitter<BrowsingChanged> for BrowserPane {}
 impl EventEmitter<FullscreenChanged> for BrowserPane {}
 impl EventEmitter<AgentControl> for BrowserPane {}
 impl EventEmitter<DockSidebar> for BrowserPane {}
+impl EventEmitter<AlertMe> for BrowserPane {}
 
 impl BrowserPane {
     pub fn new(

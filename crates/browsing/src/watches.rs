@@ -99,6 +99,25 @@ fn reading(w: &Watch, value: String) -> Result<String, String> {
 }
 
 impl Browsing {
+    /// Saves a watch whose page has just been read, so what it compares
+    /// with is known from the start. Nothing is saved for a reading it
+    /// couldn't use.
+    pub fn add_read_watch(&self, w: &NewWatch, value: &str) -> Result<Watch, String> {
+        if self.watches().iter().any(|o| o.url == w.url && o.kind == w.kind && o.when == w.when && o.selector == w.selector) {
+            return Err("You already have this alert.".into());
+        }
+        let id = self.add_watch(w)?;
+        self.record_watch_check(id, Ok(value.into()));
+        let saved = self.watches().into_iter().find(|w| w.id == id).ok_or("The alert wasn't saved.")?;
+        match saved.last_error {
+            Some(e) => {
+                self.remove_watch(id);
+                Err(e)
+            }
+            None => Ok(saved),
+        }
+    }
+
     pub fn pause_watch(&self, id: i64, paused: bool) -> bool {
         self.conn().execute("UPDATE watches SET paused=?2, revision=random(), last_checked=CASE WHEN ?2 THEN last_checked ELSE NULL END WHERE id=?1",params![id,paused]).is_ok_and(|n|n==1)
     }
@@ -144,6 +163,26 @@ impl Browsing {
             }
         }
     }
+}
+
+#[test]
+fn a_read_watch_starts_from_its_reading_and_is_saved_once() {
+    let db = Browsing::in_memory();
+    let new = |kind: &str, when: &str| NewWatch {
+        url: "https://shop.test/item".into(),
+        label: "Strings".into(),
+        kind: kind.into(),
+        when: when.into(),
+        every_min: 60,
+        ..Default::default()
+    };
+    assert!(db.add_read_watch(&new("price", "drops"), "Sign in").is_err());
+    assert!(db.watches().is_empty(), "an unusable reading leaves nothing behind");
+    assert_eq!(db.add_read_watch(&new("price", "drops"), "$24.99").unwrap().last_value.as_deref(), Some("$24.99"));
+    assert!(db.add_read_watch(&new("price", "drops"), "$24.99").is_err());
+    let id = db.add_read_watch(&new("stock", "restocks"), "Out of stock").unwrap().id;
+    let read = |v: &str| db.record_watch_check(id, Ok(v.into())).is_some();
+    assert!(!read("Out of stock") && read("In stock") && !read("In stock") && !read("Out of stock") && read("In stock"));
 }
 
 #[test]

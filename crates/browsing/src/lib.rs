@@ -137,6 +137,7 @@ fn watch_fires(when: &str, old: &str, new: &str) -> bool {
         "rises" => matches!((parse_price(old), parse_price(new)), (Some(o), Some(n)) if n > o),
         "appears" => new == "present",
         "disappears" => new == "absent",
+        "restocks" => new == "In stock",
         _ => true,
     }
 }

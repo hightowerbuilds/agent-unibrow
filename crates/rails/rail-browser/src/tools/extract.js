@@ -102,11 +102,14 @@
   }
 
   // Prices shown near the main heading, else anywhere in the main content.
-  function visiblePrices() {
+  // `alone`: only ones on a line of their own by the heading, which leaves
+  // out "free shipping over $35" and "4 payments of $3.50".
+  function visiblePrices(alone) {
     const found = [];
     const add = (root) => {
       if (!root) return;
-      const t = root.innerText || '';
+      let t = root.innerText || '';
+      if (alone) t = t.split('\n').filter((l) => l.trim().replace(PRICE, '') === '').join('\n');
       for (const m of t.matchAll(PRICE_G)) {
         const p = clean(m[0]);
         if (!found.includes(p)) found.push(p);
@@ -122,7 +125,7 @@
       }
       add(box);
     }
-    if (!found.length) add(document.querySelector('main, [role=main]') || document.body);
+    if (!found.length && !alone) add(document.querySelector('main, [role=main]') || document.body);
     return found;
   }
 
@@ -399,8 +402,37 @@
   }
 
   // ------------------------------------------------------------ watches
+  // Whether the page's product can be bought: from its structured data, or
+  // the words nearest the main heading. "Sold out" wins over a button
+  // that is still shown next to it.
+  function stock() {
+    const say = (on) => ({ value: on ? 'In stock' : 'Out of stock' });
+    const ld = jsonLd().find((o) => types(o).some((t) => /^(Product|ProductGroup|Offer)$/.test(t)));
+    const listed = ld
+      ? [].concat(types(ld).includes('Offer') ? ld : ld.offers || []).flatMap((o) => [].concat(o.offers || o)).map((o) => schemaWord(o.availability))
+      : [(microdataProduct() || {}).availability, meta('product:availability'), meta('og:availability')];
+    const states = new Set(listed.filter(Boolean).map((a) => {
+      const word = a.toLowerCase().replace(/[^a-z]/g, '');
+      if (/^(instock|limitedavailability|onlineonly|instoreonly)$/.test(word)) return true;
+      return /^(outofstock|oos|soldout|discontinued|backorder|preorder|presale)$/.test(word) ? false : null;
+    }));
+    // Variants that differ say nothing about the one on screen.
+    if (states.size === 1 && !states.has(null)) return say(states.has(true));
+    const OUT = /\b(out of stock|sold out|not in stock|no stock|(?:currently|temporarily) unavailable|back[- ]?order(?:ed)?|notify me when|email me when)\b/i;
+    const IN = /\b(in stock|add to (?:cart|bag|basket|trolley)|buy (?:it )?now)\b/i;
+    let box = [...document.querySelectorAll('h1')].find(visible);
+    for (let i = 0; box && i < 6; i++, box = box.parentElement) {
+      const t = box.innerText || '';
+      if (OUT.test(t)) return say(false);
+      if (IN.test(t)) return say(true);
+    }
+    return { error: 'This page no longer says whether it is in stock' };
+  }
+
   function watch() {
-    if (document.querySelector('input[type=password]') || /\/(?:login|signin|sign-in)(?:[/.]|$)/i.test(location.pathname) ||
+    // A shop keeps its sign-in form hidden on every page; that isn't a sign-in page.
+    const passwords = [...document.querySelectorAll('input[type=password]')];
+    if (passwords.some(p => args.kind === 'order' || visible(p)) || /\/(?:login|signin|sign-in)(?:[/.]|$)/i.test(location.pathname) ||
         /^(?:sign in|log in|session expired)\b/i.test(document.querySelector('h1')?.innerText.trim() || ''))
       return {error: 'Sign in again, then retry this watch'};
     if (args.kind === 'order') {
@@ -466,9 +498,11 @@
       const p = ld.find((o) => types(o).some((t) => /^(Product|ProductGroup|Offer)$/.test(t)));
       const prod = p ? productFrom(p) : microdataProduct();
       if (prod && prod.price) return { value: (prod.currency ? prod.currency + ' ' : '') + prod.price, availability: prod.availability };
-      const v = visiblePrices();
+      let v = visiblePrices();
+      if (v.length > 1) v = visiblePrices(true);
       return v.length === 1 ? { value: v[0] } : { error: 'no price found on the page' };
     }
+    if (kind === 'stock') return stock();
     if (args.needle) {
       const hay = (el ? el.innerText : document.body.innerText) || '';
       return { value: hay.toLowerCase().includes(String(args.needle).toLowerCase()) ? 'present' : 'absent' };

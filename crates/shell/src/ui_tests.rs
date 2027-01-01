@@ -679,7 +679,8 @@ fn icon_buttons_say_their_name_on_hover_and_on_keyboard_focus(cx: &mut TestAppCo
     store.add_bookmark("https://example.com/b", "Example B");
     let (shell, cx) = open(cx, store.clone());
     shell.update(cx, |s, cx| {
-        s.tab = SidebarTab::Bookmarks;
+        s.tab = SidebarTab::History;
+        s.history_sub = HistorySub::Bookmarks;
         cx.notify();
     });
     let button = bounds(cx, "icon:Remove bookmark");
@@ -1195,7 +1196,7 @@ fn a_stopped_jev_worker_cannot_leave_a_chat_busy(cx: &mut TestAppContext) {
 }
 
 #[gpui::test]
-fn jev_holds_watches_bookmarks_and_learned_sites(cx: &mut TestAppContext) {
+fn alerts_bookmarks_and_learned_sites_have_their_places(cx: &mut TestAppContext) {
     let _serial = serial();
     let store = Arc::new(Browsing::in_memory());
     store.add_focus("learning.test", "Learning");
@@ -1219,8 +1220,7 @@ fn jev_holds_watches_bookmarks_and_learned_sites(cx: &mut TestAppContext) {
     assert!(cx.debug_bounds("tab-workspace").is_none());
     assert!(bounds(cx, "tab-settings").right() <= px(sidebar_width::MIN));
     assert!(cx.debug_bounds("tab-focus").is_none(), "Focus is folded into Jev");
-    click(cx, "models-jev");
-    click(cx, "jev-watches");
+    click(cx, "tab-alerts");
     assert_eq!(selected(cx), SidebarTab::Watches);
     assert!(bounds(cx, "watch-remove-1").right() <= px(sidebar_width::MIN));
     assert!(cx.debug_bounds("focus-jev-learning.test").is_none());
@@ -1229,11 +1229,11 @@ fn jev_holds_watches_bookmarks_and_learned_sites(cx: &mut TestAppContext) {
     assert!(store.watches()[0].paused);
     click(cx, "watch-retry-1");
     assert!(!store.watches()[0].paused);
-    click(cx, "jev-bookmarks");
-    assert_eq!(selected(cx), SidebarTab::Bookmarks);
+    click(cx, "tab-history");
+    click(cx, "history-sub-bookmarks");
     click(cx, "icon:Remove bookmark");
     assert!(store.bookmarks().is_empty());
-    click(cx, "jev-watches");
+    click(cx, "tab-alerts");
     click(cx, "watch-remove-1");
     assert!(store.watches().is_empty());
     assert!(store.is_focused("learning.test"));
@@ -1261,7 +1261,7 @@ fn home_links_open_the_corresponding_sidebar_pages(cx: &mut TestAppContext) {
     let (shell, cx) = open(cx, store);
     for (key, expected) in [
         ("site", SidebarTab::Jev),
-        ("bookmarks", SidebarTab::Bookmarks),
+        ("bookmarks", SidebarTab::History),
         ("focus", SidebarTab::Watches),
         ("chat", SidebarTab::Chat),
     ] {

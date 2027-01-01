@@ -92,6 +92,31 @@ pub(super) fn tab_icon(icon: TabIcon) -> impl IntoElement {
     .flex_none()
 }
 
+/// A bell: Alert me.
+pub(super) fn bell(enabled: bool) -> impl IntoElement {
+    let color = rgb(if enabled { theme::MUTED } else { theme::DISABLED });
+    canvas(
+        |_, _, _| {},
+        move |bounds, _, window, _| {
+            let at = |x: f32, y: f32| bounds.origin + point(px(x), px(y));
+            // The bell with its rim, then the clapper.
+            let mut path = PathBuilder::stroke(px(1.3));
+            path.move_to(at(2., 11.5));
+            path.cubic_bezier_to(at(4., 7.), at(3.4, 10.4), at(4., 9.4));
+            path.cubic_bezier_to(at(12., 7.), at(4., 1.), at(12., 1.));
+            path.cubic_bezier_to(at(14., 11.5), at(12., 9.4), at(12.6, 10.4));
+            path.line_to(at(2., 11.5));
+            path.move_to(at(6.3, 13.5));
+            path.curve_to(at(9.7, 13.5), at(8., 15.6));
+            if let Ok(path) = path.build() {
+                window.paint_path(path, color);
+            }
+        },
+    )
+    .size(px(16.))
+    .flex_none()
+}
+
 /// The app's face, from `home/favicon.svg` without its square: Reload.
 pub(super) fn unibrow(enabled: bool) -> impl IntoElement {
     // The drawing's own units: 32 wide, from (8, 13.5).

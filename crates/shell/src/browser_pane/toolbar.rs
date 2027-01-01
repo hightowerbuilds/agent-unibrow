@@ -173,9 +173,9 @@ impl BrowserPane {
             .child(self.reader_button(cx))
             .child(self.screenshot_button(cx))
             .children(self.studio_stop_button(cx))
-            // Nothing to bookmark or focus on the app's own pages.
+            // Nothing to bookmark, watch or focus on the app's own pages.
             .when(!rail_browser::app_pages::is_app_page(&self.chrome.url), |d| {
-                d.child(self.bookmark_button(cx)).child(self.focus_button(cx))
+                d.child(self.bookmark_button(cx)).child(self.alert_button(cx)).child(self.focus_button(cx))
             })
             .children(self.downloads_button(cx));
 
@@ -529,6 +529,22 @@ impl BrowserPane {
                     .on_click(cx.listener(|this, _, _, cx| this.toggle_bookmark_current(cx)))
             })
             .child(if marked { "★" } else { "☆" })
+    }
+
+    /// Opens the Alerts tab, where the user picks what to hear about.
+    pub(super) fn alert_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let can = site_of(&self.chrome.url).is_some();
+        self.icons.button("alert-me", "Alert me about this page", cx)
+            .w(px(28.))
+            .h(px(28.))
+            .flex()
+            .items_center()
+            .justify_center()
+            .rounded_md()
+            .when(can, |d| {
+                d.cursor_pointer().hover(|s| s.bg(rgb(theme::RAISED))).on_click(cx.listener(|_, _, _, cx| cx.emit(AlertMe)))
+            })
+            .child(tab_icons::bell(can))
     }
 
     pub(super) fn focus_button(&self, cx: &mut Context<Self>) -> impl IntoElement {

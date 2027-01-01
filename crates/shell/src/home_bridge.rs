@@ -79,11 +79,11 @@ impl Shell {
                         self.tab = SidebarTab::Chat;
                         self.focus_chat_pending = true;
                     }
-                    "bookmarks" => self.tab = SidebarTab::Bookmarks,
-                    "history" | "trace" => {
+                    "history" | "trace" | "bookmarks" => {
                         self.tab = SidebarTab::History;
                         self.history_sub = match tab.as_str() {
                             "trace" => HistorySub::Trace,
+                            "bookmarks" => HistorySub::Bookmarks,
                             _ => HistorySub::Visits,
                         };
                     }

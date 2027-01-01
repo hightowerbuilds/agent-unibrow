@@ -115,7 +115,7 @@ function draw(s) {
       jevButton(f),
       button('View', { cmd: 'show', tab: 'site', site: f.site }))));
 
-  section('watches', 'Watches', 'Ask the agent to watch a page, and what it finds shows here.', s.watches.map((w) =>
+  section('watches', 'Alerts', 'Press the bell on a page to hear about price drops and stock.', s.watches.map((w) =>
     row(link(w.url, el('span', { class: 'main' }, w.label),
       el('span', { class: w.error ? 'meta warn' : 'meta' }, [w.value, w.error || (w.checked ? `checked ${ago(w.checked)}` : 'not checked yet'), w.schedule].filter(Boolean).join(' · '))),
       button(w.paused ? 'Resume' : w.error ? 'Retry' : 'Check now', { cmd: 'check_watch', id: w.id }),
@@ -162,7 +162,7 @@ function drawPins(pins) {
 }
 
 const NAMES = {
-  pins: 'Pinned', recent: 'Recent', focus: 'Focus sites', bookmarks: 'Bookmarks', watches: 'Watches', playbooks: 'Playbooks',
+  pins: 'Pinned', recent: 'Recent', focus: 'Focus sites', bookmarks: 'Bookmarks', watches: 'Alerts', playbooks: 'Playbooks',
   chats: 'Recent chats', ask: 'Ask the agent', tinker: 'Make it yours', guide: 'How to use it', activity: 'Recent activity',
   keys: 'Shortcuts', status: 'Agent and keys',
 };

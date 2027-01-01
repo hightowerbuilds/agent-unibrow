@@ -131,8 +131,16 @@ impl Shell {
             browser,
             |this: &mut Self, _, _: &browser_pane::DockSidebar, cx| this.set_popped_out(false, cx),
         );
+        let alert_sub = cx.subscribe(browser, |this: &mut Self, pane, _: &browser_pane::AlertMe, cx| {
+            this.tab = SidebarTab::Watches;
+            this.sidebar.open = true;
+            if this.sidebar.popped_out {
+                pane.update(cx, |b, cx| b.show_sidebar_tab(cx));
+            }
+            cx.notify();
+        });
         let browsing_sub = cx.subscribe(browser, |this: &mut Self, _, _: &BrowsingChanged, cx| {
-            if matches!(this.tab, SidebarTab::History | SidebarTab::Watches | SidebarTab::Bookmarks | SidebarTab::Jev | SidebarTab::Permissions)
+            if matches!(this.tab, SidebarTab::History | SidebarTab::Watches | SidebarTab::Jev | SidebarTab::Permissions)
                 || (this.tab == SidebarTab::Settings && this.settings_sub == crate::settings_tab::SettingsSub::Preferences)
             {
                 cx.notify();
@@ -148,7 +156,7 @@ impl Shell {
             }
         });
         self._subscriptions
-            .extend([control_sub, dock_sub, browsing_sub, fullscreen_sub, studio_sub]);
+            .extend([control_sub, dock_sub, alert_sub, browsing_sub, fullscreen_sub, studio_sub]);
         self.observe_profile_pane(browser, cx);
     }
 
