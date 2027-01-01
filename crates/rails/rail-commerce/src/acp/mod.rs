@@ -264,14 +264,15 @@ impl Routes {
             .map_err(|_| error.into())
     }
 
-    fn lock_session(&self, site: &str, id: &str, m: &Merchant) -> Result<std::fs::File, String> {
+    fn lock_session(&self, site: &str, id: &str, m: &Merchant) -> Result<SessionLock, String> {
         use std::io::Read;
         let err = "This ACP checkout was not created here for this merchant.";
-        let mut file = std::fs::File::open(self.session_file(site, id)).map_err(|_| err)?;
+        let file = std::fs::File::open(self.session_file(site, id)).map_err(|_| err)?;
         file.try_lock()
             .map_err(|_| "Checkout busy. Wait for the current operation.")?;
+        let mut file = SessionLock(file);
         let mut base = String::new();
-        file.read_to_string(&mut base).map_err(|_| err)?;
+        file.0.read_to_string(&mut base).map_err(|_| err)?;
         if base != m.api_base_url {
             return Err(err.into());
         }
@@ -454,6 +455,17 @@ enum Action {
     Update,
     Cancel,
     Pay,
+}
+
+/// Holds a checkout for one operation at a time. Closing the file isn't
+/// enough to let go: a program started meanwhile, such as an agent, has a
+/// copy of it until it gets going, and the lock lasts as long as any copy.
+struct SessionLock(std::fs::File);
+
+impl Drop for SessionLock {
+    fn drop(&mut self) {
+        let _ = self.0.unlock();
+    }
 }
 
 struct Session(Arc<Routes>, Action);

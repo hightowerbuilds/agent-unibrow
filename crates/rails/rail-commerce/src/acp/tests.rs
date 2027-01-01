@@ -369,8 +369,11 @@ async fn checkout_lock_and_receipt_survive_client_recreation() {
     let m = &f.routes.merchants["store.test"];
     let guard = f.routes.lock_session("store.test", "cs_1", m).unwrap();
     assert!(f.pay(true).await.is_err());
+    // As when a program starting up still has a copy of the lock's file.
+    let copy = guard.0.try_clone().unwrap();
     drop(guard);
     f.pay(true).await.unwrap();
+    drop(copy);
     let mut restarted = Routes::parse(
         config().to_string().as_bytes(),
         true,
