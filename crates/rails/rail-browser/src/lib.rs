@@ -22,6 +22,7 @@ pub mod texture;
 mod manual;
 pub mod keys;
 mod keymap;
+pub mod login_offer;
 pub mod permissions;
 pub mod reader;
 pub mod spelling;

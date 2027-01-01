@@ -2179,7 +2179,7 @@
     "page": "home",
     "secs": 20,
     "env": {
-      "UNIBROW_TEST_PANE": "wait;wait;js:document.getElementById('status').scrollIntoView({block:'center'});wait;js:document.getElementById('model').value='haiku';clicksel:#status .picker button;wait;wait;js:document.getElementById('status').textContent"
+      "UNIBROW_TEST_PANE": "wait;wait;js:document.getElementById('status').scrollIntoView({block:'center'});wait;js:document.getElementById('agent').value='claude_code';js:document.getElementById('agent').dispatchEvent(new Event('change'));js:document.getElementById('model').value='haiku';clicksel:#status .picker button;wait;wait;js:document.getElementById('status').textContent"
     },
     "expect": {
       "trace_contains": [
@@ -2451,11 +2451,11 @@
       "bg.png": "base64:iVBORw0KGgoAAAANSUhEUgAAAAQAAAAECAIAAAAmkwkpAAAAEElEQVR4nGM4oaEBRwzEcQDRQxGBSNLB6wAAAABJRU5ErkJggg=="
     },
     "env": {
-      "UNIBROW_TEST_PANE": "wait;wait;js:getComputedStyle(document.body).backgroundColor;js:getComputedStyle(document.body).backgroundImage.includes('/user/bg.png');js:fetch('/user/bg.png').then(r => document.title = 'bg ' + r.status + ' ' + r.headers.get('content-type'));wait;js:document.title"
+      "UNIBROW_TEST_PANE": "wait;wait;js:getComputedStyle(document.body).backgroundColor;js:getComputedStyle(document.documentElement).backgroundImage.includes('/user/bg.png');js:fetch('/user/bg.png').then(r => document.title = 'bg ' + r.status + ' ' + r.headers.get('content-type'));wait;js:document.title"
     },
     "expect": {
       "log_contains": [
-        "js => rgb(244, 246, 248)",
+        "js => rgba(244, 246, 248, 0.82)",
         "js => true",
         "js => bg 200 image/png"
       ]

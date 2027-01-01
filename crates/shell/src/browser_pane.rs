@@ -26,6 +26,7 @@ pub(crate) mod beam;
 pub(crate) mod desktop_port;
 mod test_steps;
 mod page_tools;
+mod save_login;
 mod toolbar;
 mod printing;
 mod file_drop;
@@ -562,6 +563,7 @@ pub struct BrowserPane {
     nav_menu: Option<NavMenu>,
     /// The tab whose saved logins are listed to choose from.
     login_menu: Option<u32>,
+    login_watch: save_login::LoginWatch,
     nav_press: Option<(bool, Instant)>,
     nav_long_fired: bool,
 
@@ -767,6 +769,7 @@ impl BrowserPane {
             agent_tab_gone: false,
             nav_menu: None,
             login_menu: None,
+            login_watch: Default::default(),
             nav_press: None,
             nav_long_fired: false,
 
@@ -1529,6 +1532,7 @@ impl BrowserPane {
             .children(self.code_card_view(cx))
             .child(self.over_focused(self.context_menu_view(cx).map(|e| e.into_any_element()).into_iter().collect()))
             .children(self.nav_menu_view(cx))
+            .children(self.login_offer_card(cx))
             .children(self.login_menu_view(cx))
             .children(self.notice.as_ref().map(|(text, _)| {
                 div()

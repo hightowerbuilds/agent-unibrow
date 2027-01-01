@@ -43,6 +43,18 @@ impl BrowserPane {
             "shield" => self.toggle_shield(cx),
             "blocked" => eprintln!("pane test: blocked {}", self.chrome.blocked),
             "filllogin" => self.fill_login_clicked(cx),
+            // Enter in the focused field, as the user presses it.
+            "userenter" => {
+                self.user_may_sign_in(None, cx);
+                if let Some(v) = self.view() {
+                    for down in [true, false] {
+                        v.key(&KeyInput { layout: "", key: "enter", text: Some("\n"), modifiers: Modifiers::default(), down });
+                    }
+                }
+            }
+            "loginoffer" => eprintln!("pane test: offer {:?}", self.login_offer()),
+            "offersave" => self.accept_login_offer(cx),
+            "offernever" => self.refuse_login_offers(cx),
             "click" | "rclick" | "userclick" => {
                 // userclick: the user clicking their page while the agent
                 // works, which stops the agent if it's working in that tab.
@@ -62,8 +74,9 @@ impl BrowserPane {
                 }
             }
             // clicksel:<css selector>: a left click in the middle of that
-            // element of the active page, like the user's.
-            "clicksel" => {
+            // element of the active page; signinsel does it as the user's own
+            // click, which can lead to an offer to save the login.
+            "clicksel" | "signinsel" => {
                 let Some(t) = self.tabs.get(self.active) else { return };
                 let (id, zoom) = (t.id, zoom_factor(t.zoom) as f32);
                 let sel = serde_json::to_string(arg).unwrap_or_default();
@@ -71,18 +84,22 @@ impl BrowserPane {
                     "(() => {{ const e = document.querySelector({sel}); if (!e) return null; \
                      const r = e.getBoundingClientRect(); return [r.x + r.width / 2, r.y + r.height / 2]; }})()"
                 ));
-                let step = step.to_string();
+                let (step, signing_in) = (step.to_string(), name == "signinsel");
                 cx.spawn(async move |this, cx| {
                     let at = rx.await.ok().and_then(Result::ok).and_then(|v| {
                         let a = v["result"]["value"].as_array()?.clone();
                         Some((a.first()?.as_f64()? as f32, a.get(1)?.as_f64()? as f32))
                     });
-                    let _ = this.update(cx, |pane, _| {
-                        let (Some((x, y)), Some(t)) = (at, pane.tabs.iter().find(|t| t.id == id)) else {
+                    let _ = this.update(cx, |pane, cx| {
+                        let Some((x, y)) = at else {
                             eprintln!("pane test: {step}: no such element");
                             return;
                         };
                         let (x, y) = (x * zoom, y * zoom);
+                        if signing_in {
+                            pane.user_may_sign_in(Some((x, y)), cx);
+                        }
+                        let Some(t) = pane.tabs.iter().find(|t| t.id == id) else { return };
                         eprintln!("pane test: {step}: clicking at {x:.0},{y:.0}");
                         let m = Modifiers::default();
                         t.view.set_focus(true);

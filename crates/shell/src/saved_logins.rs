@@ -1,6 +1,7 @@
 //! Saved website logins under Settings › Credentials.
 
 use super::*;
+use rail_browser::login_offer;
 use rail_browser::vault::Import;
 
 pub(super) struct LoginForm {
@@ -139,6 +140,59 @@ impl Shell {
         })
     }
 
+    fn login_offers_change(&mut self, result: Result<(), String>, cx: &mut Context<Self>) {
+        if let Err(e) = result {
+            self.notice(e);
+        }
+        cx.notify();
+    }
+
+    /// Whether to offer to save logins, and the sites told never to.
+    fn render_login_offers(&self, cx: &mut Context<Self>) -> impl IntoElement {
+        let s = login_offer::settings();
+        let on = s.enabled;
+        div()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .child(
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .child(div().text_sm().text_color(rgb(theme::FG)).child("Offer to save logins"))
+                            .child(
+                                div()
+                                    .text_xs()
+                                    .text_color(rgb(theme::MUTED))
+                                    .child("Asks after you sign in to a site. Nothing is saved until you say so."),
+                            ),
+                    )
+                    .child(
+                        Self::small_button("login-offers-toggle".into(), if on { "● On" } else { "Off" }, on)
+                            .on_click(cx.listener(move |this, _, _, cx| this.login_offers_change(login_offer::set_enabled(!on), cx))),
+                    ),
+            )
+            .children(s.never.into_iter().filter(|_| on).enumerate().map(|(i, site)| {
+                div()
+                    .flex()
+                    .items_center()
+                    .gap_2()
+                    .child(div().flex_1().min_w(px(0.)).text_sm().child(theme::one_line(format!("Never asks on {site}"))))
+                    .child(
+                        Self::small_button(SharedString::from(format!("login-offers-ask-{i}")), "Ask again", false).on_click(
+                            cx.listener(move |this, _, _, cx| this.login_offers_change(login_offer::set_never(&site, false), cx)),
+                        ),
+                    )
+            }))
+    }
+
     /// Saved logins (roadmap 5.1): the agent can fill these with
     /// browser_sign_in but never sees the passwords.
     pub(super) fn render_logins(&self, cx: &mut Context<Self>) -> impl IntoElement {
@@ -212,6 +266,7 @@ impl Shell {
                     }),
             )
             .children(self.render_import(cx))
+            .child(self.render_login_offers(cx))
             .when(logins.is_empty() && !self.login.open, |d| {
                 d.child(
                     div()

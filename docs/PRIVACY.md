@@ -124,6 +124,16 @@ in plain text and Unibrow does not delete it, so delete it yourself afterwards.
 **Fill login** puts the saved username and password into the page's sign-in form when you
 click it. The page can read them from then on, as with any password you type.
 
+**Offer to save logins** is on by default. When you click or press Enter to submit a sign-in
+form on a secure page, Unibrow reads the username and password you typed and keeps them in
+memory. If the page then stops asking for a password, it offers to save the login. Nothing is
+stored unless you press **Save** or **Update**. Otherwise the password is dropped when you
+answer, when the tab closes, when the sign-in fails, or after about two minutes. A username
+typed on its own page is kept in memory too, until you quit or type another. Sign-ins the
+agent does are never offered, and the agent isn't told about the offer. Sites you choose
+**Never** for are listed in the profile's `login-offers.json`. Turn offers off, or allow a site
+again, under **Settings → Credentials**.
+
 ## P2 · Separate reads from actions
 
 **Only act on focus sites** governs approval for actions outside Focus. **Strict reads** is a separate, opt-in setting. Each strict agent request starts fresh with the current request. Its only tool reads up to 60,000 characters of rendered text from the open focus page. The URL and text come from the same document. The check uses the app's focus-site host matching, which normalizes a leading www and ignores the port. It does not distinguish accounts on a site.

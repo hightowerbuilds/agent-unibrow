@@ -109,7 +109,8 @@ playback there and advance the queue manually.
 Unibrow blocks ads and trackers with EasyList and EasyPrivacy. The shield in the toolbar
 shows how many were blocked on the page. Click it to allow ads on that site, or turn
 blocking off under **Settings → Preferences**. On a page with a saved login, **Fill login**
-fills it in for you to submit. **Settings → Credentials → Import CSV** brings in passwords
+fills it in for you to submit. After you sign in somewhere new, Unibrow offers to save the login.
+**Settings → Credentials → Import CSV** brings in passwords
 exported from Chrome, Firefox, Bitwarden or 1Password. Chrome extensions aren't supported.
 [Privacy](docs/PRIVACY.md#ad-blocking-and-saved-logins) covers what is stored and sent.
 

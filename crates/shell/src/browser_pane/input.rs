@@ -15,6 +15,9 @@ impl BrowserPane {
         v.set_focus(true);
         let Some(button) = map_button(ev.button) else { return };
         self.pressed = self.tabs.get(self.active).map(|t| t.id);
+        if button == rail_browser::MouseButton::Left {
+            self.user_may_sign_in(Some((x, y)), cx);
+        }
         let v = &self.tabs[self.active].view;
         if self.can_observe() && button == rail_browser::MouseButton::Left { v.manual_input(None); }
         v.mouse_button(x, y, button, false, ev.click_count, mods(&ev.modifiers));
@@ -103,7 +106,13 @@ impl BrowserPane {
         if self.preedit != 0 && k.key_char.is_some() {
             return; // GPUI commits through EntityInputHandler after key dispatch.
         }
-        if self.can_observe() && k.key == "enter" { v.manual_input(None); }
+        if k.key == "enter" {
+            if self.can_observe() {
+                v.manual_input(None);
+            }
+            self.user_may_sign_in(None, cx);
+        }
+        let Some(v) = self.view() else { return };
         let handled = v.key(&KeyInput {
             layout: cx.keyboard_layout().name(),
             key: &k.key,
