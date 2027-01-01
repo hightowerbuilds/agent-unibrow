@@ -71,7 +71,7 @@ impl BrowserPane {
                 .when(!shown, |d| d.cursor_pointer().hover(|s| s.bg(rgb(theme::RAISED))))
                 .on_click(cx.listener(|this, _, _, cx| this.show_sidebar_tab(cx)))
                 .child(div().flex_none().text_color(rgb(theme::ACCENT)).child("☰"))
-                .child(div().flex_1().min_w(px(0.)).truncate().child("Sidebar"))
+                .child(div().flex_1().min_w(px(0.)).child(theme::one_line("Sidebar")))
                 .child(
                     self.icons.button("tab-sidebar-close", "Dock the sidebar", cx)
                         .px_1()

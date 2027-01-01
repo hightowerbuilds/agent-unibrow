@@ -231,9 +231,8 @@ impl Shell {
                         div()
                             .flex_1()
                             .min_w(px(0.))
-                            .truncate()
                             .text_color(rgb(theme::FG))
-                            .child(format!("{} · {}", l.site, l.username)),
+                            .child(theme::one_line(format!("{} · {}", l.site, l.username))),
                     )
                     .child(div().text_xs().text_color(rgb(theme::MUTED)).child("••••••"))
                     .child(

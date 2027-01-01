@@ -125,8 +125,8 @@ impl Shell {
                             .flex_col()
                             .flex_1()
                             .min_w(px(0.))
-                            .child(div().text_sm().text_color(rgb(theme::FG)).truncate().child(label))
-                            .child(div().text_xs().text_color(rgb(theme::MUTED)).truncate().child(v.site.clone())),
+                            .child(div().text_sm().text_color(rgb(theme::FG)).child(theme::one_line(label)))
+                            .child(div().text_xs().text_color(rgb(theme::MUTED)).child(theme::one_line(v.site.clone()))),
                     )
                     .child(Self::small_button(format!("visit-pin-{}", v.id).into(),
                         if is_pinned { "Unpin" } else { "Pin" }, is_pinned)

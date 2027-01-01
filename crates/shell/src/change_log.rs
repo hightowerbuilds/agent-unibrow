@@ -151,7 +151,7 @@ impl Shell {
                 .flex()
                 .gap_1()
                 .text_color(rgb(if undone { theme::MUTED } else { theme::FG }))
-                .child(div().flex_1().min_w(px(0.)).truncate().when(undone, |d| d.line_through()).child(describe(&self.files_cfg, &r.change)))
+                .child(div().flex_1().min_w(px(0.)).when(undone, |d| d.line_through()).child(theme::one_line(describe(&self.files_cfg, &r.change))))
                 .when(undone, |d| d.child(div().flex_none().text_color(rgb(theme::MUTED)).child("undone")))
         });
         let more = recs.len().saturating_sub(STRIP_LINES);
@@ -252,16 +252,14 @@ impl Shell {
                     .child(
                         div()
                             .text_sm()
-                            .truncate()
                             .text_color(rgb(if r.undone_by.is_some() { theme::MUTED } else { theme::FG }))
                             .when(r.undone_by.is_some(), |d| d.line_through())
-                            .child(what),
+                            .child(theme::one_line(what)),
                     )
                     .child(
                         div()
                             .id(SharedString::from(format!("change-chat-{id}")))
                             .text_xs()
-                            .truncate()
                             .text_color(rgb(theme::MUTED))
                             .when_some(chat_id, |d, c| {
                                 d.cursor_pointer()
@@ -271,10 +269,10 @@ impl Shell {
                                         this.select_tab(crate::SidebarTab::Chat, window, cx);
                                     }))
                             })
-                            .child(format!(
+                            .child(theme::one_line(format!(
                                 "{when} · {chat}{}",
                                 if r.undone_by.is_some() { " · undone" } else { "" }
-                            )),
+                            ))),
                     ),
             )
             .when(r.undoable && r.undoes.is_none(), |d| {

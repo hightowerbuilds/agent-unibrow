@@ -40,7 +40,6 @@ impl Render for TabPreview {
                 .left(self.offset.x + px(12.))
                 .top(self.offset.y + px(18.))
                 .w(px(190.))
-                .truncate()
                 .rounded_md()
                 .px_2()
                 .py_1()
@@ -49,7 +48,7 @@ impl Render for TabPreview {
                 .font_family(theme::SANS)
                 .text_xs()
                 .text_color(rgb(theme::FG))
-                .child(self.label.clone()),
+                .child(theme::one_line(self.label.clone())),
         )
     }
 }

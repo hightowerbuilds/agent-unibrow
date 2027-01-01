@@ -29,7 +29,7 @@ impl Shell {
             .pl_2()
             .text_xs()
             .text_color(rgb(theme::MUTED))
-            .child(div().flex_1().min_w(px(0.)).truncate().child(label))
+            .child(div().flex_1().min_w(px(0.)).child(theme::one_line(label)))
             .child(
                 Self::small_button(
                     SharedString::from(format!("playbook-restore-{site}-{name}-{version}")),
@@ -120,8 +120,7 @@ impl Shell {
                                 .min_w(px(0.))
                                 .text_xs()
                                 .text_color(rgb(theme::MUTED))
-                                .truncate()
-                                .child(format!("{} · added {}", f.label, f.added.format("%b %-d"))),
+                                .child(theme::one_line(format!("{} · added {}", f.label, f.added.format("%b %-d")))),
                         ),
                 )
                 .children(jev_line.map(|l| {
@@ -448,9 +447,8 @@ impl Shell {
                     .child(
                         div()
                             .text_sm()
-                            .truncate()
                             .text_color(rgb(theme::FG))
-                            .child(format!("{} ({}){extra}", p.pattern, p.kind)),
+                            .child(theme::one_line(format!("{} ({}){extra}", p.pattern, p.kind))),
                     )
                     .when(!p.elements.is_empty(), |d| {
                         d.child(muted(format!(
@@ -477,12 +475,12 @@ impl Shell {
                             .text_color(rgb(theme::MUTED))
                             .child(a.at.format("%b %-d %-I:%M %p").to_string()),
                     )
-                    .child(div().flex_1().min_w(px(0.)).truncate().text_color(rgb(theme::FG)).child(format!(
+                    .child(div().flex_1().min_w(px(0.)).text_color(rgb(theme::FG)).child(theme::one_line(format!(
                         "{} · {} → {}",
                         a.step.describe(),
                         a.step.from,
                         a.step.to
-                    ))),
+                    )))),
             );
         }
 
@@ -508,7 +506,7 @@ impl Shell {
                             .text_color(rgb(theme::MUTED))
                             .child(v.at.format("%b %-d %-I:%M %p").to_string()),
                     )
-                    .child(div().flex_1().min_w(px(0.)).truncate().text_color(rgb(theme::FG)).child(title)),
+                    .child(div().flex_1().min_w(px(0.)).text_color(rgb(theme::FG)).child(theme::one_line(title))),
             );
         }
         col

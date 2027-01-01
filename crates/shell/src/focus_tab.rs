@@ -47,8 +47,8 @@ impl Shell {
                             .flex_col()
                             .flex_1()
                             .min_w(px(0.))
-                            .child(div().text_sm().text_color(rgb(theme::FG)).truncate().child(title))
-                            .child(div().text_xs().text_color(rgb(theme::MUTED)).truncate().child(m.site)),
+                            .child(div().text_sm().text_color(rgb(theme::FG)).child(theme::one_line(title)))
+                            .child(div().text_xs().text_color(rgb(theme::MUTED)).child(theme::one_line(m.site))),
                     )
                     .child(
                         self.icons
@@ -184,7 +184,7 @@ impl Shell {
                     .child(w.label.clone()),
             )
             .child(format!("When it {} · every {every}", w.when))
-            .when_some(w.last_value.clone(), |d, value| d.child(div().truncate().child(value)))
+            .when_some(w.last_value.clone(), |d, value| d.child(div().child(theme::one_line(value))))
             .child(w.schedule())
             .when_some(w.last_error.clone(), |d, error| {
                 d.child(div().text_color(rgb(theme::WARN)).child(error))

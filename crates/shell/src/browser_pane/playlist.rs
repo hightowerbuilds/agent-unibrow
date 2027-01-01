@@ -327,11 +327,11 @@ impl BrowserPane {
                     cx.notify();
                 })),
             )
-            .child(div().flex_1().min_w(px(0.)).truncate().child(format!(
+            .child(div().flex_1().min_w(px(0.)).child(theme::one_line(format!(
                 "{} · {}",
                 q.status,
                 label(q.index, track)
-            )));
+            ))));
         if q.tab.is_none() {
             row = row.child(
                 button("playlist-play", "Play")
@@ -395,7 +395,7 @@ impl BrowserPane {
                                         div().flex().gap_2().px_2().py_1().rounded_sm()
                                             .when(current, |d| d.bg(rgb(theme::RAISED)).text_color(rgb(theme::ACCENT)))
                                             .child(div().w(px(28.)).child(if current { "▶".to_owned() } else { (i + 1).to_string() }))
-                                            .child(div().flex_1().min_w(px(0.)).truncate().child(t.title.clone()))
+                                            .child(div().flex_1().min_w(px(0.)).child(theme::one_line(t.title.clone())))
                                             .child(div().max_w(px(235.)).truncate().text_xs().text_color(rgb(theme::MUTED)).child(t.site()))
                                     }),
                             ),

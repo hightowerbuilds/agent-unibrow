@@ -103,9 +103,8 @@ impl Shell {
                         div()
                             .flex_1()
                             .min_w(px(0.))
-                            .truncate()
                             .text_color(rgb(theme::MUTED))
-                            .child(a.name.clone()),
+                            .child(theme::one_line(a.name.clone())),
                     )
                     .child(
                         div()
@@ -264,8 +263,7 @@ impl Shell {
                                     div()
                                         .flex_1()
                                         .min_w(px(0.))
-                                        .truncate()
-                                        .child(format!("Permission preview · {}", a.name)),
+                                        .child(theme::one_line(format!("Permission preview · {}", a.name))),
                                 )
                                 .child(
                                     div()

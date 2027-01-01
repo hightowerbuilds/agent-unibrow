@@ -82,7 +82,7 @@ impl Shell {
             .bg(theme::panel())
             .text_xs()
             .child(div().text_color(rgb(theme::WARN)).child(format!("Send to {recipient}?")))
-            .child(div().text_color(rgb(theme::FG)).truncate().child(summary))
+            .child(div().text_color(rgb(theme::FG)).child(theme::one_line(summary)))
             .child(
                 div()
                     .flex()

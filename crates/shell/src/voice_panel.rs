@@ -203,14 +203,13 @@ impl Shell {
                             .id(("garble-select", n))
                             .flex_1()
                             .min_w(px(0.))
-                            .truncate()
                             .px_2()
                             .py_1()
                             .rounded_md()
                             .cursor_pointer()
                             .hover(|d| d.bg(rgb(theme::HOVER)))
                             .when(selected, |d| d.bg(rgb(theme::JOINED)).text_color(rgb(theme::ACCENT)))
-                            .child(format!("{}  {name}", if selected { "✓" } else { "○" }))
+                            .child(theme::one_line(format!("{}  {name}", if selected { "✓" } else { "○" })))
                             .on_click(cx.listener(move |s, _, _, cx| {
                                 match garble::select(&pick) {
                                     Ok(()) => {
@@ -260,7 +259,7 @@ impl Shell {
                         div()
                             .flex()
                             .items_center()
-                            .child(div().flex_1().min_w(px(0.)).truncate().child(file.clone()))
+                            .child(div().flex_1().min_w(px(0.)).child(theme::one_line(file.clone())))
                             .child(button("garble-close", "Cancel").on_click(cx.listener(|s, _, _, cx| {
                                 s.voice.recording = None;
                                 s.voice.status.clear();

@@ -73,7 +73,7 @@ impl Shell {
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(div().flex_1().min_w(px(0.)).truncate().text_sm().child(format!("Ads allowed on {site}")))
+                    .child(div().flex_1().min_w(px(0.)).text_sm().child(theme::one_line(format!("Ads allowed on {site}"))))
                     .child(
                         Self::small_button(SharedString::from(format!("adblock-block-{i}")), "Block again", false)
                             .on_click(cx.listener(move |this, _, _, cx| this.adblock_change(adblock::allow_site(&site, false), cx))),

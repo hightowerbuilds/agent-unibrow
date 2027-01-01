@@ -316,7 +316,7 @@ impl BrowserPane {
                         .cursor_pointer()
                         .hover(|s| s.bg(rgb(theme::HOVER)))
                         .on_click(cx.listener(move |this, _, _, cx| this.jump_history(tab_id, index, cx)))
-                        .child(div().min_w(px(0.)).truncate().child(SharedString::from(label.clone())))
+                        .child(div().flex_1().min_w(px(0.)).child(theme::one_line(SharedString::from(label.clone()))))
                 })),
         )
     }
@@ -453,7 +453,7 @@ impl BrowserPane {
                         .flex()
                         .gap_2()
                         .text_xs()
-                        .child(div().flex_1().min_w(px(0.)).truncate().text_color(rgb(theme::FG)).child(d.name))
+                        .child(div().flex_1().min_w(px(0.)).text_color(rgb(theme::FG)).child(theme::one_line(d.name)))
                         .child(div().text_color(rgb(theme::MUTED)).child(status))
                 }))
                 .child(

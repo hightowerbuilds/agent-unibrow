@@ -156,7 +156,7 @@ impl BrowserPane {
                         .text_color(rgb(theme::FG))
                         .cursor_pointer()
                         .hover(|s| s.bg(rgb(theme::HOVER)))
-                        .child(div().min_w(px(0.)).truncate().child(login.username.clone()))
+                        .child(div().flex_1().min_w(px(0.)).child(theme::one_line(login.username.clone())))
                         .on_click(cx.listener(move |this, _, _, cx| this.fill_login(login.clone(), cx)))
                 })),
         )

@@ -140,7 +140,7 @@ impl Shell {
                         div()
                             .flex_1()
                             .min_w(px(0.))
-                            .child(div().truncate().child(clip.title.clone()))
+                            .child(div().child(theme::one_line(clip.title.clone())))
                             .child(div().text_color(rgb(theme::MUTED)).child(clip.detail.clone())),
                     )
                     .when(!active && !saving && !self.voice.busy, |row| row.child(

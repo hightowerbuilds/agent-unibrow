@@ -212,11 +212,10 @@ impl Shell {
                 .child(
                     div()
                         .text_sm()
-                        .truncate()
                         .text_color(rgb(if active { theme::ACCENT } else { theme::FG }))
-                        .child(c.title.clone()),
+                        .child(theme::one_line(c.title.clone())),
                 )
-                .children(hit.snippet.map(|s| div().text_xs().text_color(rgb(theme::FG)).opacity(0.8).truncate().child(s)))
+                .children(hit.snippet.map(|s| div().text_xs().text_color(rgb(theme::FG)).opacity(0.8).child(theme::one_line(s))))
                 .child(div().text_xs().text_color(rgb(theme::MUTED)).child(meta))
                 .into_any_element()
         };
