@@ -211,7 +211,9 @@ passwords and card numbers masked.
 **Jev** has its own page under **Models**, next to **LLM**. Jev is a decision model: it
 picks an answer and says how sure it is, and doesn't write prose. On an open website it
 offers four jobs, each with examples to tap. **Find** quotes the part of the page that answers
-a question, and **Show on page** scrolls to it. **Check** says how likely the page is to want
+a question, and **Show on page** scrolls to it. Asked what the page is about, it gives the kind
+of page, its title and the passage that describes it best; when unsure, it shows the closest
+part and says so. Of a very long page it reads the start and the parts closest to the question. **Check** says how likely the page is to want
 money or personal details, charge again later, rush you or be a scam. **Pick** chooses the
 links that best fit what you want. **Decide** chooses between options you type, or yes and no,
 and reads no page. Percentages are Jev's estimate and can be wrong. **Learned sites** holds the sites it can search and check prices on, with **Watched sites** and **Bookmarks**

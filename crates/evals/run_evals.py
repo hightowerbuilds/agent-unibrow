@@ -315,10 +315,15 @@ class QuietHandler(http.server.SimpleHTTPRequestHandler):
                 "item": {"choice": next((key for key, value in questions["item"]["criteria"].items()
                                          if value == "nut"), "none")},
             }})
+        if mode == "too-long" and "describes" in questions:
+            # A page too long to send whole: first, is it asking for an overview?
+            self.server.decisions.append("overview")
+            return self.send_json({"answers": {"about": {"noul": 0.02}}})
         # The whole short page, to its last review. The full-length page is
-        # past what Jev takes and must never arrive ("too-long").
-        if ("passage" not in questions or body["model"] != "jev-latest" or mode == "too-long"
-                or "Review 60." not in body["state"] or "Review 61." in body["state"]):
+        # past what Jev takes, so only part of it may arrive ("too-long").
+        whole = "Review 60." in body["state"] and "Review 61." not in body["state"]
+        if ("passage" not in questions or body["model"] != "jev-latest"
+                or (len(json.dumps(body)) > 96_000 if mode == "too-long" else not whole)):
             return self.send_json({"error": "unexpected decision input"}, 400)
         choices = questions["passage"]["criteria"]
         if mode == "hidden":
@@ -901,7 +906,8 @@ def check(case, trace, data: Path, seconds, log_path=None, *, first_result=None,
     if early_exit is not None:
         require("outcome", False, f"app exited before the runner stopped it (status {early_exit})")
     if case.get("decision_mock"):
-        expected = ["intent"] if case["decision_mock"] in ("empty", "too-long") else ["intent", "passage"]
+        expected = {"empty": ["intent"], "too-long": ["intent", "overview", "passage"]}.get(
+            case["decision_mock"], ["intent", "passage"])
         actual = server.decisions if server else None
         require("method", actual == expected, f"expected {expected} decision requests, got {actual}")
     for path in exp.get("paths_not_requested", []):

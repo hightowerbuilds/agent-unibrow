@@ -24,6 +24,8 @@ pub(super) struct Exchange {
     pub(super) answer: String,
     pub(super) note: String,
     pub(super) answered: bool,
+    /// It says what the page is about, which an LLM can do in its own words.
+    pub(super) summary: bool,
     /// The page a quote came from, and the words that find it there.
     pub(super) find: Option<(String, String)>,
     /// Links Jev picked, best first.
@@ -372,7 +374,7 @@ impl Shell {
                 let reference = detail["passage"].as_u64().map(|n| format!(" · passage {n}")).unwrap_or_default();
                 let note = format!("{service} · {outcome}{reference}");
                 self.chat.trace.push(Kind::Info, format!("Page evidence · {note}"), Some(detail.to_string()));
-                let complete = matches!(status, PageStatus::Supported | PageStatus::NotStated);
+                let complete = matches!(status, PageStatus::Supported | PageStatus::Overview | PageStatus::NotStated);
                 let result = if complete { "jev" } else { "jev incomplete" };
                 let model = if reached_jev { rail_browser::jev::MODEL } else { "No provider" };
                 self.chat.trace.push(Kind::Assistant, format!("Turn finished ({result}, {note})"), Some(format!("{text}\n\nmodel: {model}")));
@@ -381,6 +383,7 @@ impl Shell {
                     answer: text,
                     note: format!("{note} · {secs:.1} s"),
                     answered: complete,
+                    summary: status == PageStatus::Overview,
                     find: p.page.zip(find),
                     ..Default::default()
                 });

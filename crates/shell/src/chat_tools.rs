@@ -472,6 +472,11 @@ impl Shell {
                 self.ask_jev_typed(question.into(), cx);
                 format!("asked Jev: {:?}", self.jev.hint)
             }
+            // jevlast: the last answer Jev gave, and its note.
+            "jevlast" => match self.jev.exchanges.last() {
+                Some(e) => format!("jev said [{}] {}", e.note, e.answer.replace('\n', " ⏎ ")),
+                None => "jev said nothing yet".into(),
+            },
             // jevshow: the last answer's "Show on page".
             "jevshow" => {
                 let words = self.jev.exchanges.last().and_then(|e| e.find.clone()).map(|(_, words)| words);

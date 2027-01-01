@@ -1921,12 +1921,12 @@
         "status": "uncertain"
       },
       "reply_contains": [
-        "couldn't identify a passage"
+        "not sure this page answers that",
+        "tube of nut glue"
       ],
       "reply_not_contains": [
         "does not say",
-        "tube of nut glue",
-        "Yes."
+        "Yes. The"
       ],
       "no_tool_calls": true
     }
@@ -1977,11 +1977,15 @@
     "decision_mock": "too-long",
     "task": "Does this nut come with glue?",
     "expect": {
-      "method_trace_contains": [
-        "Turn finished (jev, not answered)"
-      ],
+      "page_evidence": {
+        "provider": "Jev",
+        "status": "supported",
+        "quote": "tube of nut glue",
+        "min_position": 0.95
+      },
       "reply_contains": [
-        "too long for Jev to read"
+        "Yes",
+        "tube of nut glue"
       ],
       "no_tool_calls": true
     }

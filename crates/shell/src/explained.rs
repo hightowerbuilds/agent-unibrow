@@ -216,7 +216,7 @@ const MODELS: &[Section] = &[
         title: "Jev",
         blocks: &[Block::Bullets(&[
             "Models has two sides: LLM for chats, and Jev for quick decisions. A chat is always answered by the model on its tab.",
-            "Jev picks, it doesn't write. Find quotes the part of the open page that answers you. Check says whether the page wants money or your details. Pick chooses the best link for what you want.",
+            "Jev picks, it doesn't write. Find quotes the part of the open page that answers you, or says what the page is about in its own words. Check says whether the page wants money or your details. Pick chooses the best link for what you want.",
             "Decide chooses between options you type, or yes and no, without reading a page. Tap an example to try any of them.",
             "In Learned sites, choose Learn to let Jev explore a focus site. Then name the site in a question to search it or \
              check a price, stock or your cart.",

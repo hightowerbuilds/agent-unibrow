@@ -658,8 +658,9 @@ kinds, and each step of those is a closed question.
   opacity, `aria-hidden`, hidden by CSS), form values, private fields and
   frames are left out, so hidden text can't plant an answer. It
   keeps question and answer pairs together and offers up to 250 passages
-  for selection. A page too long for Jev goes to the agent, with a
-  note in the chat.
+  for selection. Of a page too long for Jev, only its first
+  passages and the ones sharing words with the question are sent, and
+  the answer is never “The page does not say”.
 - The service checks the whole extracted text and selects a supporting
   passage in the same request. A supported answer quotes that passage.
   The chat note names the service and the original passage number. Expand
@@ -669,6 +670,9 @@ kinds, and each step of those is a closed question.
   the page lacks an answer. An incomplete read, an uncertain selection
   and a provider failure each get a distinct message. These checks do
   not pass the question to the agent.
+- A question about the page as a whole ("What is this page about?") gets
+  the kind of page, its title and the passage that describes it best. An
+  uncertain selection shows the closest passage, marked as not sure.
 - A model number in the request ("PT-1214-00") decides the search pick
   when one result has it, and the search is retried with it alone until
   one does.
@@ -678,8 +682,8 @@ kinds, and each step of those is a closed question.
   page. `jev-page-hidden-text` hides the answer three ways and checks
   it never reaches Jev. `privacy-error` replays a provider error whose
   body must not reach the trace, and `jev-page-too-long` checks that a
-  page of 900 questions and 500 reviews is handed to the agent without
-  being sent.
+  page of 900 questions and 500 reviews is sent only
+  in part, and still answered from its end.
 
 ### 12.4 More request kinds — ◐ partial
 - Focus order shortcuts read status, set an hourly watch or prepare a

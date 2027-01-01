@@ -233,9 +233,9 @@ impl Shell {
                 this.chat.browser.update(cx, |b, cx| b.show_text(&words, cx));
             }))
         });
-        let llm = (!e.answered).then(|| {
+        let llm = (!e.answered || e.summary).then(|| {
             let asked = e.asked.clone();
-            Self::small_button(format!("jev-to-llm-{i}").into(), "Take it to an LLM chat", false).on_click(cx.listener(
+            Self::small_button(format!("jev-to-llm-{i}").into(), if e.summary { "Get a written summary in an LLM chat" } else { "Take it to an LLM chat" }, false).on_click(cx.listener(
                 move |this, _, window, cx| {
                     this.input.update(cx, |input, cx| input.set_text(&asked, cx));
                     this.select_tab(SidebarTab::Chat, window, cx);
