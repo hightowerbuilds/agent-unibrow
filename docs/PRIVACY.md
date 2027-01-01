@@ -107,6 +107,27 @@ window in front for six seconds. It substitutes a local fixture for a store and
 verifies the initial page is skipped, a redirect and a click count, and the raw
 fixture marker stays out of the profile.
 
+### Your activity
+
+**History → Activity** (**Alt+9**) charts your own browsing. Tracking is on by default. Turn it
+off under **Settings → Preferences → Your activity**, where you can also erase everything.
+
+Unibrow keeps totals by hour and site: seconds spent, pages opened and ads blocked, split
+between you and the agent. It doesn't keep page addresses, titles or the moment of a visit
+there. Time counts while Unibrow is in front and you have used the page in the last minute,
+or while it plays something. The first time, pages already in your browsing history are added
+up too. The totals are in `activity.sqlite3` in the profile, unencrypted and readable by your OS
+account only. They are deleted after 180 days. Clearing history erases them as well.
+
+Nothing is uploaded on its own. Agents have no tool for this data and their file tools refuse
+to open the database. **Ask Jev** is the one way out: when you ask a question, the totals and
+site names for the period showing go to TypeSafe, the provider of Jev. Jev picks from facts
+Unibrow worked out, so it can't make up a number. Its answers stay in window memory and are
+not written to the trace or a chat. Strict reads turns the questions off.
+
+**Forget and stop counting this site** erases a site's totals and leaves it out from then on.
+Browsing history is separate. Agents can still ask you to search it.
+
 ### Ad blocking and saved logins
 
 Ad blocking is on by default. Requests are matched against the lists on this computer, and

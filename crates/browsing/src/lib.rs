@@ -211,6 +211,12 @@ pub(crate) fn history_url(url: &str) -> String {
     }
 }
 
+/// Whether two addresses are the same page: they differ at most in the
+/// part that scrolls within it.
+pub fn same_page(a: &str, b: &str) -> bool {
+    history_url(a) == history_url(b)
+}
+
 /// A saved Unix time as a local date and time.
 pub(crate) fn when(ts: i64) -> DateTime<Local> {
     Local.timestamp_opt(ts, 0).single().unwrap_or_else(Local::now)
@@ -415,6 +421,30 @@ impl Browsing {
         })
         .map(|rows| rows.filter_map(Result::ok).collect())
         .unwrap_or_default()
+    }
+
+    /// The site and time of each visit in the last `days` days.
+    pub fn visit_times(&self, days: i64) -> Vec<(String, DateTime<Local>)> {
+        let c = self.conn();
+        let Ok(mut stmt) = c.prepare("SELECT site, at FROM visits WHERE at >= ?1") else { return Vec::new() };
+        stmt.query_map(params![Local::now().timestamp() - days * 86_400], |r| Ok((r.get(0)?, when(r.get(1)?))))
+            .map(|rows| rows.filter_map(Result::ok).collect())
+            .unwrap_or_default()
+    }
+
+    /// The pages of exactly `site` visited most in the last `days` days:
+    /// (address, title).
+    pub fn top_pages(&self, site: &str, days: u32, limit: u32) -> Vec<(String, String)> {
+        let c = self.conn();
+        let Ok(mut stmt) = c.prepare_cached(
+            "SELECT url, max(title) FROM visits WHERE site = ?1 AND at >= ?2 GROUP BY url ORDER BY count(*) DESC, max(at) DESC LIMIT ?3",
+        ) else {
+            return Vec::new();
+        };
+        let from = Local::now().timestamp() - i64::from(days) * 86_400;
+        stmt.query_map(params![site, from, limit], |r| Ok((r.get(0)?, r.get(1)?)))
+            .map(|rows| rows.filter_map(Result::ok).collect())
+            .unwrap_or_default()
     }
 
     pub fn clear_history(&self) {

@@ -74,6 +74,11 @@ impl JevState {
         }
     }
 
+    /// Gives the worker a job. False if it has stopped.
+    pub(super) fn send(&self, job: jev_worker::Job) -> bool {
+        self.jobs.try_send(job).is_ok()
+    }
+
     /// Whether a question is using the open page.
     pub(super) fn browsing(&self) -> bool {
         self.pending.as_ref().is_some_and(|p| p.browser)
@@ -308,6 +313,7 @@ impl Shell {
     pub(super) fn jev_event(&mut self, ev: jev_worker::Event, cx: &mut Context<Self>) {
         use jev_worker::Event;
         match ev {
+            Event::Activity { id, picks } => return self.activity_answered(id, picks, cx),
             Event::Progress { site, line } => {
                 self.chat.trace.push(Kind::Info, format!("Jev · {site}: {line}"), None);
                 self.jev.progress.insert(site, line);

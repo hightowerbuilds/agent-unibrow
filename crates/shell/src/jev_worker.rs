@@ -13,6 +13,8 @@ use std::sync::Arc;
 use std::time::Instant;
 
 pub enum Job {
+    /// A question about the user's activity charts (`crate::activity`).
+    Activity { id: u64, question: String, charts: String, facts: Vec<String> },
     /// Learn a site, starting from its home page or the given address.
     Learn {
         bridge: BrowserBridge,
@@ -30,6 +32,9 @@ pub enum Job {
 }
 
 pub enum Event {
+    /// The facts that answer a question about activity, best first, each
+    /// with how sure Jev is in percent.
+    Activity { id: u64, picks: Result<Vec<(String, u8)>, String> },
     /// A line of learning progress for Models › Jev.
     Progress { site: String, line: String },
     /// Learning finished: what the site can do now, or why it failed.
@@ -79,6 +84,14 @@ pub fn spawn(store: Arc<Browsing>) -> (async_channel::Sender<Job>, async_channel
                     let (store, tx) = (store.clone(), tx.clone());
                     tokio::spawn(async move {
                         match job {
+                            Job::Activity { id, question, charts, facts } => {
+                                let client = crate::test_hooks::decision_port().map(Jev::local_fixture).or_else(Jev::from_saved_key);
+                                let picks = match client {
+                                    Some(jev) => pick_facts(&jev, &question, &charts, facts).await,
+                                    None => Err(NO_KEY.into()),
+                                };
+                                let _ = tx.send(Event::Activity { id, picks }).await;
+                            }
                             Job::Learn { bridge, site, start } => learn(&store, &bridge, &tx, site, start).await,
                             Job::Ask { bridge, id, text, task, site } => {
                                 let started = Instant::now();
@@ -117,6 +130,50 @@ pub fn spawn(store: Arc<Browsing>) -> (async_channel::Sender<Job>, async_channel
         })
         .expect("jev thread");
     (job_tx, events)
+}
+
+/// Has Jev choose which facts about the charts answer `question`. It
+/// can't write a sentence of its own, so it can't make up a number.
+async fn pick_facts(jev: &Jev, question: &str, charts: &str, facts: Vec<String>) -> Result<Vec<(String, u8)>, String> {
+    let mut criteria: serde_json::Map<String, serde_json::Value> =
+        facts.iter().enumerate().map(|(i, f)| (i.to_string(), f.clone().into())).collect();
+    criteria.insert("none".into(), "None of these facts answers the question".into());
+    let instructions = format!(
+        "The user is looking at charts of their own web browsing and asks: {question:?}. Choose the fact that answers it best. \
+         If they ask what stands out, choose the fact most worth knowing about their habits."
+    );
+    let asked = serde_json::json!({"fact": {"type": "choice", "instructions": instructions, "criteria": criteria}});
+    let answers = jev.ask(charts.into(), asked).await?;
+    Ok(best_facts(&answers["fact"], &facts))
+}
+
+/// Jev's choice, then up to two more it found likely.
+fn best_facts(answer: &serde_json::Value, facts: &[String]) -> Vec<(String, u8)> {
+    let Some(choice) = answer["choice"].as_str().and_then(|c| c.parse::<usize>().ok()) else { return Vec::new() };
+    let sure = |i: usize| answer["probabilities"][i.to_string()].as_f64().unwrap_or(0.);
+    let mut others: Vec<usize> = (0..facts.len()).filter(|i| *i != choice && sure(*i) >= 0.05).collect();
+    others.sort_by(|a, b| sure(*b).total_cmp(&sure(*a)));
+    std::iter::once(choice)
+        .chain(others)
+        .take(3)
+        .filter_map(|i| Some((facts.get(i)?.clone(), (sure(i) * 100.).round() as u8)))
+        .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use serde_json::json;
+
+    #[test]
+    fn answers_are_only_ever_facts_given() {
+        let facts: Vec<String> = ["a", "b", "c", "d"].map(String::from).into();
+        let answer = json!({"choice": "2", "probabilities": {"2": 0.6, "0": 0.2, "3": 0.1, "1": 0.01, "none": 0.09}});
+        assert_eq!(best_facts(&answer, &facts), [("c".into(), 60), ("a".into(), 20), ("d".into(), 10)]);
+        for none in [json!({"choice": "none"}), json!({"choice": "9"}), json!({}), json!(null)] {
+            assert!(best_facts(&none, &facts).is_empty(), "{none}");
+        }
+    }
 }
 
 async fn learn(store: &Browsing, bridge: &BrowserBridge, tx: &async_channel::Sender<Event>, site: String, start: Option<String>) {

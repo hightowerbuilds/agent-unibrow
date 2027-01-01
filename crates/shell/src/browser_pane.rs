@@ -25,6 +25,7 @@ pub(crate) mod beam;
 #[cfg(debug_assertions)]
 pub(crate) mod desktop_port;
 mod test_steps;
+mod activity_meter;
 mod page_tools;
 mod save_login;
 mod toolbar;
@@ -324,6 +325,9 @@ struct Tab {
     /// The page the tab opened on is in history (later ones are recorded
     /// as the address changes).
     recorded: bool,
+    /// The page and the blocked ads already in the activity counts.
+    counted_url: String,
+    counted_blocked: u32,
     /// The page at the current address has finished loading. Leaving one
     /// that hasn't is a redirect, which history folds into the visit.
     loaded: bool,
@@ -564,6 +568,7 @@ pub struct BrowserPane {
     /// The tab whose saved logins are listed to choose from.
     login_menu: Option<u32>,
     login_watch: save_login::LoginWatch,
+    meter: activity_meter::ActivityMeter,
     nav_press: Option<(bool, Instant)>,
     nav_long_fired: bool,
 
@@ -770,6 +775,7 @@ impl BrowserPane {
             nav_menu: None,
             login_menu: None,
             login_watch: Default::default(),
+            meter: Default::default(),
             nav_press: None,
             nav_long_fired: false,
 
@@ -1306,6 +1312,8 @@ impl BrowserPane {
             }
             t.loaded |= !t.chrome.loading;
         }
+        self.meter_time();
+        self.meter_pages();
         if browsing_changed {
             cx.emit(BrowsingChanged);
             self.refresh_home();

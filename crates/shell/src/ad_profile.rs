@@ -164,7 +164,8 @@ impl Shell {
     pub(super) fn clear_browsing_data(&mut self, cx: &mut Context<Self>) {
         self.profile_change(Change::Clear, cx);
         let d = &mut self.ad_profile;
-        d.clear_failed = d.store.failed || self.store.try_clear_history().is_err();
+        let activity = self.activity.clear();
+        d.clear_failed = d.store.failed || self.store.try_clear_history().is_err() || !activity;
         d.clear_history = d.clear_failed;
         self.chat.browser.read(cx).refresh_home();
         cx.notify();

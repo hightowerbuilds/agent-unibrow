@@ -22,6 +22,10 @@ impl Shell {
                 .when(!selected, |d| d.cursor_pointer().hover(|s| s.text_color(rgb(theme::FG))))
                 .on_click(cx.listener(move |this, _, window, cx| {
                     this.history_sub = key;
+                    if key == HistorySub::Activity {
+                        window.focus(&this.focus_handle);
+                        this.open_activity(false, cx);
+                    }
                     if key == HistorySub::Visits {
                         window.focus(&this.history_filter.focus_handle(cx));
                     }
@@ -43,11 +47,13 @@ impl Shell {
             .border_color(rgb(theme::RULE))
             .flex_wrap()
             .child(pill(HistorySub::Visits, "history-sub-visits", "History".into()))
+            .child(pill(HistorySub::Activity, "history-sub-activity", "Activity".into()))
             .child(pill(HistorySub::Bookmarks, "history-sub-bookmarks", "Bookmarks".into()))
             .child(pill(HistorySub::Trace, "history-sub-trace", count(self.chat.trace.entries().len(), "Trace")))
             .child(pill(HistorySub::Changes, "history-sub-changes", "Changes".into()));
         let body = match sub {
             HistorySub::AdProfile => unreachable!(),
+            HistorySub::Activity => self.render_activity(cx),
             HistorySub::Visits => self.render_history(cx).into_any_element(),
             HistorySub::Bookmarks => self.render_bookmarks(cx).into_any_element(),
             HistorySub::Trace => self.render_trace(cx).into_any_element(),
@@ -179,9 +185,9 @@ impl Shell {
             .when(self.ad_profile.clear_history, |d| d.child(
                 div().flex().flex_col().gap_2().px_3().py_2().text_sm()
                     .child(if self.ad_profile.clear_failed {
-                        "Could not finish clearing local data. Retry to clear both stores."
+                        "Could not finish clearing local data. Retry to clear everything."
                     } else {
-                        "Clear history, saved price comparisons and ad profile observations? Collection settings stay the same."
+                        "Clear history, your activity charts, saved price comparisons and ad profile observations? Collection settings stay the same."
                     })
                     .child(div().flex().gap_2()
                         .child(Self::small_button("history-confirm".into(), "Clear all", true)

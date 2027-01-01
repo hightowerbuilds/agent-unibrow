@@ -168,6 +168,10 @@ impl Shell {
                     })
                     .child(div().flex().flex_wrap().gap_2().children(jobs))
                     .when(site.is_none(), |d| d.child(muted("Open a website and Jev can also find answers in it, check it, or pick a link.")))
+                    .child(div().flex().child(
+                        Self::small_button("jev-activity".into(), "Ask about my browsing activity", false)
+                            .on_click(cx.listener(|this, _, _, cx| this.open_activity(false, cx))),
+                    ))
                     .when(mode != JevMode::Check, |d| d.child(field(&self.jev_input)))
                     .when(mode == JevMode::Decide, |d| d.child(field(&self.jev_answers)))
                     .children(self.jev.hint.clone().map(|h| {

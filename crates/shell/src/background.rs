@@ -109,6 +109,7 @@ impl ChatSession {
 
 impl Shell {
     pub(super) fn subscribe_pane(&mut self, browser: &Entity<BrowserPane>, cx: &mut Context<Self>) {
+        browser.update(cx, |b, _| b.count_activity(self.activity.store.clone()));
         let control_sub = cx.subscribe(browser, |this: &mut Self, pane, ev: &AgentControl, cx| {
             if pane != this.chat.browser { return; }
             match ev {

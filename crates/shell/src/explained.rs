@@ -240,6 +240,7 @@ const HISTORY: &[Section] = &[
         blocks: &[Block::Bullets(&[
             "Agents ask each time they search history, open a site map or list a tab's history.",
             "Clear removes history, saved price comparisons and ad profile observations.",
+            "Alt+9 opens your activity charts. Only you see them: agents have no way to read them, and Jev gets totals only when you ask it. Turn tracking off in Settings → Preferences.",
             "Alt+8 opens the ad profile simulation. Try fictional visits or enable 30 days of local observations. Models have no profile tool.",
         ])],
     },
@@ -360,6 +361,7 @@ const KEYS: &[Section] = &[
             ("Alt+6", "Studio (record, narrate and replay a tab)"),
             ("Alt+7", "Settings"),
             ("Alt+8", "Ad profile dashboard"),
+            ("Alt+9", "Your activity: time, pages and sites in charts"),
             ("Tab / Shift+Tab", "Move between icon buttons; each shows its name. Enter presses it"),
             ("Esc", "Stop the agent"),
             ("Alt+T", "Stop and take over the agent’s tab"),

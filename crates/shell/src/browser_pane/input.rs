@@ -4,6 +4,7 @@ use super::*;
 
 impl BrowserPane {
     pub(super) fn on_mouse_down(&mut self, ev: &MouseDownEvent, window: &mut Window, cx: &mut Context<Self>) {
+        self.meter.last_input = Some(Instant::now());
         window.focus(&self.page_focus);
         // In split view, a click in another pane focuses it first.
         let Some((i, x, y)) = self.hit(ev.position) else { return };
@@ -37,6 +38,7 @@ impl BrowserPane {
     }
 
     pub(super) fn on_mouse_move(&mut self, ev: &MouseMoveEvent, _: &mut Window, _: &mut Context<Self>) {
+        self.meter.last_input = Some(Instant::now());
         // A drag stays with its tab; otherwise the tab under the pointer.
         let dragging = self.pressed.filter(|_| ev.pressed_button.is_some()).and_then(|id| self.index_of(id));
         let (i, x, y) = match dragging {
@@ -53,6 +55,7 @@ impl BrowserPane {
     }
 
     pub(super) fn on_scroll(&mut self, ev: &ScrollWheelEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.meter.last_input = Some(Instant::now());
         self.close_menu(cx);
         let (dx, dy) = match ev.delta {
             ScrollDelta::Pixels(p) => (f32::from(p.x), f32::from(p.y)),
@@ -74,6 +77,7 @@ impl BrowserPane {
     }
 
     pub(super) fn on_key_down(&mut self, ev: &KeyDownEvent, _: &mut Window, cx: &mut Context<Self>) {
+        self.meter.last_input = Some(Instant::now());
         if self.tab_menu.take().is_some() {
             cx.notify();
             if ev.keystroke.key == "escape" {

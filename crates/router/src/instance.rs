@@ -54,13 +54,14 @@ pub fn test() -> bool {
 /// Private profile database and SQLite side files, including in isolated
 /// instances outside the usual hidden data folder.
 pub const AD_PROFILE_DB: &str = "ad-profile.sqlite3";
+pub const ACTIVITY_DB: &str = "activity.sqlite3";
 
 pub fn private_database(path: &std::path::Path) -> bool {
     let Some(name) = path.file_name().and_then(|f| f.to_str()) else {
         return false;
     };
     let Some(dir) = path.parent() else { return false };
-    [AD_PROFILE_DB, "browsing.sqlite3", "workspace.sqlite3"].iter().any(|db| {
+    [AD_PROFILE_DB, ACTIVITY_DB, "browsing.sqlite3", "workspace.sqlite3"].iter().any(|db| {
         name.strip_prefix(db)
             .is_some_and(|suffix| matches!(suffix, "" | "-wal" | "-shm" | "-journal"))
     }) && (matches!(

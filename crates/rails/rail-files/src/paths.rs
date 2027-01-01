@@ -409,8 +409,8 @@ pub(crate) mod tests {
         let (data, cfg) = sandbox("profile-private");
         let dir = data.join("files/agent-unibrow");
         std::fs::create_dir(&dir).unwrap();
-        for suffix in ["", "-wal", "-shm", "-journal"] {
-            let path = dir.join(format!("ad-profile.sqlite3{suffix}"));
+        for (db, suffix) in ["ad-profile", "activity"].into_iter().flat_map(|db| ["", "-wal", "-shm", "-journal"].map(|s| (db, s))) {
+            let path = dir.join(format!("{db}.sqlite3{suffix}"));
             std::fs::write(&path, "private").unwrap();
             assert!(hidden_entry(&cfg, &path));
             assert!(resolve(&cfg, path.to_str().unwrap(), Last::Follow, Use::Read).is_err());

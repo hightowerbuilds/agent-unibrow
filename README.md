@@ -114,6 +114,11 @@ fills it in for you to submit. After you sign in somewhere new, Unibrow offers t
 exported from Chrome, Firefox, Bitwarden or 1Password. Chrome extensions aren't supported.
 [Privacy](docs/PRIVACY.md#ad-blocking-and-saved-logins) covers what is stored and sent.
 
+Open **History → Activity** or press **Alt+9** to see your time, pages and top sites in charts,
+and ask Jev what stands out. It's counted on your computer, on by default, and can be turned
+off under **Settings → Preferences**. [Privacy](docs/PRIVACY.md#your-activity) explains what is
+kept and what a question to Jev sends.
+
 Open **History → Ad profile dashboard** or press **Alt+8**. Try the fictional sample and
 choose **Ignore cart views** to see how a single detail changes which example ads match.
 **Privacy & sites** enables optional local collection for seven stores. Collection starts

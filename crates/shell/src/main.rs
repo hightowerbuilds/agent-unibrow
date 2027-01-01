@@ -10,6 +10,7 @@
 //! `home_bridge` (the home page), `jev_learning`, and the smaller ones
 //! declared below.
 
+mod activity;
 mod ad_profile;
 mod adblock_settings;
 mod backends;
@@ -81,7 +82,7 @@ use trace::{Kind, Trace};
 
 gpui::actions!(
     shell,
-    [ToggleSidebar, ShowChat, ShowHistory, ShowAdProfile, ShowJev, ShowTrace, ShowExplained, ShowStudio, ShowSettings, TogglePopOut, StopAgent, TakeOver, ReviewFocus, ReviewNext, ReviewChoose, LargeText, PrintPage, ReopenTabs, Quit, NewTab, CloseTab, NextTab, PrevTab, FocusAddress, FindInPage, ZoomIn, ZoomOut, ZoomReset]
+    [ToggleSidebar, ShowChat, ShowHistory, ShowAdProfile, ShowActivity, ShowJev, ShowTrace, ShowExplained, ShowStudio, ShowSettings, TogglePopOut, StopAgent, TakeOver, ReviewFocus, ReviewNext, ReviewChoose, LargeText, PrintPage, ReopenTabs, Quit, NewTab, CloseTab, NextTab, PrevTab, FocusAddress, FindInPage, ZoomIn, ZoomOut, ZoomReset]
 );
 
 #[cfg(debug_assertions)]
@@ -258,6 +259,7 @@ enum SidebarTab {
 /// The sub-tabs of the History tab.
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum HistorySub {
+    Activity,
     AdProfile,
     Visits,
     Bookmarks,
@@ -293,6 +295,7 @@ struct Shell {
     watch_bridge: Arc<Mutex<BrowserBridge>>,
     alert: alerts_tab::AlertSetup,
     ad_profile: ad_profile::Dashboard,
+    activity: activity::Activity,
     focus_handle: FocusHandle,
     input: Entity<TextInput>,
     store: Arc<Browsing>,
@@ -428,6 +431,7 @@ impl Shell {
         if let Some(err) = cleanup_error {
             chat.trace.push(Kind::Error, format!("Chat cleanup needs attention ({err})"), None);
         }
+        let (activity, activity_sub) = activity::Activity::new(&store, cx);
         let mut shell = Self {
             chat,
             background: Default::default(),
@@ -435,6 +439,7 @@ impl Shell {
             alert: Default::default(),
             watch_bridge: Arc::new(Mutex::new(bridge.clone())),
             ad_profile: ad_profile::Dashboard::new(),
+            activity,
             focus_handle: cx.focus_handle(),
             input,
             store,
@@ -496,6 +501,8 @@ impl Shell {
         };
         shell.subscribe_pane(&shell.chat.browser.clone(), cx);
         shell.init_ad_profile(cx);
+        shell.init_activity(cx);
+        shell._subscriptions.push(activity_sub);
         shell._subscriptions.extend(jev_subs);
         shell._subscriptions.extend(homepage_subs);
         shell._subscriptions.extend(chat_tools_subs);
@@ -728,6 +735,7 @@ impl Shell {
             SidebarTab::History if self.history_sub == HistorySub::Visits => {
                 window.focus(&self.history_filter.focus_handle(cx))
             }
+            SidebarTab::History if self.history_sub == HistorySub::Activity => self.open_activity(false, cx),
             SidebarTab::Jev if !self.jev.sites_open => window.focus(&self.jev_input.focus_handle(cx)),
             SidebarTab::Studio => self.refresh_videos(cx),
             // Loads what the open page shows.
@@ -945,7 +953,7 @@ impl Shell {
             // Jev isn't one of the chat models and alerts use none, so there
             // is no model to pick.
             // On the board it's under the chat it belongs to.
-            .when(!board && !matches!(self.tab, SidebarTab::Jev | SidebarTab::Watches) && (self.tab != SidebarTab::History || self.history_sub != HistorySub::AdProfile), |v| v.child(self.render_model_bar(cx)))
+            .when(!board && !matches!(self.tab, SidebarTab::Jev | SidebarTab::Watches) && (self.tab != SidebarTab::History || !matches!(self.history_sub, HistorySub::AdProfile | HistorySub::Activity)), |v| v.child(self.render_model_bar(cx)))
             .when(self.model_menu.open, |d| {
                 d.child(
                     // Clicking anywhere else closes the menu.
@@ -1067,6 +1075,10 @@ impl Render for Shell {
             .on_action(cx.listener(|this, _: &ShowAdProfile, window, cx| {
                 window.focus(&this.focus_handle);
                 this.open_ad_profile(cx);
+            }))
+            .on_action(cx.listener(|this, _: &ShowActivity, window, cx| {
+                window.focus(&this.focus_handle);
+                this.open_activity(true, cx);
             }))
             .on_action(cx.listener(|this, _: &ShowHistory, window, cx| this.show_tab(SidebarTab::History, window, cx)))
             .on_action(cx.listener(|this, _: &ShowJev, window, cx| this.show_tab(SidebarTab::Jev, window, cx)))
@@ -1322,6 +1334,7 @@ fn main() -> std::process::ExitCode {
             gpui::KeyBinding::new("alt-1", ShowChat, None),
             gpui::KeyBinding::new("alt-2", ShowHistory, None),
             gpui::KeyBinding::new("alt-8", ShowAdProfile, None),
+            gpui::KeyBinding::new("alt-9", ShowActivity, None),
             gpui::KeyBinding::new("alt-3", ShowJev, None),
             gpui::KeyBinding::new("alt-4", ShowTrace, None),
             gpui::KeyBinding::new("alt-5", ShowExplained, None),

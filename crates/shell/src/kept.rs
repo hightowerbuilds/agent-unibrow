@@ -67,10 +67,16 @@ pub(crate) struct Lists {
     watches: Kept<WatchedSites>,
     site: Kept<SitePage>,
     logins: Kept<Vec<Login>>,
+    site_pages: Kept<Vec<(String, String)>>,
     open_chats: Kept<Vec<Chat>>,
 }
 
 impl Lists {
+    /// The pages of `site` visited most: (address, title).
+    pub(crate) fn site_pages(&self, store: &Browsing, site: &str, days: u32) -> Rc<Vec<(String, String)>> {
+        self.site_pages.get(store.revision(), &format!("{days} {site}"), || store.top_pages(site, days, 5))
+    }
+
     pub(crate) fn focus_sites(&self, store: &Browsing) -> Rc<Vec<FocusSite>> {
         self.focus.get(store.revision(), "", || store.focus_sites())
     }

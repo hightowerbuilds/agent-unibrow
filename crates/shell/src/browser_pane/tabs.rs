@@ -498,6 +498,8 @@ impl BrowserPane {
             audio: Audio { muted, ..Default::default() },
             reader: None,
             recorded: false,
+            counted_url: String::new(),
+            counted_blocked: 0,
             loaded: false,
             image: None,
             image_drawn: false,

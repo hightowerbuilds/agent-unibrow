@@ -1585,3 +1585,73 @@ fn with_too_many_tabs_the_current_one_and_new_tab_stay_in_view(cx: &mut TestAppC
         assert!(new.right() <= px(1400.));
     }
 }
+
+#[gpui::test]
+fn activity_is_on_by_default_and_the_users_alone(cx: &mut TestAppContext) {
+    use crate::activity::{Tally, Who};
+    let _serial = serial();
+    let path = Browsing::default_path().with_file_name("activity.sqlite3");
+    let _ = std::fs::remove_file(&path);
+    let store = Arc::new(Browsing::in_memory());
+    store.record_visit(1, "https://earlier.test/", "Earlier", false);
+    let (shell, cx) = open(cx, store.clone());
+    cx.simulate_resize(size(px(1100.), px(1400.)));
+    let count = |cx: &mut VisualTestContext, site: &str| {
+        shell.update(cx, |s, _| s.activity.store.count(site, Who::You, Tally { millis: 1_200_000, pages: 2, blocked: 1 }))
+    };
+    let says = |cx: &mut VisualTestContext, words: &str| shell.read_with(cx, |s, _| s.activity_text().contains(words));
+    count(cx, "activity-only.test");
+    click(cx, "tab-history");
+    click(cx, "history-sub-activity");
+    assert!(says(cx, "on=true") && says(cx, "You opened 3 pages on 2 sites"), "counting starts on, with history's pages");
+
+    // No tool offers it or returns it.
+    let registry = shell.update(cx, |s, _| {
+        let mut registry = Registry::new();
+        s.register_normal_tools(&mut registry);
+        registry
+    });
+    let definitions = serde_json::to_string(&registry.definitions(false)).unwrap();
+    assert!(!definitions.contains("activity-only") && !definitions.contains("activity.sqlite3"));
+    let history = futures::executor::block_on(registry.get("browser_history").unwrap().call(serde_json::json!({}))).unwrap();
+    assert!(!history.content.contains("activity-only"));
+    assert!(router::instance::private_database(&path));
+
+    // A site can be left out from its own row.
+    for id in ["activity-1", "activity-30", "activity-90", "activity-7", "activity-time", "activity-pages"] {
+        click(cx, id);
+    }
+    click(cx, "activity-site-0");
+    click(cx, "activity-never");
+    count(cx, "activity-only.test");
+    shell.update(cx, |s, cx| s.set_activity_range(crate::activity::Range::Week, cx));
+    assert!(!says(cx, "activity-only.test"));
+
+    // Settings: count it again, turn everything off, erase.
+    shell.update(cx, |s, cx| {
+        s.show_settings(SettingsSub::Preferences, cx);
+        cx.notify();
+    });
+    cx.run_until_parked();
+    shell.update(cx, |s, _| assert_eq!(s.activity.store.never(), ["activity-only.test"]));
+    cx.simulate_resize(size(px(1100.), px(3000.)));
+    cx.run_until_parked();
+    click(cx, "activity-again-0");
+    click(cx, "activity-toggle");
+    count(cx, "while-off.test");
+    shell.update(cx, |s, cx| s.set_activity_range(crate::activity::Range::Week, cx));
+    assert!(says(cx, "on=false") && !says(cx, "while-off.test") && says(cx, "earlier.test"), "off keeps what was counted");
+    click(cx, "activity-toggle");
+    click(cx, "activity-erase");
+    click(cx, "activity-erase-confirm");
+    assert!(says(cx, "on=true []"));
+
+    // Clearing history clears this too.
+    count(cx, "again.test");
+    click(cx, "tab-history");
+    click(cx, "history-sub-visits");
+    click(cx, "history-clear");
+    click(cx, "history-confirm");
+    assert!(says(cx, "on=true []"));
+    assert!(shell.read_with(cx, |s, _| s.activity.store.rows(chrono::NaiveDate::MIN).is_empty()));
+}

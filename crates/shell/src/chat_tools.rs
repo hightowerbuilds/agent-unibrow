@@ -480,6 +480,33 @@ impl Shell {
                 self.set_alert(crate::alerts_tab::Alert::ALL.into_iter().find(|a| a.id() == format!("alert-{arg}")).unwrap(), cx);
                 "setting an alert".into()
             }
+            // activity:<days>: opens Activity on that period. activityask:
+            // a question for Jev there. activitylast: what the page holds.
+            "activity" => {
+                self.open_activity(false, cx);
+                if let Some(range) = crate::activity::Range::ALL.into_iter().find(|r| r.days().to_string() == arg) {
+                    self.set_activity_range(range, cx);
+                }
+                self.activity_text()
+            }
+            "activityfull" => {
+                self.open_activity(true, cx);
+                "activity filling the window".into()
+            }
+            "activityend" => {
+                self.activity.show_end();
+                cx.notify();
+                "the end of activity".into()
+            }
+            "activityoff" => {
+                self.set_activity_tracking(false, cx);
+                self.activity_text()
+            }
+            "activityask" => {
+                self.ask_jev_activity(arg.into(), cx);
+                "asked Jev about activity".into()
+            }
+            "activitylast" => format!("activity said {}", self.activity_text()),
             "alertlast" => format!("alert said {:?}; {:?}", self.alert.said, self.store.watches().iter().map(|w| (&w.kind, &w.last_value)).collect::<Vec<_>>()),
             // jevlast: the last answer Jev gave, and its note.
             "jevlast" => match self.jev.exchanges.last() {
