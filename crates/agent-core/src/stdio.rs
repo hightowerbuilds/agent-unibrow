@@ -241,8 +241,9 @@ fn approval_question(description: &str, reason: &str, kind: &str) -> Value {
             "default": false,
         }})
     };
+    let question = if kind == router::kind::JEV { "Send a private page to Jev?" } else { "Approve this action?" };
     json!({
-        "message": format!("Approve this action?\n\n{description}\n\nWhy it asks: {reason}"),
+        "message": format!("{question}\n\n{description}\n\nWhy it asks: {reason}"),
         "requestedSchema": {"type": "object", "properties": properties},
     })
 }

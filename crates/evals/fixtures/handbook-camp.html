@@ -1,0 +1,14 @@
+<!doctype html><meta charset="utf-8"><title>Heron Camp guest handbook</title>
+<h1>Heron Camp guest handbook</h1><div id="a"></div>
+<h2>Arrival</h2><p>Check-in opens at 1:15 PM at the gatehouse.</p><div id="b"></div>
+<h2>Animals</h2><p>No pets are allowed anywhere on the site.</p><div id="c"></div>
+<script>
+// A handbook long enough that reading it all costs something.
+const topics = ['the boiler', 'bedding', 'the recycling bins', 'the woodpile', 'footpaths', 'the kitchen', 'lost property', 'the reading room'];
+for (const [id, from] of [['a', 0], ['b', 30], ['c', 60]]) for (let i = from; i < from + 30; i++) {
+  const p = document.createElement('p'), t = topics[i % topics.length];
+  p.textContent = 'Note ' + (i + 1) + '. Our staff look after ' + t + ' every morning. If something about ' + t +
+    ' needs attention, tell the front desk and somebody will come by during the day. Please leave ' + t + ' as you would like to find it yourself.';
+  document.getElementById(id).append(p);
+}
+</script>

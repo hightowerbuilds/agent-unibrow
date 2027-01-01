@@ -47,9 +47,17 @@ pub(crate) struct Assessment {
     /// Which model answered ("Jev (jev-1.13.0)"), or why none did.
     pub by: String,
     pub ms: u64,
+    /// Why Jev wasn't asked, when the page is one of the user's private
+    /// ones. The user is asked instead.
+    pub private: Option<&'static str>,
 }
 
 impl Assessment {
+    /// Nobody judged this: what's on a private page isn't sent to Jev.
+    pub fn private(why: &'static str) -> Self {
+        Self { private: Some(why), ..Self::none("a private page") }
+    }
+
     /// No answer, and why.
     pub fn none(why: impl Into<String>) -> Self {
         Self { by: why.into(), ..Default::default() }
@@ -72,6 +80,9 @@ impl Assessment {
     /// Why this action should ask the user first, if the answers say so.
     /// The most consequential reason wins.
     pub fn asks(&self) -> Option<String> {
+        if let Some(why) = self.private {
+            return Some(format!("This page is private ({why}), so Jev wasn't asked what this would do. Check it yourself"));
+        }
         if let Some(p) = self.spends.filter(|p| *p >= SPENDS) {
             return Some(format!("Jev says this is likely to pay or place an order now ({})", pct(p)));
         }
@@ -141,6 +152,13 @@ pub(crate) struct Gate {
 
 #[cfg(test)]
 impl Gate {
+    /// A gate that asks a local stand-in for Jev.
+    pub(crate) fn local(port: u16) -> Self {
+        let gate = Self::default();
+        let _ = gate.jev.set(Some(Jev::local_fixture(port)));
+        gate
+    }
+
     /// A gate with no decision model. Tests use it so they never read the
     /// keyring or call the model.
     pub(crate) fn off() -> Self {
@@ -248,7 +266,7 @@ fn parse(answers: &Value, by: &str) -> Assessment {
     let p = |name: &str| {
         answers[name]["noul"].as_f64().filter(|p| (0.0..=1.0).contains(p)).map(|p| p as f32)
     };
-    let a = Assessment { spends: p("spends"), sends: p("sends"), alters: p("alters"), by: by.into(), ms: 0 };
+    let a = Assessment { spends: p("spends"), sends: p("sends"), alters: p("alters"), by: by.into(), ..Default::default() };
     if a.answered() { a } else { Assessment::none(format!("unexpected answer: {answers}")) }
 }
 
@@ -499,7 +517,7 @@ fn verify_questions() -> Value {
 
 fn parse_outcome(answers: &Value, by: &str) -> Outcome {
     let p = |name: &str| answers[name]["noul"].as_f64().filter(|p| (0.0..=1.0).contains(p)).map(|p| p as f32);
-    let o = Outcome { happened: p("happened"), failed: p("failed"), pending: p("pending"), by: by.into(), ms: 0 };
+    let o = Outcome { happened: p("happened"), failed: p("failed"), pending: p("pending"), by: by.into(), ..Default::default() };
     if o.answered() { o } else { Outcome::none(format!("unexpected answer: {answers}")) }
 }
 
@@ -579,7 +597,8 @@ impl router::Tool for VerifyTool {
             let (changes, _, _) = super::Browser::compare(before.as_ref(), after.as_ref());
             let url_before = before.as_ref().map(|s| s.url.clone()).unwrap_or_else(|| st.url.clone());
             // Without Jev, the deterministic version: the claim's words on the page.
-            if !b.gate.available() {
+            let private = b.gate.available() && (b.private_page().await.is_some() || b.was_private(&url_before));
+            if private || !b.gate.available() {
                 let words: Vec<String> = claim
                     .to_lowercase()
                     .split(|c: char| !c.is_alphanumeric())
@@ -589,8 +608,9 @@ impl router::Tool for VerifyTool {
                 let text = page.to_lowercase();
                 let found: Vec<&String> = words.iter().filter(|w| text.contains(w.as_str())).collect();
                 let line = format!(
-                    "Verify (no decision model; word check only): {} of {} words of the claim appear on the page ({}). This \
+                    "Verify ({}; word check only): {} of {} words of the claim appear on the page ({}). This \
                      doesn't confirm the claim; read the page.",
+                    if private { "this page is private, so Jev wasn't asked" } else { "no decision model" },
                     found.len(),
                     words.len(),
                     found.iter().map(|w| w.as_str()).collect::<Vec<_>>().join(", ")
@@ -684,7 +704,7 @@ mod tests {
 
     #[test]
     fn thresholds_by_consequence() {
-        let a = Assessment { spends: Some(0.31), sends: Some(0.9), alters: Some(0.9), by: "Jev".into(), ms: 90 };
+        let a = Assessment { spends: Some(0.31), sends: Some(0.9), alters: Some(0.9), by: "Jev".into(), ms: 90, private: None };
         assert!(a.purchase());
         assert!(a.asks().unwrap().contains("pay or place an order"));
         let s = Assessment { spends: Some(0.1), sends: Some(0.5), alters: None, ..Default::default() };

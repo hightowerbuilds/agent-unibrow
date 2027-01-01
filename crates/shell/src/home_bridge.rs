@@ -223,6 +223,7 @@ impl Shell {
         cx.spawn(async move |this, cx| {
             let keys = task.await;
             let _ = this.update(cx, |this, cx| {
+                this.jev.no_key = !keys.jev;
                 this.home_keys = keys;
                 this.publish_home(cx);
             });

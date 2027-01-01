@@ -50,7 +50,7 @@ impl Tool for Probe {
                 return Err("declined".into());
             }
             // A page control that asks mid-call, as the browser's do.
-            if let Some(kind) = ["send", "change", "delete"].into_iter().find(|k| name.strip_prefix("page_") == Some(k)) {
+            if let Some(kind) = ["send", "change", "delete", "jev"].into_iter().find(|k| name.strip_prefix("page_") == Some(k)) {
                 let request = router::ApprovalRequest {
                     tool: "browser_click",
                     description: format!("Click a button that would {kind}"),
@@ -81,7 +81,7 @@ impl Harness {
         let calls = Arc::new(AtomicUsize::new(0));
         let release = Arc::new(tokio::sync::Notify::new());
         let mut registry = Registry::new();
-        for name in ["browser_wait", "scroll", "send", "button", "in_flight", "spoof", "flagged", "browser_history", "browser_history_list", "site_map", "page_send", "page_change", "page_delete", "nobody"] {
+        for name in ["browser_wait", "scroll", "send", "button", "in_flight", "spoof", "flagged", "browser_history", "browser_history_list", "site_map", "page_send", "page_change", "page_delete", "page_jev", "nobody"] {
             registry.add_tool(Arc::new(Probe(name, calls.clone(), release.clone())));
         }
         let (tx, events) = async_channel::unbounded();
@@ -458,6 +458,10 @@ async fn always_allow_is_kept_per_kind_and_never_for_deleting() {
     // Deleting asks every time, whatever was answered before.
     assert_eq!(step(&h, "page_delete", Approval::AlwaysAllow).await, (true, true));
     assert_eq!(step(&h, "page_delete", Approval::Approve).await, (true, true));
+    // So does sending a private page to Jev, where only "once" is a yes.
+    assert_eq!(step(&h, "page_jev", Approval::AlwaysAllow).await, (true, false));
+    assert_eq!(step(&h, "page_jev", Approval::Approve).await, (true, true));
+    assert_eq!(step(&h, "page_jev", Approval::Deny).await, (true, false));
 }
 
 #[tokio::test]

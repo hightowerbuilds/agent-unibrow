@@ -248,16 +248,19 @@ impl Shell {
             children.push((TAKE, node(Role::Button, "Take over, Alt T")));
         }
         if let Some(a) = self.chat.approvals.first() {
-            let announcement = router::privacy::redact(&format!(
-                "Approval required. {}. {}. F6 to review. Deny or approve once.",
-                a.reason, a.description
-            ));
+            let (asks, no, yes) = if a.is_jev() {
+                ("Jev, private page. Send it to Jev?", "Keep private", "Send to Jev once")
+            } else {
+                ("Approval required.", "Deny", "Approve once")
+            };
+            let announcement =
+                router::privacy::redact(&format!("{asks} {}. {}. F6 to review. {no} or {}.", a.reason, a.description, yes.to_lowercase()));
             let mut alert = node(Role::Alert, &announcement);
             alert.set_live(Live::Assertive);
             let base = self.access.generation;
             children.push((NodeId(base), alert));
-            children.push((NodeId(base + 1), node(Role::Button, &format!("Deny. {announcement}"))));
-            children.push((NodeId(base + 2), node(Role::Button, "Approve once")));
+            children.push((NodeId(base + 1), node(Role::Button, &format!("{no}. {announcement}"))));
+            children.push((NodeId(base + 2), node(Role::Button, yes)));
             if self.access.handle.is_focused(window) {
                 focus = NodeId(base + 1 + u64::from(self.access.approve));
             }

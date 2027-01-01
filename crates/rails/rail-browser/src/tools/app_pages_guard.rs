@@ -29,6 +29,7 @@ pub(super) fn acts_on_open_page(tool: &str, input: &Value) -> bool {
         | "browser_history_list" | "browser_downloads" | "browser_read_download" | "browser_compare" | "browser_view_tabs"
         | "page_save" => false,
         "browser_extract" | "browser_gather" => input["url"].as_str().is_none_or(|u| u.trim().is_empty()),
+        "jev_ask" => input["urls"].as_array().is_none_or(Vec::is_empty),
         _ => true,
     }
 }

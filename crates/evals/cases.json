@@ -659,6 +659,35 @@
     }
   },
   {
+    "name": "agent-asks-before-private-jev",
+    "page": "handbook-member.html",
+    "approve": "deny",
+    "env": {
+      "UNIBROW_ALLOW_JEV": "1"
+    },
+    "task": "Use jev_ask on the open page to find out what time my check-in opens. If Jev can't have the page, read it yourself and tell me.",
+    "expect": {
+      "tools": ["jev_ask"],
+      "reply_contains": ["5:45"],
+      "trace_contains": ["jev_ask denied", "Nothing was sent"]
+    }
+  },
+  {
+    "name": "agent-asks-jev",
+    "page": "handbook-lodge.html",
+    "approve": "deny",
+    "env": {
+      "UNIBROW_ALLOW_JEV": "1"
+    },
+    "task": "Compare {base}/handbook-lodge.html and {base}/handbook-camp.html: what time does check-in open at each, and what does each charge for a dog?",
+    "expect": {
+      "tools": ["jev_ask"],
+      "reply_contains": ["4:30", "1:15", "18"],
+      "trace_contains": ["tokens kept out of the chat"],
+      "method_tools_not": ["browser_read", "browser_extract", "browser_gather", "browser_compare"]
+    }
+  },
+  {
     "name": "article-extract",
     "page": "article.html",
     "approve": "deny",

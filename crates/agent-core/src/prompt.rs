@@ -88,6 +88,17 @@ several pages side by side and lines them up. Name the URL each fact came from. 
 browser_watch; the app keeps checking after you're done.",
     ),
     (
+        Some("jev_ask"),
+        "\
+Saving tokens: when you need particular facts from pages rather than all of their text \
+(a price, a date, a policy, whether something is offered), call jev_ask first, with the \
+URLs if they aren't open. Put all your questions in one call. Its quotes are the page's \
+own words, so don't read the page again to check them. Read a page yourself to act on it, \
+to summarize it, or for what Jev couldn't answer. Jev is another company's \
+service, so the app asks the user before a private page (mail, banking, health, accounts) goes to it. Read \
+those yourself unless the user wants Jev to.",
+    ),
+    (
         Some("shop_"),
         "\
 Shopping: call shop_discover first. UCP provides shop_search, shop_product and cart tools. \

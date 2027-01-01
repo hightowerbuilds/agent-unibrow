@@ -1655,3 +1655,43 @@ fn activity_is_on_by_default_and_the_users_alone(cx: &mut TestAppContext) {
     assert!(says(cx, "on=true []"));
     assert!(shell.read_with(cx, |s, _| s.activity.store.rows(chrono::NaiveDate::MIN).is_empty()));
 }
+
+#[gpui::test]
+fn the_user_decides_whether_agents_ask_jev(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
+    cx.simulate_resize(size(px(1100.), px(1400.)));
+    shell.update(cx, |s, cx| {
+        s.tab = SidebarTab::Jev;
+        cx.notify();
+    });
+    cx.run_until_parked();
+    assert!(shell.read_with(cx, |s, _| s.agents_ask_jev()), "on until the user says no");
+    click(cx, "jev-agents");
+    assert!(!shell.read_with(cx, |s, _| s.agents_ask_jev()) && !preferences::agents_ask_jev());
+    assert!(!shell.read_with(cx, |s, _| s.agents_can_ask_jev()));
+    click(cx, "jev-agents");
+    assert!(shell.read_with(cx, |s, _| s.agents_ask_jev()) && preferences::agents_ask_jev());
+}
+
+#[gpui::test]
+fn jevs_card_is_its_own_and_never_offers_always(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let (shell, cx) = open(cx, Arc::new(Browsing::in_memory()));
+    cx.simulate_resize(size(px(1100.), px(900.)));
+    for (button, answer) in [("permission-deny", Approval::Deny), ("permission-approve", Approval::Approve)] {
+        let (respond, mut rx) = futures::channel::oneshot::channel();
+        shell.update(cx, |s, cx| {
+            s.on_event(AgentEvent::TurnStarted, cx);
+            s.on_event(AgentEvent::ApprovalNeeded {
+                id: button.into(), name: "jev_ask".into(), description: "mail.example · your mail".into(),
+                reason: "Jev runs on TypeSafe's servers".into(), image: None, kind: router::kind::JEV, respond,
+            }, cx);
+        });
+        cx.run_until_parked();
+        assert!(shell.read_with(cx, |s, _| s.chat.approvals[0].is_jev() && s.chat.approvals[0].persistent_label().is_none()));
+        assert!(cx.debug_bounds("permission-always").is_none());
+        click(cx, button);
+        assert_eq!(rx.try_recv().unwrap(), Some(answer));
+    }
+}

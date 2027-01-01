@@ -339,6 +339,16 @@ impl Approver for CallApprover {
                 return false;
             }
             let ApprovalRequest { tool, mut description, mut reason, counterparties, image, purchase, kind } = req;
+            // Reading through Jev commits nothing: no cap, no journal, and
+            // no earlier grant or plan answers for the user.
+            if kind == router::kind::JEV {
+                let id = host.fresh_id("approval");
+                let (respond, rx) = oneshot::channel();
+                host.emit(AgentEvent::ApprovalNeeded { id: id.clone(), name: tool.to_string(), description, reason, image, kind, respond });
+                let answer = host.decision(revision, id, tool.to_string(), rx).await;
+                withdrawn.store(answer.is_none(), Ordering::Relaxed);
+                return matches!(answer, Some(Approval::Approve));
+            }
             // "Always allow" is kept per kind of consequence, and never
             // covers deleting.
             let allow_key = router::kind::allow_key(tool, kind);

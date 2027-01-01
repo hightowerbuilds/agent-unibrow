@@ -482,7 +482,9 @@ impl Shell {
                     return;
                 }
                 self.chat.routes.approval();
-                let account = if name.starts_with("file_") {
+                let account = if kind == router::kind::JEV {
+                    " · Your other permissions don't cover Jev"
+                } else if name.starts_with("file_") {
                     " · Local files"
                 } else if name.starts_with("gmail_") || name.starts_with("calendar_") {
                     ""

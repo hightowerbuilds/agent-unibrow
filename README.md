@@ -222,10 +222,11 @@ of page, its title and the passage that describes it best; when unsure, it shows
 part and says so. Of a very long page it reads the start and the parts closest to the question. **Check** says how likely the page is to want
 money or personal details, charge again later, rush you or be a scam. **Pick** chooses the
 links that best fit what you want. **Decide** chooses between options you type, or yes and no,
-and reads no page. Percentages are Jev's estimate and can be wrong. **Learned sites** holds the sites it can search and check prices on. Chats under
+and reads no page. Your LLM chats can ask Jev too: it reads the pages and returns only the
+passages that answer, which saves them tokens. A blue Jev card asks you before a page that looks private, such as mail or banking, goes to Jev. Switch that off on the same page. Percentages are Jev's estimate and can be wrong. **Learned sites** holds the sites it can search and check prices on. Chats under
 LLM are always answered by the model on their tab.
 
-**Alerts** holds the pages Unibrow checks for you. Press the bell in the toolbar and choose
+**Long Cron** holds the pages Unibrow checks for you. Press the bell in the toolbar and choose
 **Price drops**, **Back in stock** or **Price changes**. The app reads the page straight away, says
 what it found, then checks it every hour while it is open, without using a model. For anything
 else, such as a word appearing on a page, ask in a chat. **Bookmarks** are under **History**.

@@ -182,11 +182,14 @@ pub mod kind {
     /// Asked every time for another reason: a purchase, a request with
     /// nobody to remember it for, one outside the reviewed plan.
     pub const ONCE: &str = "once";
+    /// Sends a private page's text to Jev, which another company runs.
+    /// Changes nothing, and is asked every time on a card of its own.
+    pub const JEV: &str = "jev";
 
     /// Whether an approval of this kind is for this once only, so "always
     /// allow" has nothing to offer.
     pub fn always_asks(kind: &str) -> bool {
-        kind == DELETE || kind == ONCE
+        kind == DELETE || kind == ONCE || kind == JEV
     }
 
     /// The name "always allow" is kept under for `tool` and `kind`.

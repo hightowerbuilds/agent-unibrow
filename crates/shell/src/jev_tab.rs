@@ -190,6 +190,27 @@ impl Shell {
                     })
                     .child(muted(sends)),
             )
+            .child(
+                div()
+                    .flex()
+                    .flex_none()
+                    .items_center()
+                    .gap_2()
+                    .child(
+                        div()
+                            .flex()
+                            .flex_col()
+                            .flex_1()
+                            .min_w(px(0.))
+                            .child(div().text_sm().child("Let your LLM chats ask Jev"))
+                            .child(muted("Jev reads pages for them and returns just the answers, which saves tokens. Sends those pages' text to TypeSafe, which runs Jev. Asks you first for mail, banking, health, accounts and pages you're signed in to.")),
+                    )
+                    .child({
+                        let on = self.agents_ask_jev();
+                        Self::small_button("jev-agents".into(), if on { "● On" } else { "Off" }, on)
+                            .on_click(cx.listener(move |this, _, _, cx| this.set_agents_ask_jev(!on, cx)))
+                    }),
+            )
             .children(waiting.map(|p| {
                 div()
                     .flex()

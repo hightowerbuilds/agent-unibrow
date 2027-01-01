@@ -57,6 +57,10 @@ pub(super) struct JevState {
     /// Learned sites are showing instead of the questions.
     pub(super) sites_open: bool,
     next_id: u64,
+    /// Whether agents may ask Jev about pages (Models › Jev).
+    pub(super) agents: Arc<std::sync::atomic::AtomicBool>,
+    /// The keyring was looked in, and there is no Jev key.
+    pub(super) no_key: bool,
 }
 
 impl JevState {
@@ -71,6 +75,8 @@ impl JevState {
             mode: None,
             sites_open: false,
             next_id: 1,
+            agents: Arc::new(preferences::agents_ask_jev().into()),
+            no_key: false,
         }
     }
 
@@ -103,6 +109,19 @@ pub(super) fn split_answers(text: &str) -> Vec<String> {
 }
 
 impl Shell {
+    pub(super) fn agents_ask_jev(&self) -> bool {
+        self.jev.agents.load(std::sync::atomic::Ordering::Relaxed)
+    }
+
+    /// Whether to offer agents Jev. Until the keyring has been looked in,
+    /// assume a key: without one the tool says so.
+    pub(super) fn agents_can_ask_jev(&self) -> bool {
+        let usable = test_hooks::decision_port().is_some()
+            || !router::instance::test()
+            || std::env::var("UNIBROW_ALLOW_JEV").as_deref() == Ok("1");
+        usable && self.agents_ask_jev() && !self.jev.no_key
+    }
+
     /// Gives Jev a job. When it can't be sent, says why under the box and
     /// leaves the question there.
     pub(super) fn ask_jev(&mut self, text: &str, mut task: JevTask, cx: &mut Context<Self>) -> bool {

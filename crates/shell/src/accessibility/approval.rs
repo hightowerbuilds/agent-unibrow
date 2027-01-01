@@ -2,6 +2,11 @@
 use super::*;
 
 impl PendingApproval {
+    /// Asks whether a private page may go to Jev, not for an action.
+    pub(crate) fn is_jev(&self) -> bool {
+        self.kind == router::kind::JEV
+    }
+
     pub(crate) fn persistent_label(&self) -> Option<&'static str> {
         if router::shares_history(&self.name)
             || self.reason.starts_with("Purchase:")
@@ -32,11 +37,12 @@ impl Shell {
         let a = self.chat.approvals.first()?;
         let reviewing = self.access.previous.is_some();
         let n = self.chat.approvals.len();
-        let label = if n > 1 {
-            format!("Permission needed · 1 of {n}")
-        } else {
-            "Permission needed".into()
-        };
+        // Jev's question has its own color, heading and answers, so it isn't
+        // taken for one of the agent's usual permissions.
+        let jev = a.is_jev();
+        let mark = if jev { theme::BLUE } else { theme::WARN };
+        let title = if jev { "JEV · Private page" } else { "Permission needed" };
+        let label = if n > 1 { format!("{title} · 1 of {n}") } else { title.into() };
         // Put the requested action ahead of the profile metadata added in turns.rs.
         let (profile, action) = a.description.split_once('\n').unwrap_or(("", &a.description));
         let button = |allow: bool| {
@@ -44,7 +50,13 @@ impl Shell {
             let key = if allow { "approve" } else { "deny" };
             chat_view::decision_button(format!("{key}-{id}").into(), allow, reviewing.then_some(self.access.approve))
                 .debug_selector(move || format!("permission-{key}"))
-                .child(if allow { "Allow once" } else { "Deny" })
+                .when(jev && allow && !reviewing, |d| d.bg(rgb(theme::BLUE)).text_color(rgb(theme::BG)))
+                .child(match (jev, allow) {
+                    (true, true) => "Send to Jev once",
+                    (true, false) => "Keep private",
+                    (false, true) => "Allow once",
+                    (false, false) => "Deny",
+                })
                 .on_click(
                     cx.listener(move |s, _, _, cx| s.resolve(&id, if allow { Approval::Approve } else { Approval::Deny }, cx)),
                 )
@@ -59,8 +71,9 @@ impl Shell {
             .px_3()
             .py_2()
             .border_t_1()
-            .border_color(rgb(theme::WARN))
-            .bg(if reviewing { rgb(0) } else { theme::panel() })
+            .border_color(rgb(mark))
+            .when(jev, |d| d.border_2())
+            .bg(if reviewing { rgb(0) } else if jev { rgb(theme::wash(theme::BLUE, true)) } else { theme::panel() })
             .text_color(rgb(theme::FG))
             .text_size(px(if self.access.large {
                 32.
@@ -98,13 +111,13 @@ impl Shell {
                     .items_center()
                     .gap_2()
                     .text_xs()
-                    .child(div().text_color(rgb(theme::WARN)).child(label))
+                    .child(div().text_color(rgb(mark)).child(label))
                     .child(
                         div()
                             .flex_1()
                             .min_w(px(0.))
                             .text_color(rgb(theme::MUTED))
-                            .child(theme::one_line(a.name.clone())),
+                            .child(theme::one_line(if jev { String::new() } else { a.name.clone() })),
                     )
                     .child(
                         div()
@@ -130,6 +143,7 @@ impl Shell {
                             .max_h(px(if self.access.large || reviewing { 208. } else { 90. }))
                             .track_scroll(&self.access.details)
                             .overflow_y_scroll()
+                            .when(jev, |d| d.child(div().font_weight(gpui::FontWeight::SEMIBOLD).child("Send this private page to Jev?")))
                             .child(div().child(action.to_owned()))
                             .child(
                                 div()

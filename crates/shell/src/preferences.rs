@@ -117,6 +117,11 @@ pub(super) fn sidebar_overlay() -> bool {
         .unwrap_or(false)
 }
 
+/// Agents may hand questions about pages to Jev unless the user said no.
+pub(super) fn agents_ask_jev() -> bool {
+    path().and_then(|p| read(&p).ok()).and_then(|data| data["agents_ask_jev"].as_bool()).unwrap_or(true)
+}
+
 pub(super) fn homepage() -> String {
     path()
         .and_then(|p| read(&p).ok())
@@ -155,6 +160,15 @@ impl Shell {
     fn save_sidebar_setting(&mut self, key: &str, value: Value) -> bool {
         self.sidebar.save_failed = !path().is_some_and(|p| set(&p, key, value).is_ok());
         !self.sidebar.save_failed
+    }
+
+    pub(super) fn set_agents_ask_jev(&mut self, on: bool, cx: &mut Context<Self>) {
+        if path().is_some_and(|p| set(&p, "agents_ask_jev", on.into()).is_ok()) {
+            self.jev.agents.store(on, std::sync::atomic::Ordering::Relaxed);
+        } else {
+            self.notice("Could not save that setting. Check the profile folder.".into());
+        }
+        cx.notify();
     }
 
     pub(super) fn set_sidebar_side(&mut self, side: SidebarSide, cx: &mut Context<Self>) {

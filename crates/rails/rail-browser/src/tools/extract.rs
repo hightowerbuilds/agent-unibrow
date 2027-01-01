@@ -58,6 +58,10 @@ impl BgPage {
         Ok(page)
     }
 
+    pub(super) fn id(&self) -> u32 {
+        self.id
+    }
+
     pub(super) async fn eval(&self, args: Value) -> Result<Value, String> {
         run_js(&self.bridge, Some(self.id), args).await
     }
@@ -388,7 +392,7 @@ fn parse_what(input: &Value, default: &str, allowed: &[&str]) -> Result<String, 
     }
 }
 
-fn http_url(raw: &str) -> Result<String, String> {
+pub(super) fn http_url(raw: &str) -> Result<String, String> {
     let url = crate::normalize_address(raw);
     match url::Url::parse(&url) {
         Ok(u) if matches!(u.scheme(), "http" | "https") => Ok(url),

@@ -370,6 +370,19 @@ impl Shell {
                 self.open_ad_profile(cx);
                 "Opened simulation".into()
             }
+            // Jev's card for a private page; its answer goes nowhere.
+            "sample-jev-approval" => {
+                let (respond, answer) = futures::channel::oneshot::channel();
+                self.set_busy(true, "Waiting for approval", cx);
+                self.on_event(agent_core::AgentEvent::ApprovalNeeded {
+                    id: "jev-test-only".into(), name: "jev_ask".into(),
+                    reason: "Jev runs on TypeSafe's servers, so the text of this page would be sent there.".into(),
+                    description: "secure.bank.example · banking or money\nTo answer: “When is my payment due?”".into(),
+                    image: None, kind: router::kind::JEV, respond,
+                }, cx);
+                cx.background_spawn(async move { let _ = answer.await; }).detach();
+                "Synthetic Jev card".into()
+            }
             "sample-approval" => {
                 let (respond, answer) = futures::channel::oneshot::channel();
                 let owner = id;
@@ -475,7 +488,7 @@ impl Shell {
                 self.ask_jev_typed(question.into(), cx);
                 format!("asked Jev: {:?}", self.jev.hint)
             }
-            // alert:<drops|stock|changes>: as picked in Alerts for the open page.
+            // alert:<drops|stock|changes>: as picked in Long Cron for the open page.
             "alert" => {
                 self.set_alert(crate::alerts_tab::Alert::ALL.into_iter().find(|a| a.id() == format!("alert-{arg}")).unwrap(), cx);
                 "setting an alert".into()

@@ -314,6 +314,13 @@ impl Shell {
         for tool in rail_browser::tools::tools_for_chat(self.chat.bridge.clone(), self.store.clone(), codes, self.chat.trace.path()) {
             registry.add_tool(tool);
         }
+        if self.agents_can_ask_jev() {
+            registry.add_tool(rail_browser::tools::ask_jev_tool(
+                self.chat.bridge.clone(),
+                self.jev.agents.clone(),
+                test_hooks::decision_port(),
+            ));
+        }
         // Shopping over UCP (M3). Test instances get their stores from a
         // local fixture server, never the real web.
         match test_hooks::var("UNIBROW_TEST_UCP") {

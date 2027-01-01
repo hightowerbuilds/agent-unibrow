@@ -16,12 +16,23 @@ use std::sync::Arc;
 use std::time::{Duration, Instant};
 
 async fn isolated_page_read(bridge: &BrowserBridge, expression: &str) -> Result<Value, String> {
-    let tree = bridge.cdp("Page.getFrameTree", json!({})).await?;
+    isolated_read_of(bridge, None, expression).await
+}
+
+/// Reads hidden page `page`, or the open one.
+async fn isolated_read_of(bridge: &BrowserBridge, page: Option<u32>, expression: &str) -> Result<Value, String> {
+    let cdp = |method: &'static str, params: Value| async move {
+        match page {
+            Some(id) => bridge.bg_cdp(id, method, params).await,
+            None => bridge.cdp(method, params).await,
+        }
+    };
+    let tree = cdp("Page.getFrameTree", json!({})).await?;
     let frame = tree["frameTree"]["frame"]["id"].as_str().ok_or("No main frame to read.")?;
-    let world = bridge.cdp("Page.createIsolatedWorld", json!({"frameId": frame, "worldName": "unibrow"})).await?;
+    let world = cdp("Page.createIsolatedWorld", json!({"frameId": frame, "worldName": "unibrow"})).await?;
     let ctx = world["executionContextId"].as_i64().ok_or("Couldn't isolate the page read.")?;
     let params = json!({"expression": expression, "contextId": ctx, "returnByValue": true, "timeout": 3000});
-    let mut r = bridge.cdp("Runtime.evaluate", params).await?;
+    let mut r = cdp("Runtime.evaluate", params).await?;
     if r.get("exceptionDetails").is_some() || r["result"]["value"].is_null() {
         return Err("Couldn't read the page text. Check that the page has finished loading.".into());
     }
@@ -34,7 +45,20 @@ async fn isolated_page_read(bridge: &BrowserBridge, expression: &str) -> Result<
 /// most `limit` characters of text. Strict reads and Jev's page answers
 /// both use it, so neither sees hidden text, form values or private fields.
 async fn visible_text(bridge: &BrowserBridge, limit: usize) -> Result<Value, String> {
-    isolated_page_read(bridge, &format!("({})({limit})", include_str!("tools/page_text.js"))).await
+    visible_text_of(bridge, None, limit).await
+}
+
+async fn visible_text_of(bridge: &BrowserBridge, page: Option<u32>, limit: usize) -> Result<Value, String> {
+    isolated_read_of(bridge, page, &format!("({})({limit})", include_str!("tools/page_text.js"))).await
+}
+
+/// Characters of a page looked at to tell whether it's private.
+const PRIVATE_CHARS: usize = 200_000;
+
+/// What makes the page `text` was read from private, if anything.
+async fn why_private(bridge: &BrowserBridge, page: Option<u32>, text: &Value) -> Option<&'static str> {
+    let signed_in = isolated_read_of(bridge, page, private_page::SIGNED_IN_JS).await.ok().and_then(|v| v.as_bool());
+    private_page::why_private(text["url"].as_str().unwrap_or_default(), text["text"].as_str().unwrap_or_default(), signed_in)
 }
 
 /// Characters of page outline returned after an action that left a
@@ -92,6 +116,9 @@ pub(super) fn consequence(action: &str, judged: Option<&gate::Assessment>) -> &'
         router::kind::DELETE
     } else if has_word(action, SEND_WORDS) || judged.is_some_and(|j| j.sends()) {
         router::kind::SEND
+    } else if judged.is_some_and(|j| j.private.is_some()) {
+        // It could be a payment nobody recognized: never "always allow".
+        router::kind::ONCE
     } else {
         router::kind::CHANGE
     }
@@ -322,6 +349,8 @@ mod frames;
 pub use focus_read::FocusRead;
 mod gate;
 mod history;
+mod ask_jev;
+mod private_page;
 mod jev_sites;
 pub mod orders;
 mod injection;
@@ -343,6 +372,7 @@ use app_pages_guard::*;
 pub(crate) use downloads::file_stamp;
 use keys::*;
 pub use extract::watch_value;
+pub use ask_jev::ask_jev_tool;
 pub use jev_sites::{
     Handled, PageAnswer, PageStatus, Pick, Task as JevTask, ask as jev_ask, handle as jev_handle, learn as jev_learn,
     site_words as jev_site_words,
@@ -430,6 +460,8 @@ struct Browser {
     gate: gate::Gate,
     /// What each site showed about being signed in, this run (5.5).
     sessions: session::Sessions,
+    /// The last page found to be private.
+    private_at: std::sync::Mutex<String>,
 }
 
 /// Checks to make after an action (7.1), and what the tool already found.
@@ -545,7 +577,27 @@ impl Browser {
             clipboard: Default::default(),
             gate: Default::default(),
             sessions: Default::default(),
+            private_at: Default::default(),
         }
+    }
+
+    /// What makes the open page private, if anything. One that can't be
+    /// read counts as private.
+    async fn private_page(&self) -> Option<&'static str> {
+        let (url, why) = match visible_text(&self.bridge, PRIVATE_CHARS).await {
+            Ok(page) => (page["url"].as_str().unwrap_or_default().to_string(), why_private(&self.bridge, None, &page).await),
+            Err(_) => (String::new(), Some("it couldn't be checked")),
+        };
+        if why.is_some() {
+            *self.private_at.lock().unwrap_or_else(|e| e.into_inner()) = url;
+        }
+        why
+    }
+
+    /// Whether the page that was at `url` before an action was private:
+    /// what changed since can quote it.
+    fn was_private(&self, url: &str) -> bool {
+        private_page::private_address(url) || *self.private_at.lock().unwrap_or_else(|e| e.into_inner()) == url
     }
 
     /// Asks the gate (6.8) what `action` on this element would do. `worded`
@@ -559,6 +611,12 @@ impl Browser {
             Ok(st) => st,
             Err(e) => return gate::Assessment::none(e),
         };
+        if let Some(why) = self.private_page().await {
+            // Following a link, searching and filling in a field that
+            // doesn't save by itself ask only where the word rules do.
+            let harmless = probe.href.starts_with("http") || probe.is_search || (action == "edit" && !probe.auto_saves());
+            return if harmless { gate::Assessment::none("a private page") } else { gate::Assessment::private(why) };
+        }
         self.gate.assess(gate::Target { action, role, name, probe, url: &st.url, title: &st.title }, worded).await
     }
 
@@ -810,7 +868,14 @@ impl Browser {
         // Verify (6.9): Jev reads the page after an approved action and says
         // whether it took effect, failed, or can't be told yet.
         let mut verification = None;
-        if let Some((action, expected, url_before)) = verify.judge.filter(|_| self.gate.available()) {
+        // Not for private pages, whose text stays here.
+        let mut judge = verify.judge.filter(|_| self.gate.available());
+        if let Some((_, _, url_before)) = &judge
+            && (self.was_private(url_before) || self.private_page().await.is_some())
+        {
+            judge = None;
+        }
+        if let Some((action, expected, url_before)) = judge {
             let st = self.state().await.unwrap_or_default();
             let evidence = if changes.is_empty() { page.clone() } else { changes.clone() };
             let outcome = self

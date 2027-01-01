@@ -149,3 +149,58 @@ async fn an_ordinary_click_is_sent_without_asking() {
     assert!(!log.iter().any(|l| l.starts_with("asked:")), "{log:?}");
     assert_eq!(log.iter().filter(|l| *l == PRESS).count(), 1, "{log:?}");
 }
+
+/// Clicks with a stand-in for Jev, on a page with or without a way to sign
+/// out. Returns what happened and whether Jev was contacted.
+async fn click_with_jev(signed_in: bool, approves: bool) -> (Vec<String>, bool) {
+    use std::sync::atomic::{AtomicBool, Ordering};
+    let jev = tokio::net::TcpListener::bind("127.0.0.1:0").await.unwrap();
+    let port = jev.local_addr().unwrap().port();
+    let reached = Arc::new(AtomicBool::new(false));
+    let seen = reached.clone();
+    tokio::spawn(async move {
+        while jev.accept().await.is_ok() {
+            seen.store(true, Ordering::SeqCst);
+        }
+    });
+    let page = Page::new("Show details");
+    let (bridge, requests) = crate::bridge::channel();
+    let (inner, outer) = async_channel::unbounded();
+    page.serve(outer);
+    tokio::spawn(async move {
+        while let Ok(request) = requests.recv().await {
+            match request {
+                Request::Cdp { method, params, reply, .. }
+                    if method == "Runtime.evaluate" && params["expression"].as_str().is_some_and(|s| s.contains("createTreeWalker") && s.contains("truncated")) =>
+                {
+                    let value = json!({"url": "https://inn.example/", "title": "Inn", "text": "Hello", "truncated": false});
+                    let _ = reply.send(Ok(json!({"result": {"value": value}})));
+                }
+                Request::Cdp { params, reply, .. } if params["expression"] == private_page::SIGNED_IN_JS => {
+                    let _ = reply.send(Ok(json!({"result": {"value": signed_in}})));
+                }
+                other => {
+                    let _ = inner.send(other).await;
+                }
+            }
+        }
+    });
+    let browser = Browser { gate: gate::Gate::local(port), ..Browser::new(bridge) };
+    let user = User { approves, meanwhile: None, log: page.log.clone() };
+    let _ = Click(Arc::new(browser)).call_with(json!({"ref": "e5"}), ToolContext { approver: Arc::new(user) }).await;
+    let log = std::mem::take(&mut *page.log.lock().unwrap());
+    (log, reached.load(Ordering::SeqCst))
+}
+
+#[tokio::test]
+async fn on_a_private_page_the_user_judges_a_click_and_jev_hears_nothing() {
+    for approves in [true, false] {
+        let (log, reached) = click_with_jev(true, approves).await;
+        assert!(!reached, "before or after the click");
+        assert!(log[0].starts_with("asked:"), "{log:?}");
+        assert_eq!(log.iter().any(|l| l == PRESS), approves, "{log:?}");
+    }
+    let (log, reached) = click_with_jev(false, true).await;
+    assert!(reached, "elsewhere Jev is still asked");
+    assert!(!log.iter().any(|l| l.starts_with("asked:")), "{log:?}");
+}
