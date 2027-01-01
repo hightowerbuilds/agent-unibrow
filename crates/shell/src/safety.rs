@@ -1,6 +1,6 @@
 //! Shared agent limits and separate, per-origin browser permissions.
 
-use crate::{Shell, theme};
+use crate::{Shell, full_screen, theme};
 use gpui::{Context, IntoElement, SharedString, div, prelude::*, px, rgb};
 use rail_browser::permissions;
 
@@ -74,20 +74,12 @@ impl Shell {
             ))
         });
 
-        div()
-            .id("model-permissions")
-            .flex_1()
-            .min_h(px(0.))
-            .overflow_y_scroll()
-            .flex()
-            .flex_col()
-            .gap_2()
-            .p_3()
-            .border_b_1()
-            .border_color(rgb(theme::RULE))
+        let full = self.full_screen();
+        let about = div().flex().flex_col().gap_2()
             .child(div().text_xs().text_color(rgb(theme::ACCENT)).child(format!("ALL MODELS · {} profile",crate::profile_label())))
             .when(router::instance::beam_connected(), |d| d.child(div().text_xs().text_color(rgb(theme::MUTED)).child("Connected workspace with desktop files, commerce and configured Google and MCP tools. CLI agents and Jev use desktop sign-ins.")))
-            .when(crate::experiment() && !router::instance::beam_connected(), |d| d.child(div().text_xs().text_color(rgb(theme::MUTED)).child("Google tools are off. Claude Code, Codex and OpenCode share desktop sign-ins. Jev shares its saved key. Environment keys also apply. The saved Anthropic API key is separate.")))
+            .when(crate::experiment() && !router::instance::beam_connected(), |d| d.child(div().text_xs().text_color(rgb(theme::MUTED)).child("Google tools are off. Claude Code, Codex and OpenCode share desktop sign-ins. Jev shares its saved key. Environment keys also apply. The saved Anthropic API key is separate.")));
+        let reads = div().flex().flex_col().gap_2()
             .child(div().flex().flex_wrap().gap_1()
                 .child(Self::small_button("strict-reads".into(),if strict {"● Strict reads"} else {"Strict reads"},strict)
                     .on_click(cx.listener(move |s,_,_,cx| {
@@ -116,9 +108,11 @@ impl Shell {
                         cx.notify();
                     })))))
             .child(div().text_xs().text_color(rgb(theme::MUTED)).child(
-                "Strict reads use only visible text on the current focus site in a fresh session. No actions. An exception restores normal tools and approval checks for one task."))
+                "Strict reads use only visible text on the current focus site in a fresh session. No actions. An exception restores normal tools and approval checks for one task."));
+        let scope = div().flex().flex_col().gap_2()
             .child(scope)
-            .child(div().text_xs().text_color(rgb(theme::MUTED)).child(scope_help))
+            .child(div().text_xs().text_color(rgb(theme::MUTED)).child(scope_help));
+        let buys = div().flex().flex_col().gap_2()
             .child(
                 div()
                     .flex()
@@ -132,7 +126,29 @@ impl Shell {
                 "All purchases require approval. Each turn allows {} tool calls or {} actions that send, \
                  buy, post or delete.",
                 limits.max_calls_per_turn, limits.max_commits_per_turn
-            )))
+            )));
+        div()
+            .id("model-permissions")
+            .debug_selector(|| "model-permissions".into())
+            .flex_1()
+            .min_h(px(0.))
+            .overflow_y_scroll()
+            .flex()
+            .flex_col()
+            .gap_2()
+            .p_3()
+            .border_b_1()
+            .border_color(rgb(theme::RULE))
+            .map(|d| {
+                if !full {
+                    return d.child(about).child(reads).child(scope).child(buys);
+                }
+                let panels = [(6, "READING", reads), (4, "WHERE AGENTS CAN ACT", scope), (4, "PURCHASES AND LIMITS", buys)].map(|(tall, name, body)| {
+                    let name = div().text_xs().text_color(rgb(theme::ACCENT)).child(name);
+                    (tall, full_screen::panel().gap_3().child(name).child(body).into_any_element())
+                });
+                d.p_4().gap_3().child(about).child(full_screen::columns(self.full_columns(), panels))
+            })
     }
 
     pub(super) fn render_recovery(&self, cx: &mut Context<Self>) -> impl IntoElement {

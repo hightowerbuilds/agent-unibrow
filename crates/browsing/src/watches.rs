@@ -26,7 +26,7 @@ impl Watch {
         self.id == other.id && self.revision == other.revision
     }
 
-    pub(crate) fn next_check(&self) -> Option<DateTime<Local>> {
+    pub fn next_check(&self) -> Option<DateTime<Local>> {
         if self.paused {
             return None;
         }
@@ -120,6 +120,13 @@ impl Browsing {
 
     pub fn pause_watch(&self, id: i64, paused: bool) -> bool {
         self.conn().execute("UPDATE watches SET paused=?2, revision=random(), last_checked=CASE WHEN ?2 THEN last_checked ELSE NULL END WHERE id=?1",params![id,paused]).is_ok_and(|n|n==1)
+    }
+
+    /// How often a watch is checked from now on.
+    pub fn set_watch_every(&self, id: i64, minutes: i64) -> bool {
+        self.conn()
+            .execute("UPDATE watches SET every_min=?2, revision=random() WHERE id=?1", params![id, minutes.max(15)])
+            .is_ok_and(|n| n == 1)
     }
 
     pub fn record_watch_check(&self, id: i64, result: Result<String, String>) -> Option<WatchFired> {

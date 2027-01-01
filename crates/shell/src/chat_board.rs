@@ -105,13 +105,12 @@ impl Shell {
 
     pub(super) fn render_board(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         let open = self.lists.open_chats(&self.chats);
-        let alone = open.len() < 2;
         let mut columns = Vec::new();
         for (i, chat) in open.iter().enumerate() {
             if i > 0 {
                 columns.push(self.board_edge(Edge { left: open[i - 1].id, right: chat.id }, i, cx));
             }
-            columns.push(self.board_column(chat, alone, cx));
+            columns.push(self.board_column(chat, cx));
         }
         div()
             .flex()
@@ -128,7 +127,6 @@ impl Shell {
                     .flex_1()
                     .min_h(px(0.))
                     .overflow_x_scroll()
-                    .when(alone, |d| d.justify_center())
                     .on_drag_move(cx.listener(|this, ev: &gpui::DragMoveEvent<Edge>, _, cx| {
                         let edge = *ev.drag(cx);
                         this.board.drag(edge, f32::from(ev.event.position.x));
@@ -167,7 +165,7 @@ impl Shell {
             .into_any_element()
     }
 
-    fn board_column(&self, chat: &chats::Chat, alone: bool, cx: &mut Context<Self>) -> gpui::AnyElement {
+    fn board_column(&self, chat: &chats::Chat, cx: &mut Context<Self>) -> gpui::AnyElement {
         let id = chat.id;
         let active = id == self.chat.chat_id;
         let color = self.chat_color(id);
@@ -239,7 +237,6 @@ impl Shell {
             .flex_shrink_0()
             .flex_basis(px(0.))
             .min_w(px(MIN_COLUMN))
-            .when(alone, |d| d.max_w(px(POPPED_WIDTH)).border_x_1().border_color(rgb(theme::RULE)))
             .bg(rgb(if active { theme::PANE } else { theme::BG }))
             .child(
                 gpui::canvas(

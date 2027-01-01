@@ -5,7 +5,7 @@
 use agent_core::BackendKind;
 use gpui::{AnyElement, Context, Div, IntoElement, SharedString, Stateful, Window, div, prelude::*, px, rgb};
 
-use crate::{Shell, SidebarTab, explained, home, preferences::SidebarSide, sidebar_width, theme};
+use crate::{Shell, SidebarTab, explained, full_screen, home, preferences::SidebarSide, sidebar_width, theme};
 
 #[derive(Clone, Copy, PartialEq, Eq, Debug, Default)]
 pub(crate) enum SettingsSub {
@@ -116,30 +116,14 @@ impl Shell {
 
     pub(crate) fn render_settings(&mut self, cx: &mut Context<Self>) -> AnyElement {
         let sub = self.settings_sub;
-        let bar = div()
-            .flex()
-            .flex_wrap()
-            .items_center()
-            .gap_1()
-            .px_2()
-            .py_1()
-            .border_b_1()
-            .border_color(rgb(theme::RULE))
-            .children(SettingsSub::ALL.into_iter().map(|key| {
-                let selected = sub == key;
-                div()
-                    .id(SharedString::from(format!("settings-sub-{}", key.key())))
-                    .debug_selector(|| format!("settings-sub-{}", key.key()))
-                    .px_3()
-                    .py(px(3.))
-                    .rounded_md()
-                    .text_xs()
-                    .text_color(rgb(if selected { theme::FG } else { theme::MUTED }))
-                    .when(selected, |d| d.bg(rgb(theme::RAISED)))
-                    .when(!selected, |d| d.cursor_pointer().hover(|s| s.text_color(rgb(theme::FG))))
+        let full = self.full_screen();
+        let tabs: Vec<_> = SettingsSub::ALL
+            .into_iter()
+            .map(|key| {
+                full_screen::page_tab(format!("settings-sub-{}", key.key()), key.label(), sub == key, full)
                     .on_click(cx.listener(move |this, _, _, cx| this.show_settings(key, cx)))
-                    .child(key.label())
-            }));
+            })
+            .collect();
         let body = match sub {
             SettingsSub::Models => self.render_settings_models(cx),
             SettingsSub::Credentials => self.render_settings_credentials(cx),
@@ -149,6 +133,7 @@ impl Shell {
                 let me2 = me.clone();
                 explained::render(
                     self.explained_page,
+                    full.then(|| self.full_columns()),
                     move |page, _, cx| {
                         let _ = me2.update(cx, |this, cx| {
                             this.explained_page = page;
@@ -162,11 +147,24 @@ impl Shell {
                 .into_any_element()
             }
         };
-        div().flex().flex_col().flex_1().min_h(px(0.)).child(bar).child(body).into_any_element()
+        full_screen::pages(full, tabs, body)
     }
 
     fn settings_page(id: &'static str) -> Stateful<Div> {
         div().id(id).flex().flex_col().flex_1().min_h(px(0.)).overflow_y_scroll().px_3().py_3().gap_3()
+    }
+
+    /// Headed groups of settings, one under another in the sidebar, and as
+    /// panels in columns when they fill the window.
+    fn settings_groups(&self, page: Stateful<Div>, groups: Vec<(&'static str, usize, Vec<AnyElement>)>) -> AnyElement {
+        let named = |name: &'static str| (!name.is_empty()).then(|| Self::settings_heading(name));
+        if !self.full_screen() {
+            return page.children(groups.into_iter().flat_map(|(name, _, items)| named(name).map(|h| h.into_any_element()).into_iter().chain(items))).into_any_element();
+        }
+        let panels = groups.into_iter().map(|(name, tall, items)| {
+            (tall, full_screen::panel().gap_3().children(named(name)).children(items).into_any_element())
+        });
+        page.p_4().child(full_screen::columns(self.full_columns(), panels)).into_any_element()
     }
 
     fn settings_heading(text: &'static str) -> Div {
@@ -187,6 +185,7 @@ impl Shell {
                 current.0.label(),
                 self.model_label(current.0)
             )));
+        let mut groups = Vec::new();
         // The API-key backend is left out, as in the Model menu.
         for kind in BackendKind::ALL.into_iter().filter(|k| *k != BackendKind::AnthropicApi) {
             let in_use = current.0 == kind;
@@ -200,6 +199,7 @@ impl Shell {
                 BackendKind::OpenCode => self.model_menu.opencode_models.clone().unwrap_or_default(),
                 _ => agent_core::models::known(kind),
             };
+            let models_shown = models.len();
             let mut group = div()
                 .flex()
                 .flex_col()
@@ -244,7 +244,12 @@ impl Shell {
                         .child(Self::settings_note(m.note)),
                 );
             }
-            page = page.child(group);
+            groups.push((models_shown + 2, group.into_any_element()));
+        }
+        if self.full_screen() {
+            page = page.p_4().child(full_screen::columns(self.full_columns(), groups));
+        } else {
+            page = page.children(groups.into_iter().map(|(_, g)| g));
         }
         page.into_any_element()
     }
@@ -353,25 +358,26 @@ impl Shell {
         let agents: Vec<_> = rows.by_ref().take(4).map(&row).collect();
         let services: Vec<_> = rows.map(&row).collect();
 
-        Self::settings_page("settings-credentials")
-            .child(
-                div()
-                    .flex()
-                    .items_center()
-                    .gap_2()
-                    .child(Self::settings_heading("AGENTS"))
-                    .child(div().flex_1())
-                    .child(
-                        Self::small_button("credentials-check".into(), "Check again", false)
-                            .on_click(cx.listener(|this, _, _, cx| this.check_credentials(cx))),
-                    ),
-            )
-            .child(Self::settings_note("Unibrow shows whether each one is set up. It never shows a key or a password."))
-            .children(agents)
-            .child(Self::settings_heading("CONNECTED SERVICES"))
-            .children(services)
-            .child(self.render_logins(cx))
-            .into_any_element()
+        let check = Self::small_button("credentials-check".into(), "Check again", false)
+            .on_click(cx.listener(|this, _, _, cx| this.check_credentials(cx)));
+        let mut first = vec![
+            div()
+                .flex()
+                .items_center()
+                .gap_2()
+                .child(Self::settings_heading("AGENTS"))
+                .child(div().flex_1())
+                .child(check)
+                .into_any_element(),
+            Self::settings_note("Unibrow shows whether each one is set up. It never shows a key or a password.").into_any_element(),
+        ];
+        first.extend(agents.into_iter().map(|r| r.into_any_element()));
+        let services = services.into_iter().map(|r| r.into_any_element()).collect();
+        let logins = vec![self.render_logins(cx).into_any_element()];
+        self.settings_groups(
+            Self::settings_page("settings-credentials"),
+            vec![("", 10, first), ("CONNECTED SERVICES", 6, services), ("", 8, logins)],
+        )
     }
 
     /// Changes the home page's saved look and redraws open home pages.
@@ -412,7 +418,8 @@ impl Shell {
                 .child(Self::settings_note(note))
         };
         let setting = || div().flex().items_center().flex_wrap().gap_2();
-        Self::settings_page("settings-preferences")
+        let groups = vec![
+            ("", 5, vec![div().flex().flex_col().gap_3()
             .child(
                 div().flex().flex_col().flex_none().gap_2()
                     .child(Self::settings_heading("DEFAULT HOMEPAGE"))
@@ -433,16 +440,19 @@ impl Shell {
                         d.child(div().text_xs().text_color(rgb(color)).child(message))
                     }),
             )
-            .child(Self::settings_heading("RECOVERY"))
+            .into_any_element()]),
+            ("RECOVERY", 4, vec![div().flex().flex_col().gap_3()
             .child(self.render_recovery(cx))
-            .child(Self::settings_heading("APPROVALS"))
+            .into_any_element()]),
+            ("APPROVALS", 3, vec![div().flex().flex_col().gap_3()
             .child(
                 setting().child(line("Large approval text", "Doubles the text of approval requests in keyboard review (F6). Also F8.")).child(
                     choice("appearance-large".into(), if large { "● On" } else { "Off" }, large)
                         .on_click(cx.listener(|this, _, window: &mut Window, cx| this.toggle_large(window, cx))),
                 ),
             )
-            .child(Self::settings_heading("UNIBROW HOME"))
+            .into_any_element()]),
+            ("UNIBROW HOME", 5, vec![div().flex().flex_col().gap_3()
             .child(setting().child(line("Theme", "Dark uses Unibrow's own colors. Auto follows the desktop.")).children(
                 home::THEMES.iter().map(|name| {
                     let label = match *name {
@@ -465,7 +475,8 @@ impl Shell {
                         move |this, _, _, cx| this.save_home_layout(|l| l.compact = true, cx),
                     ))),
             )
-            .child(Self::settings_heading("SIDEBAR"))
+            .into_any_element()]),
+            ("SIDEBAR", 8, vec![div().flex().flex_col().gap_3()
             .child(
                 setting()
                     .child(div().flex_1().text_sm().child("Position"))
@@ -500,13 +511,18 @@ impl Shell {
                             .on_click(cx.listener(move |this, _, _, cx| this.set_sidebar_width(sidebar_width::DEFAULT, cx))),
                     ),
             )
-            .child(Self::settings_heading("YOUR ACTIVITY"))
+            .into_any_element()]),
+            ("YOUR ACTIVITY", 7, vec![div().flex().flex_col().gap_3()
             .child(self.render_activity_settings(cx))
-            .child(Self::settings_heading("ADS AND TRACKERS"))
+            .into_any_element()]),
+            ("ADS AND TRACKERS", 6, vec![div().flex().flex_col().gap_3()
             .child(self.render_adblock_settings(cx))
-            .child(Self::settings_heading("SITE PERMISSIONS"))
+            .into_any_element()]),
+            ("SITE PERMISSIONS", 5, vec![div().flex().flex_col().gap_3()
             .child(self.render_site_permissions(&rail_browser::permissions::list(), None, cx))
-            .into_any_element()
+            .into_any_element()]),
+        ];
+        self.settings_groups(Self::settings_page("settings-preferences"), groups)
     }
 }
 

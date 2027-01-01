@@ -237,9 +237,7 @@ impl Shell {
             .flex()
             .flex_col()
             .gap_2()
-            .p_3()
-            .border_b_1()
-            .border_color(rgb(theme::RULE))
+            .when(!self.full_screen(), |d| d.p_3().border_b_1().border_color(rgb(theme::RULE)))
             .child(
                 div()
                     .flex()

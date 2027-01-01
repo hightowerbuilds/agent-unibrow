@@ -140,7 +140,7 @@ impl Shell {
     pub(crate) fn render_activity(&self, cx: &mut Context<Self>) -> AnyElement {
         let a = &self.activity;
         let (r, m, on) = (&a.report, a.measure(), a.store.enabled());
-        let full = self.sidebar.popped_out;
+        let (full, wide) = (self.sidebar.popped_out, self.full_screen());
         let ranges = Range::ALL.map(|range| {
             Self::small_button(format!("activity-{}", range.days()).into(), range.label(), a.range == range)
                 .on_click(cx.listener(move |this, _, _, cx| this.set_activity_range(range, cx)))
@@ -159,12 +159,17 @@ impl Shell {
             .child(
                 row()
                     .child(div().flex_1().min_w(px(140.)).text_size(px(22.)).child("Your activity"))
-                    .child(if full {
-                        Self::small_button("activity-dock".into(), "Back to sidebar", false)
-                            .on_click(cx.listener(|this, _, _, cx| this.close_activity(cx)))
-                    } else {
-                        Self::small_button("activity-full".into(), "Full size", false)
-                            .on_click(cx.listener(|this, _, _, cx| this.open_activity(true, cx)))
+                    .when(full && a.restore_sidebar, |d| {
+                        d.child(
+                            Self::small_button("activity-dock".into(), "Back to sidebar", false)
+                                .on_click(cx.listener(|this, _, _, cx| this.close_activity(cx))),
+                        )
+                    })
+                    .when(!full, |d| {
+                        d.child(
+                            Self::small_button("activity-full".into(), "Full size", false)
+                                .on_click(cx.listener(|this, _, _, cx| this.open_activity(true, cx))),
+                        )
                     }),
             )
             .child(muted("Kept on this computer, for you only. Jev gets totals only when you ask it something."))
@@ -235,19 +240,28 @@ impl Shell {
                 )
                 .child(bars(r, m)),
         )
-        .child(self.activity_jev(cx))
-        .child(self.activity_sites(m, cx))
-        .when(a.range != Range::Today, |d| d.child(panel().child(heading("When you browse")).child(week(r, m))))
-        .child(self.activity_agent(r, m))
-        .when(r.total.all().blocked > 0, |d| {
-            let list = r.top(|s| s.all().blocked);
-            let most = list.first().map_or(1, |(_, n)| *n);
-            d.child(
-                panel()
-                    .child(heading("Ads and trackers blocked"))
-                    .child(div().text_size(px(22.)).text_color(rgb(theme::ACCENT)).child(r.total.all().blocked.to_string()))
-                    .children(list.into_iter().take(5).map(|(s, n)| self.activity_site_line(&s.site, n.to_string(), n, most, theme::ORANGE))),
-            )
+        .map(|d| {
+            let mut panels = vec![(9, self.activity_jev(cx)), (4 + sites.min(TOP_SITES) * 2, self.activity_sites(m, cx))];
+            if a.range != Range::Today {
+                panels.push((11, panel().child(heading("When you browse")).child(week(r, m))));
+            }
+            panels.push((8, self.activity_agent(r, m)));
+            if r.total.all().blocked > 0 {
+                let list = r.top(|s| s.all().blocked);
+                let most = list.first().map_or(1, |(_, n)| *n);
+                panels.push((
+                    9,
+                    panel()
+                        .child(heading("Ads and trackers blocked"))
+                        .child(div().text_size(px(22.)).text_color(rgb(theme::ACCENT)).child(r.total.all().blocked.to_string()))
+                        .children(list.into_iter().take(5).map(|(s, n)| self.activity_site_line(&s.site, n.to_string(), n, most, theme::ORANGE))),
+                ));
+            }
+            if wide {
+                d.child(full_screen::columns(self.full_columns(), panels.into_iter().map(|(tall, p)| (tall, p.into_any_element()))))
+            } else {
+                d.children(panels.into_iter().map(|(_, p)| p))
+            }
         })
         .when(r.total.before != Tally::default(), |d| {
             d.child(muted("“From history” is pages opened before Unibrow started counting. History doesn't say how long you stayed, or whether you or the agent opened them."))

@@ -4,10 +4,13 @@ use super::*;
 
 impl Shell {
     pub(super) fn render_learning(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        if let Some(site) = self.site_view.clone() {
+        let full = self.full_screen();
+        if let Some(site) = self.site_view.clone().filter(|_| !full) {
             return self.render_site_view(&site, cx).into_any_element();
         }
         let sites = self.lists.focus_sites(&self.store);
+        // Filling the window, one site is always open beside the list.
+        let chosen = self.site_view.clone().or_else(|| sites.first().map(|f| f.site.clone())).filter(|_| full);
         let (current_url, current_title) = self.chat.browser.read(cx).location();
         let current_site = site_of(&current_url);
         let current_in_focus = current_site.as_deref().is_some_and(|s| sites.iter().any(|f| f.site == s));
@@ -58,8 +61,18 @@ impl Shell {
                 .py_2()
                 .border_b_1()
                 .border_color(rgb(theme::RULE))
+                .when(chosen.as_ref() == Some(&f.site), |d| d.bg(rgb(theme::RAISED)))
                 .child(
                     div()
+                        .id(SharedString::from(format!("focus-pick-{}", f.site)))
+                        .debug_selector(|| format!("focus-pick-{}", f.site))
+                        .when(full, |d| {
+                            let site = site.clone();
+                            d.cursor_pointer().on_click(cx.listener(move |this, _, _, cx| {
+                                this.site_view = Some(site.clone());
+                                cx.notify();
+                            }))
+                        })
                         .flex()
                         .items_center()
                         .gap_2()
@@ -113,6 +126,7 @@ impl Shell {
                             Self::small_button(SharedString::from(format!("focus-remove-{}", f.site)), "Remove", false).on_click(
                                 cx.listener(move |this, _, _, cx| {
                                     this.store.remove_focus(&site);
+                                    this.site_view = None;
                                     this.publish_home(cx);
                                     cx.notify();
                                 }),
@@ -121,7 +135,7 @@ impl Shell {
                 )
         });
 
-        div()
+        let list = div()
             .flex()
             .flex_col()
             .flex_1()
@@ -183,8 +197,16 @@ impl Shell {
                                 .child("Use ◎ Focus to add a site."),
                         )
                     }),
-            )
-            .into_any_element()
+            );
+        if !full {
+            return list.into_any_element();
+        }
+        let key = chosen.clone().unwrap_or_default();
+        let detail = match chosen {
+            Some(site) => self.render_site_view(&site, cx).into_any_element(),
+            None => full_screen::note("Sites you add show up here.").into_any_element(),
+        };
+        full_screen::panes("learned", key, list, detail).into_any_element()
     }
 
     /// Everything about one focus site in one place (8.6): the
@@ -194,29 +216,27 @@ impl Shell {
         let (map, actions, visits) = (&page.map, &page.actions, &page.visits);
         let heading = |t: &'static str| div().pt_2().text_xs().text_color(rgb(theme::ACCENT)).child(t);
         let muted = |t: String| div().text_xs().text_color(rgb(theme::MUTED)).child(t);
+        let full = self.full_screen();
         let mut col = div()
             .id("site-view")
             .flex()
             .flex_col()
-            .flex_1()
-            .min_h(px(0.))
-            .overflow_y_scroll()
-            .p_3()
+            .when(!full, |d| d.flex_1().min_h(px(0.)).overflow_y_scroll().p_3())
             .gap_2()
             .child(
                 div()
                     .flex()
                     .items_center()
                     .gap_2()
-                    .child(
-                        Self::small_button("site-view-back".into(), "← Learned sites", false).on_click(cx.listener(
+                    .when(!full, |d| {
+                        d.child(Self::small_button("site-view-back".into(), "← Learned sites", false).on_click(cx.listener(
                             |this, _, _, cx| {
                                 this.site_view = None;
                                 cx.notify();
                             },
-                        )),
-                    )
-                    .child(div().flex_1().text_sm().text_color(rgb(theme::FG)).child(map.site.clone())),
+                        )))
+                    })
+                    .child(if full { full_screen::title(map.site.clone()) } else { div().flex_1().text_sm().text_color(rgb(theme::FG)).child(map.site.clone()) }),
             );
         if self.chat.routes.lines(site).next().is_some() {
             col = col

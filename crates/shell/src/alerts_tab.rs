@@ -46,6 +46,8 @@ impl Alert {
 pub(super) struct AlertSetup {
     reading: Option<String>,
     pub(super) said: Option<Said>,
+    /// The watch opened out, when popped out.
+    pub(super) chosen: Option<i64>,
 }
 
 #[derive(Debug)]
@@ -103,6 +105,8 @@ impl Shell {
     pub(super) fn render_bookmarks(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let marks = self.lists.bookmarks(&self.store);
         let empty = marks.is_empty();
+        let full = self.full_screen();
+        let cols = self.full_columns() as u16 + 1;
         div()
             .id("bookmarks-list")
             .flex()
@@ -121,7 +125,7 @@ impl Shell {
                         .child("Use ☆ to bookmark a page."),
                 )
             })
-            .children(marks.iter().cloned().enumerate().map(|(i, m)| {
+            .child(div().when(full, |d| d.grid().grid_cols(cols).gap_3().p_4()).children(marks.iter().cloned().enumerate().map(|(i, m)| {
                 let url = m.url.clone();
                 let remove = m.url.clone();
                 let title = if m.title.is_empty() { m.url.clone() } else { m.title.clone() };
@@ -134,6 +138,7 @@ impl Shell {
                     .pr_3()
                     .py_1()
                     .cursor_pointer()
+                    .when(full, |d| d.min_w(px(0.)).bg(rgb(theme::BG)).rounded_lg().p_3())
                     .hover(|s| s.bg(rgb(theme::RAISED)))
                     .on_click(cx.listener(move |this, _, _, cx| this.open_url(url.clone(), cx)))
                     .child(self.site_icons.view(&self.store, &m.site))
@@ -163,7 +168,7 @@ impl Shell {
                             }))
                             .child("✕"),
                     )
-            }))
+            })))
     }
 }
 
@@ -287,18 +292,7 @@ impl Shell {
     fn watch_row(&self, w: &browsing::Watch, cx: &mut Context<Self>) -> gpui::Div {
         let id = w.id;
         let url = w.url.clone();
-        let every = if w.every_min % 60 == 0 {
-            format!("{}h", w.every_min / 60)
-        } else {
-            format!("{}m", w.every_min)
-        };
-        let check = if w.paused {
-            "Resume"
-        } else if w.last_error.is_some() {
-            "Retry"
-        } else {
-            "Check now"
-        };
+        let every = every(w.every_min);
         div()
             .flex()
             .flex_col()
@@ -321,43 +315,223 @@ impl Shell {
             .when_some(w.last_error.clone(), |d, error| {
                 d.child(div().text_color(rgb(theme::WARN)).child(error))
             })
+            .child(self.watch_buttons(w, cx))
+    }
+
+    /// Pause, check now and stop.
+    fn watch_buttons(&self, w: &browsing::Watch, cx: &mut Context<Self>) -> gpui::Div {
+        let id = w.id;
+        let check = if w.paused {
+            "Resume"
+        } else if w.last_error.is_some() {
+            "Retry"
+        } else {
+            "Check now"
+        };
+        div()
+            .flex()
+            .flex_wrap()
+            .gap_2()
+            .when(!w.paused, |d| {
+                d.child(
+                    Self::small_button(format!("watch-pause-{id}").into(), "Pause", false).on_click(cx.listener(
+                        move |s, _, _, cx| {
+                            s.store.pause_watch(id, true);
+                            s.publish_home(cx);
+                            cx.notify();
+                        },
+                    )),
+                )
+            })
+            .child(
+                Self::small_button(format!("watch-retry-{id}").into(), check, false).on_click(cx.listener(
+                    move |s, _, _, cx| {
+                        s.store.check_watch_soon(id);
+                        s.publish_home(cx);
+                        cx.notify();
+                    },
+                )),
+            )
+            .child(
+                Self::small_button(format!("watch-remove-{id}").into(), "Stop", false).on_click(cx.listener(
+                    move |s, _, _, cx| {
+                        s.store.remove_watch(id);
+                        s.publish_home(cx);
+                        s.chat.trace.push(Kind::Info, format!("Removed watch #{id}"), None);
+                        cx.notify();
+                    },
+                )),
+            )
+    }
+
+    /// Popped out: the watches in a list, and the chosen one beside it.
+    pub(super) fn render_watches_full(&self, cx: &mut Context<Self>) -> gpui::Div {
+        use full_screen::panel;
+        let sites = self.lists.watched_sites(&self.store);
+        let all: Vec<&browsing::Watch> = sites.values().flatten().collect();
+        let chosen = all.iter().find(|w| Some(w.id) == self.alert.chosen).or(all.first()).copied();
+        let list = div()
+            .id("watches-rows")
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.))
+            .overflow_y_scroll()
+            .gap_3()
+            .p_4()
+            .child(panel().p_0().child(self.render_alert_choices(cx)))
+            .child(div().pt_2().text_sm().text_color(rgb(theme::MUTED)).child(match all.len() {
+                0 => "Nothing watched yet".to_string(),
+                1 => "1 page watched".to_string(),
+                n => format!("{n} pages watched"),
+            }))
+            .child(
+                div().flex().flex_col().flex_none().gap_1().children(all.iter().map(|w| self.watch_line(w, chosen.is_some_and(|c| c.id == w.id), cx))),
+            );
+        let detail = match chosen {
+            Some(w) => self.watch_detail(w, cx),
+            None => alert_note("Pages you ask to hear about show up here."),
+        };
+        full_screen::panes("watches", chosen.map_or(0, |w| w.id), list, detail)
+    }
+
+    /// One watch in the list: the page, what it last said, and how it's doing.
+    fn watch_line(&self, w: &browsing::Watch, chosen: bool, cx: &mut Context<Self>) -> gpui::Stateful<gpui::Div> {
+        let id = w.id;
+        let site = site_of(&w.url).unwrap_or_default();
+        let (state, color) = standing(w);
+        full_screen::line(("watch-line", id as usize), chosen)
+            .debug_selector(move || format!("watch-line-{id}"))
+            .on_click(cx.listener(move |this, _, _, cx| {
+                this.alert.chosen = Some(id);
+                cx.notify();
+            }))
+            .child(self.site_icons.view(&self.store, &site))
             .child(
                 div()
                     .flex()
-                    .flex_wrap()
-                    .gap_2()
-                    .when(!w.paused, |d| {
-                        d.child(
-                            Self::small_button(format!("watch-pause-{id}").into(), "Pause", false).on_click(cx.listener(
-                                move |s, _, _, cx| {
-                                    s.store.pause_watch(id, true);
-                                    s.publish_home(cx);
-                                    cx.notify();
-                                },
-                            )),
-                        )
-                    })
-                    .child(
-                        Self::small_button(format!("watch-retry-{id}").into(), check, false).on_click(cx.listener(
-                            move |s, _, _, cx| {
-                                s.store.check_watch_soon(id);
-                                s.publish_home(cx);
-                                cx.notify();
-                            },
-                        )),
-                    )
-                    .child(
-                        Self::small_button(format!("watch-remove-{id}").into(), "Stop", false).on_click(cx.listener(
-                            move |s, _, _, cx| {
-                                s.store.remove_watch(id);
-                                s.publish_home(cx);
-                                s.chat.trace.push(Kind::Info, format!("Removed watch #{id}"), None);
-                                cx.notify();
-                            },
-                        )),
-                    ),
+                    .flex_col()
+                    .flex_1()
+                    .min_w(px(0.))
+                    .child(div().text_sm().text_color(rgb(theme::FG)).child(theme::one_line(w.label.clone())))
+                    .child(div().text_xs().text_color(rgb(theme::MUTED)).child(theme::one_line(format!("{site} · {}", tells(w))))),
+            )
+            .child(
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .items_end()
+                    .max_w(px(180.))
+                    .child(div().text_sm().text_color(rgb(theme::FG)).truncate().child(short(w.last_value.as_deref().unwrap_or("–"), 22)))
+                    .child(div().text_xs().text_color(rgb(color)).child(state)),
             )
     }
+
+    fn watch_detail(&self, w: &browsing::Watch, cx: &mut Context<Self>) -> gpui::Div {
+        use full_screen::{fact, panel};
+        let (id, url) = (w.id, w.url.clone());
+        let when = |t: Option<chrono::DateTime<chrono::Local>>| t.map_or("Not yet".into(), |t| t.format("%b %-d, %H:%M").to_string());
+        let next = match w.next_check() {
+            None => "Paused".into(),
+            Some(t) if t <= chrono::Local::now() => "Due now".into(),
+            next => when(next),
+        };
+        let (state, color) = standing(w);
+        let origin = watch_origin(&w.url);
+        div()
+            .flex()
+            .flex_col()
+            .gap_3()
+            .child(div().text_size(px(20.)).text_color(rgb(theme::FG)).child(w.label.clone()))
+            .child(
+                div()
+                    .id("watch-detail-open")
+                    .text_xs()
+                    .text_color(rgb(theme::chat::LINK))
+                    .cursor_pointer()
+                    .hover(|s| s.underline())
+                    .on_click(cx.listener(move |this, _, _, cx| this.open_url(url.clone(), cx)))
+                    .child(theme::one_line(w.url.clone())),
+            )
+            .child(
+                panel()
+                    .child(
+                        div()
+                            .flex()
+                            .justify_between()
+                            .text_xs()
+                            .text_color(rgb(theme::MUTED))
+                            .child("Last reading")
+                            .child(div().text_color(rgb(color)).child(state)),
+                    )
+                    .child(
+                        div()
+                            .text_size(px(if w.last_value.as_ref().is_some_and(|v| v.chars().count() > 30) { 14. } else { 28. }))
+                            .text_color(rgb(theme::ACCENT))
+                            .child(short(w.last_value.as_deref().unwrap_or("–"), 400)),
+                    )
+                    .when_some(w.last_error.clone(), |d, error| d.child(div().text_sm().text_color(rgb(theme::WARN)).child(error)))
+                    .child(self.watch_buttons(w, cx)),
+            )
+            .child(
+                panel()
+                    .child(fact("Tells you", tells(w)))
+                    .child(fact("Last good check", when(w.last_success)))
+                    .child(fact("Next check", next))
+                    .child(fact("Last change", when(w.last_changed)))
+                    .child(fact("Watching since", when(Some(w.created)))),
+            )
+            .child(
+                panel()
+                    .child(div().text_sm().text_color(rgb(theme::FG)).child("How often to check"))
+                    .child(div().flex().flex_wrap().gap_1().children(EVERY.map(|(minutes, label)| {
+                        Self::small_button(format!("watch-every-{minutes}").into(), label, w.every_min == minutes).on_click(cx.listener(
+                            move |this, _, _, cx| {
+                                this.store.set_watch_every(id, minutes);
+                                this.publish_home(cx);
+                                cx.notify();
+                            },
+                        ))
+                    })))
+                    .when(!EVERY.iter().any(|(m, _)| *m == w.every_min), |d| {
+                        d.child(div().text_xs().text_color(rgb(theme::MUTED)).child(format!("Now every {}.", every(w.every_min))))
+                    })
+                    .child(alert_note("Only while Unibrow is open.")),
+            )
+            .when_some(origin, |d, origin| {
+                d.child(
+                    panel()
+                        .child(div().text_sm().text_color(rgb(theme::FG)).child("Site permissions"))
+                        .child(self.render_site_permissions(&rail_browser::permissions::list(), Some(&origin), cx)),
+                )
+            })
+    }
+}
+
+/// Minutes between checks the user can pick.
+const EVERY: [(i64, &str); 5] = [(15, "15 minutes"), (60, "Hour"), (360, "6 hours"), (720, "12 hours"), (1440, "Day")];
+
+fn every(minutes: i64) -> String {
+    if minutes % 60 == 0 { format!("{}h", minutes / 60) } else { format!("{minutes}m") }
+}
+
+/// How a watch is doing, in a word, and its color.
+fn standing(w: &browsing::Watch) -> (&'static str, u32) {
+    if w.paused {
+        ("Paused", theme::MUTED)
+    } else if w.last_error.is_some() {
+        ("Needs a look", theme::WARN)
+    } else if w.last_success.is_none() {
+        ("Waiting", theme::MUTED)
+    } else {
+        ("Watching", theme::ACCENT)
+    }
+}
+
+fn short(text: &str, most: usize) -> String {
+    let text = text.split_whitespace().collect::<Vec<_>>().join(" ");
+    if text.chars().count() <= most { text } else { text.chars().take(most).collect::<String>() + "…" }
 }
 
 fn alert_note(text: &'static str) -> gpui::Div {

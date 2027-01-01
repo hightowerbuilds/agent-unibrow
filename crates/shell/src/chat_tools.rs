@@ -520,6 +520,66 @@ impl Shell {
                 "asked Jev about activity".into()
             }
             "activitylast" => format!("activity said {}", self.activity_text()),
+            // history:<visits|activity|bookmarks|trace|changes|ads>: that page of History.
+            "history" => {
+                self.tab = crate::SidebarTab::History;
+                match arg {
+                    "activity" => self.open_activity(false, cx),
+                    "ads" => self.open_ad_profile(cx),
+                    _ => self.history_sub = match arg {
+                        "bookmarks" => crate::HistorySub::Bookmarks,
+                        "trace" => crate::HistorySub::Trace,
+                        "changes" => crate::HistorySub::Changes,
+                        _ => crate::HistorySub::Visits,
+                    },
+                }
+                cx.notify();
+                format!("history: {arg}")
+            }
+            // sample-history: made-up visits and bookmarks.
+            "sample-history" => {
+                for (i, (site, title)) in [
+                    ("music.test", "Player Jazz Bass"), ("news.test", "Ferry times change in spring"), ("bikes.test", "Gravel bikes"),
+                    ("music.test", "Bass strings compared"), ("recipes.test", "Lentil soup"), ("news.test", "Library opens late on Fridays"),
+                    ("maps.test", "Coast trail"), ("music.test", "Setup guide: truss rod and action"),
+                ].into_iter().enumerate() {
+                    let url = format!("https://{site}/{i}");
+                    self.store.record_visit(i as u32 + 50, &url, title, false);
+                    self.store.add_bookmark(&url, title);
+                }
+                cx.notify();
+                "sample history added".into()
+            }
+            // sample-jev[:sites]: made-up Jev answers and learned sites.
+            "sample-jev" => {
+                for (site, title) in [("music.test", "Music shop"), ("news.test", "Town news"), ("bikes.test", "Gravel bikes")] {
+                    self.store.add_focus(site, title);
+                }
+                for (asked, answer) in [("How do I contact them?", "“Call the shop on weekdays from nine to five.”"), ("What does it cost?", "“Player Jazz Bass, $849.99 with free delivery.”")] {
+                    self.jev.exchanges.push(crate::jev_learning::Exchange {
+                        asked: asked.into(), answer: answer.into(), note: "91% sure".into(), answered: true,
+                        summary: false, find: None, picks: Vec::new(),
+                    });
+                }
+                self.jev.sites_open = arg == "sites";
+                cx.notify();
+                "sample Jev answers added".into()
+            }
+            // sample-watches: a few pages in Long Cron, already read.
+            "sample-watches" => {
+                let add = |url: &str, label: &str, kind: &str, when: &str, every_min, value: &str| {
+                    let new = browsing::NewWatch { url: url.into(), label: label.into(), kind: kind.into(), when: when.into(), every_min, ..Default::default() };
+                    self.store.add_read_watch(&new, value).map(|w| w.id).unwrap_or_default()
+                };
+                add("https://music.test/p-bass", "Player Jazz Bass, 3-Color Sunburst", "price", "drops", 60, "$849.99");
+                let bike = add("https://bikes.test/gravel", "Gravel bike, size 56", "stock", "restocks", 360, "Out of stock");
+                let desk = add("https://desks.test/oak", "Oak standing desk with drawers", "price", "changes", 1440, "$612.00");
+                add("https://tickets.test/show", "Winter show tickets", "price", "drops", 45, "$74.50");
+                self.store.pause_watch(bike, true);
+                self.store.record_watch_check(desk, Err("Price missing or ambiguous".into()));
+                cx.notify();
+                "sample watches added".into()
+            }
             "alertlast" => format!("alert said {:?}; {:?}", self.alert.said, self.store.watches().iter().map(|w| (&w.kind, &w.last_value)).collect::<Vec<_>>()),
             // jevlast: the last answer Jev gave, and its note.
             "jevlast" => match self.jev.exchanges.last() {

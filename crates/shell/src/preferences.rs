@@ -81,6 +81,8 @@ pub(super) struct SidebarLayout {
     pub(super) open: bool,
     /// The sidebar is in a browser tab of its own.
     pub(super) popped_out: bool,
+    /// How wide the window is, for laying out a popped-out page.
+    pub(super) span: f32,
     pub(super) width: f32,
     pub(super) overlay: bool,
     pub(super) side: SidebarSide,
@@ -94,6 +96,7 @@ impl SidebarLayout {
         Self {
             open: true,
             popped_out: false,
+            span: 0.,
             width: crate::sidebar_width::load(),
             overlay: sidebar_overlay(),
             side: sidebar_side(),

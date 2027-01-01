@@ -218,6 +218,83 @@ impl Shell {
             .children(rows)
     }
 
+    /// Popped out: the steps in a list, and all of the chosen one beside it.
+    pub(super) fn render_trace_full(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        use full_screen::{note, panel, title};
+        let filter = self.operation_filter.as_ref();
+        let entries = self.chat.trace.entries();
+        let shown: Vec<usize> = (0..entries.len()).filter(|&i| filter.is_none_or(|id| entries[i].summary.contains(id))).collect();
+        let chosen = self.picked.trace.filter(|i| shown.contains(i)).or(shown.last().copied());
+        let op = filter.and_then(|id| self.chat.receipts.iter().find(|o| &o.id == id));
+        let list = div()
+            .id("trace-full")
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.))
+            .p_2()
+            .overflow_y_scroll()
+            .track_scroll(&self.trace_scroll)
+            .when_some(filter, |d, id| {
+                d.child(div().id("all-actions").text_xs().p_2().cursor_pointer().child(format!("← All activity · {}", &id[..8])).on_click(
+                    cx.listener(|this, _, _, cx| {
+                        this.operation_filter = None;
+                        cx.notify();
+                    }),
+                ))
+            })
+            .when_some(op, |d, op| {
+                d.child(div().p_2().text_sm().child(op.target.clone()))
+                    .children(op.events.iter().map(|(phase, proof)| div().px_2().py_1().text_xs().child(format!("{phase}  {proof}"))))
+            })
+            .when(shown.is_empty(), |d| d.child(note("What the agent does in this chat is listed here.").p_2()))
+            .children(shown.iter().map(|&i| {
+                let e = &entries[i];
+                let (label, color) = trace_kind(e.kind);
+                full_screen::line(("trace-line", i), chosen == Some(i))
+                    .py_1()
+                    .font_family(theme::MONO)
+                    .text_xs()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.picked.trace = Some(i);
+                        cx.notify();
+                    }))
+                    .child(div().flex_none().text_color(rgb(theme::MUTED)).child(e.at.format("%H:%M:%S").to_string()))
+                    .child(div().w(px(60.)).flex_none().text_color(rgb(color)).child(label))
+                    .child(div().flex_1().min_w(px(0.)).text_color(rgb(theme::FG)).child(theme::one_line(e.summary.clone())))
+            }));
+        let detail = match chosen.map(|i| &entries[i]) {
+            None => note("Nothing yet."),
+            Some(e) => {
+                let (label, color) = trace_kind(e.kind);
+                let text = e.detail.as_deref().map(|d| {
+                    let cut: String = d.chars().take(DETAIL_CHARS * 4).collect();
+                    if cut.len() < d.len() { cut + "\n…" } else { cut }
+                });
+                div()
+                    .flex()
+                    .flex_col()
+                    .gap_3()
+                    .child(
+                        div()
+                            .flex()
+                            .gap_3()
+                            .text_xs()
+                            .font_family(theme::MONO)
+                            .child(div().text_color(rgb(color)).child(label))
+                            .child(note(e.at.format("%b %-d, %H:%M:%S").to_string())),
+                    )
+                    .child(title(e.summary.clone()).text_size(px(16.)))
+                    .children(e.images.iter().map(|p| gpui::img(std::path::PathBuf::from(p)).w_full().rounded_md()))
+                    .map(|d| match text {
+                        Some(text) => d.child(panel().font_family(theme::MONO).text_xs().text_color(rgb(theme::MUTED)).child(text)),
+                        None => d.child(note("Nothing more was recorded for this step.")),
+                    })
+            }
+        };
+        full_screen::panes("trace", chosen.map_or(0, |i| i + 1), list, detail).into_any_element()
+    }
+
     /// The Model button: which agent and model, opening the model menu.
     pub(super) fn render_model_bar(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let kind = self.chat.settings.backend;
@@ -719,17 +796,7 @@ impl Shell {
     }
 
     pub(super) fn render_trace_row(&self, i: usize, e: &trace::Entry, cx: &mut Context<Self>) -> impl IntoElement {
-        let (label, color) = match e.kind {
-            Kind::User => ("YOU", theme::FG),
-            Kind::Assistant => ("MODEL", theme::MUTED),
-            Kind::ToolCall => ("CALL", theme::ACCENT),
-            Kind::ToolResult => ("RESULT", theme::OK),
-            Kind::ApprovalRequested => ("ASK", theme::WARN),
-            Kind::ApprovalDecision => ("DECIDED", theme::WARN),
-            Kind::PageWarning => ("WARNING", theme::WARN),
-            Kind::Error => ("ERROR", theme::ERROR),
-            Kind::Info => ("INFO", theme::MUTED),
-        };
+        let (label, color) = trace_kind(e.kind);
         let open = self.expanded.contains(&i);
         let thumbs: Vec<_> = if open {
             e.images
@@ -786,5 +853,20 @@ impl Shell {
             )
             .children(thumbs.into_iter().map(|t| div().mt_1().child(t)))
             .children(detail)
+    }
+}
+
+/// What a step in the trace is called, and its color.
+fn trace_kind(kind: Kind) -> (&'static str, u32) {
+    match kind {
+        Kind::User => ("YOU", theme::FG),
+        Kind::Assistant => ("MODEL", theme::MUTED),
+        Kind::ToolCall => ("CALL", theme::ACCENT),
+        Kind::ToolResult => ("RESULT", theme::OK),
+        Kind::ApprovalRequested => ("ASK", theme::WARN),
+        Kind::ApprovalDecision => ("DECIDED", theme::WARN),
+        Kind::PageWarning => ("WARNING", theme::WARN),
+        Kind::Error => ("ERROR", theme::ERROR),
+        Kind::Info => ("INFO", theme::MUTED),
     }
 }

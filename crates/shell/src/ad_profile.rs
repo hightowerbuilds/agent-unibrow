@@ -193,7 +193,7 @@ impl Shell {
                 d.status()
             )))
             .child(div().text_size(px(23.)).child("Your ad profile"));
-        let header = row().justify_between().child(title).child(
+        let header = row().justify_between().child(title).when(!self.full_screen() || d.restore_sidebar, |v| v.child(
             Self::small_button("ad-back".into(), "Back to history", false).on_click(cx.listener(|this, _, _, cx| {
                 this.history_sub = HistorySub::Visits;
                 this.ad_profile.reset();
@@ -202,7 +202,7 @@ impl Shell {
                 }
                 cx.notify();
             })),
-        );
+        ));
         let tabs = row()
             .child(nav("ad-dashboard".into(), "Overview", Page::Dashboard))
             .child(nav("ad-activity".into(), "Activity", Page::Activity))
@@ -294,7 +294,14 @@ impl Shell {
                     .when(all.is_empty(),|v|v.child(panel().child("Waiting for your first visit")
                         .child(muted("Open a covered store from the address bar or a link. Past history is never imported."))))
                     .when(!all.is_empty(), |v|v.child(div().text_lg().child("Audiences and example ads")))
-                    .children(report.audiences.iter().enumerate().map(|(i,a)|self.audience_card(i,a,cx)))
+                    .map(|v| {
+                        let cards = report.audiences.iter().enumerate().map(|(i,a)| self.audience_card(i,a,cx));
+                        if self.full_screen() {
+                            v.child(full_screen::columns(self.full_columns(), cards.map(|c| (1, c.into_any_element()))))
+                        } else {
+                            v.children(cards)
+                        }
+                    })
             }
         };
         div()

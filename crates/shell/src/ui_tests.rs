@@ -1695,3 +1695,108 @@ fn jevs_card_is_its_own_and_never_offers_always(cx: &mut TestAppContext) {
         assert_eq!(rx.try_recv().unwrap(), Some(answer));
     }
 }
+
+#[gpui::test]
+fn popped_out_long_cron_shows_a_list_and_the_chosen_page(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let store = Arc::new(Browsing::in_memory());
+    for n in 1..=2 {
+        store.add_watch(&browsing::NewWatch {
+            url: format!("https://shop.test/{n}"), label: format!("Thing {n}"), kind: "price".into(), when: "drops".into(),
+            every_min: 60, ..Default::default()
+        }).unwrap();
+    }
+    let (shell, cx) = open(cx, store.clone());
+    cx.simulate_resize(size(px(1400.), px(900.)));
+    click(cx, "tab-alerts");
+    // Not by bounds: the test window keeps those of elements that are gone.
+    let full = |cx: &mut VisualTestContext| shell.read_with(cx, |s, _| s.full_screen());
+    assert!(!full(cx), "one column in the sidebar");
+    shell.update(cx, |s, cx| s.set_popped_out(true, cx));
+    cx.run_until_parked();
+    let (list, detail) = (bounds(cx, "watches-list"), bounds(cx, "watches-detail"));
+    assert!(list.left() <= px(1.) && detail.right() >= px(1399.), "{list:?} {detail:?}");
+    assert!((list.right() - detail.left()).abs() <= px(1.));
+    // The first is open until another is chosen.
+    bounds(cx, "watch-pause-1");
+    click(cx, "watch-line-2");
+    click(cx, "watch-every-360");
+    click(cx, "watch-pause-2");
+    let watches = store.watches();
+    assert_eq!((watches[0].every_min, watches[1].every_min), (60, 360));
+    assert!(!watches[0].paused && watches[1].paused);
+    click(cx, "watch-remove-2");
+    bounds(cx, "watch-pause-1");
+    // Too narrow for two panes, and back in the sidebar: one column.
+    cx.simulate_resize(size(px(800.), px(900.)));
+    cx.run_until_parked();
+    assert!(!full(cx));
+    cx.simulate_resize(size(px(1400.), px(900.)));
+    cx.run_until_parked();
+    assert!(full(cx));
+    shell.update(cx, |s, cx| s.set_popped_out(false, cx));
+    cx.run_until_parked();
+    assert!(!full(cx));
+    bounds(cx, "watch-remove-1");
+}
+
+#[gpui::test]
+fn popped_out_pages_fill_the_window(cx: &mut TestAppContext) {
+    let _serial = serial();
+    let store = Arc::new(Browsing::in_memory());
+    store.record_visit(1, "https://one.test/a", "First page", false);
+    store.record_visit(2, "https://two.test/b", "Second page", false);
+    store.add_bookmark("https://one.test/a", "First page");
+    let (shell, cx) = open(cx, store.clone());
+    cx.simulate_resize(size(px(1400.), px(900.)));
+    shell.update(cx, |s, cx| s.set_popped_out(true, cx));
+    let fills = |cx: &mut VisualTestContext, left: &'static str, right: &'static str| {
+        let (left, right) = (bounds(cx, left), bounds(cx, right));
+        assert!(left.left() <= px(1.) && right.right() >= px(1399.), "{left:?} {right:?}");
+    };
+    click(cx, "tab-history");
+    fills(cx, "full-menu", "visits-detail");
+    // A click opens a visit out beside the list, without leaving the page.
+    let older = store.history(&browsing::HistoryQuery { limit: 10, ..Default::default() }).last().unwrap().clone();
+    shell.update(cx, |s, _| assert_eq!(s.picked.visit, None));
+    let at = bounds(cx, Box::leak(format!("visit-{}", older.id).into_boxed_str())).center();
+    cx.simulate_click(at, gpui::Modifiers::default());
+    assert_eq!(shell.read_with(cx, |s, _| s.picked.visit), Some(older.id));
+    let marked = store.is_bookmarked(&older.url);
+    click(cx, "visit-bookmark");
+    assert_eq!(store.is_bookmarked(&older.url), !marked);
+    for sub in ["history-sub-activity", "history-sub-bookmarks", "history-sub-trace", "history-sub-changes", "history-sub-ads"] {
+        click(cx, sub);
+        fills(cx, "full-menu", "full-page");
+    }
+    assert!(shell.read_with(cx, |s, _| s.history_sub == HistorySub::AdProfile && s.sidebar.popped_out));
+    click(cx, "history-sub-trace");
+    fills(cx, "full-menu", "trace-detail");
+    click(cx, "tab-settings");
+    for sub in ["settings-sub-models", "settings-sub-credentials", "settings-sub-preferences", "settings-sub-explained"] {
+        click(cx, sub);
+        fills(cx, "full-menu", "full-page");
+    }
+    click(cx, "tab-studio");
+    fills(cx, "studio-list", "studio-detail");
+    store.add_focus("one.test", "One");
+    store.add_focus("two.test", "Two");
+    click(cx, "tab-chat");
+    click(cx, "models-jev");
+    fills(cx, "jev-list", "jev-detail");
+    click(cx, "jev-sites");
+    fills(cx, "learned-list", "learned-detail");
+    click(cx, "focus-pick-two.test");
+    assert_eq!(shell.read_with(cx, |s, _| s.site_view.clone()).as_deref(), Some("two.test"));
+    click(cx, "focus-remove-two.test");
+    assert_eq!(shell.read_with(cx, |s, _| s.site_view.clone()), None);
+    click(cx, "jev-ask-page");
+    bounds(cx, "jev-ask");
+    click(cx, "models-permissions");
+    fills(cx, "model-permissions", "model-permissions");
+    // However many chats are open, they reach both edges.
+    click(cx, "models-chat");
+    let open = shell.read_with(cx, |s, _| s.chats.open_chats());
+    let column = |c: &chats::Chat| -> &'static str { Box::leak(format!("board-chat-{}", c.id).into_boxed_str()) };
+    fills(cx, column(&open[0]), column(open.last().unwrap()));
+}

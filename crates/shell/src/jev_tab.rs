@@ -29,10 +29,11 @@ pub(super) fn inputs(cx: &mut Context<Shell>) -> (Entity<TextInput>, Entity<Text
 
 impl Shell {
     pub(super) fn render_jev(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
-        if self.site_view.is_some() {
+        let full = self.full_screen();
+        if self.site_view.is_some() && !full {
             return self.render_learning(cx);
         }
-        let sites = self.jev.sites_open;
+        let sites = self.jev.sites_open || self.site_view.is_some();
         let page = if sites { self.render_learning(cx) } else { self.render_jev_ask(cx) };
         let switch = |id: &'static str, label, open: bool| {
             Self::small_button(id.into(), label, sites == open).on_click(cx.listener(move |this, _, window, cx| {
@@ -146,7 +147,24 @@ impl Shell {
         };
         let count = self.jev.exchanges.len();
         let rows: Vec<_> = (0..count).rev().map(|i| self.jev_exchange(i, &url, cx)).collect();
-        div()
+        let full = self.full_screen();
+        let answers = div()
+            .flex()
+            .flex_col()
+            .flex_none()
+            .gap_4()
+            .children(waiting.map(|p| {
+                div()
+                    .flex()
+                    .flex_col()
+                    .flex_none()
+                    .gap_1()
+                    .child(div().text_sm().text_color(rgb(theme::chat::USER)).child(p.asked.clone()))
+                    .child(muted("Jev is deciding…"))
+            }))
+            .children(rows)
+            .when(count > 0, |d| d.child(muted("Percentages show how sure Jev is. It can be wrong. Answers are cleared when you close Unibrow.")));
+        let ask = div()
             .id("jev-exchanges")
             .flex()
             .flex_col()
@@ -155,6 +173,7 @@ impl Shell {
             .overflow_y_scroll()
             .track_scroll(&self.jev_scroll)
             .p_3()
+            .when(full, |d| d.p_4())
             .gap_4()
             .child(
                 div()
@@ -210,19 +229,15 @@ impl Shell {
                         Self::small_button("jev-agents".into(), if on { "● On" } else { "Off" }, on)
                             .on_click(cx.listener(move |this, _, _, cx| this.set_agents_ask_jev(!on, cx)))
                     }),
-            )
-            .children(waiting.map(|p| {
-                div()
-                    .flex()
-                    .flex_col()
-                    .flex_none()
-                    .gap_1()
-                    .child(div().text_sm().text_color(rgb(theme::chat::USER)).child(p.asked.clone()))
-                    .child(muted("Jev is deciding…"))
-            }))
-            .children(rows)
-            .when(count > 0, |d| d.child(muted("Percentages show how sure Jev is. It can be wrong. Answers are cleared when you close Unibrow.")))
-            .into_any_element()
+            );
+        if full {
+            // A new answer opens at its top.
+            let key = count * 2 + usize::from(waiting.is_some());
+            let empty = count == 0 && waiting.is_none();
+            let answers = answers.when(empty, |d| d.child(muted("Jev's answers show up here.")));
+            return full_screen::panes("jev", key, ask, answers).into_any_element();
+        }
+        ask.when(count > 0 || waiting.is_some(), |d| d.child(answers)).into_any_element()
     }
 
     /// A question and its answer, with what can be done next.

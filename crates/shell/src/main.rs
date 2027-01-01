@@ -40,6 +40,7 @@ mod garble;
 mod voice_panel;
 mod sidebar_width;
 mod explained;
+mod full_screen;
 mod home;
 mod jev_worker;
 mod kept;
@@ -270,8 +271,6 @@ enum HistorySub {
 
 /// Width of the bumper strip that toggles the sidebar (and, dragged,
 /// resizes it: sidebar_width.rs).
-/// Widest the sidebar's column gets when popped out to fill the window.
-const POPPED_WIDTH: f32 = 960.;
 const BUMPER_WIDTH: f32 = 14.;
 
 struct PendingApproval {
@@ -332,6 +331,8 @@ struct Shell {
     /// MCP servers from the user's config file, offered as tools.
     mcp: rail_mcp::McpRail,
     videos: studio_tab::Library,
+    /// What is opened out beside each list, when popped out.
+    picked: full_screen::Picked,
     voice: voice_panel::VoicePanel,
     preview: Option<agent_core::control::Plan>,
     operation_filter: Option<String>,
@@ -464,6 +465,7 @@ impl Shell {
             chat_tools,
             mcp: rail_mcp::McpRail::start(),
             videos: Default::default(),
+            picked: Default::default(),
             voice: voice_panel::VoicePanel::new(cx),
             files_cfg: Arc::new(rail_files::paths::Config::from_env(
                 rail_browser::workspace::ensure(),
@@ -932,8 +934,14 @@ impl Shell {
                 ], page, cx)
             }
             SidebarTab::History => self.render_history_tab(cx),
+            SidebarTab::Watches if self.full_screen() => self.render_watches_full(cx).into_any_element(),
             SidebarTab::Watches => self.render_watches(cx).into_any_element(),
-            SidebarTab::Studio => self.render_studio(cx).into_any_element(),
+            SidebarTab::Studio => {
+                if self.full_screen() {
+                    self.load_video_frame(cx);
+                }
+                self.render_studio(cx)
+            }
             SidebarTab::Settings => self.render_settings(cx),
         };
         let column = div()
@@ -943,17 +951,15 @@ impl Shell {
             .h_full()
             .bg(theme::sidebar(self.sidebar.overlay && !self.sidebar.popped_out))
             .relative()
-            // Popped out: the chats side by side, and other pages as a
-            // centered column of readable width.
+            // Popped out it's as wide as the window.
             .when(self.sidebar.popped_out, |d| d.w_full())
-            .when(self.sidebar.popped_out && !board, |d| d.max_w(px(POPPED_WIDTH)).border_x_1().border_color(rgb(theme::RULE)))
             .when(!self.sidebar.popped_out, |d| d.w(px(self.sidebar.width)).flex_none())
             .child(self.render_tabs(cx))
             .child(div().flex().flex_col().flex_1().min_h(px(0.)).child(body))
             // Jev isn't one of the chat models and alerts use none, so there
             // is no model to pick.
             // On the board it's under the chat it belongs to.
-            .when(!board && !matches!(self.tab, SidebarTab::Jev | SidebarTab::Watches) && (self.tab != SidebarTab::History || !matches!(self.history_sub, HistorySub::AdProfile | HistorySub::Activity)), |v| v.child(self.render_model_bar(cx)))
+            .when(!board && (!self.full_screen() || self.tab == SidebarTab::Chat) && !matches!(self.tab, SidebarTab::Jev | SidebarTab::Watches) && (self.tab != SidebarTab::History || !matches!(self.history_sub, HistorySub::AdProfile | HistorySub::Activity)), |v| v.child(self.render_model_bar(cx)))
             .when(self.model_menu.open, |d| {
                 d.child(
                     // Clicking anywhere else closes the menu.
@@ -1197,9 +1203,11 @@ struct SidebarView {
 }
 
 impl Render for SidebarView {
-    fn render(&mut self, _window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+    fn render(&mut self, window: &mut Window, cx: &mut Context<Self>) -> impl IntoElement {
+        let span = f32::from(window.viewport_size().width);
         self.shell
             .update(cx, |shell, cx| {
+                shell.sidebar.span = span;
                 if shell.sidebar.overlay && !shell.sidebar.popped_out {
                     div().flex().size_full()
                         .when(shell.sidebar.side == SidebarSide::Right, |d| d.flex_row_reverse())

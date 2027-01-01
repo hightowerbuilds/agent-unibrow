@@ -417,9 +417,11 @@ pub fn guide_json() -> serde_json::Value {
 }
 
 /// Renders sub-tab `page` of the guide. `on_page` switches sub-tab;
-/// `on_example` puts a request in the chat box.
+/// `on_example` puts a request in the chat box. `wide`: the sections as
+/// panels in that many columns.
 pub fn render(
     page: usize,
+    wide: Option<usize>,
     on_page: impl Fn(usize, &mut Window, &mut gpui::App) + Clone + 'static,
     on_example: impl Fn(&'static str, &mut Window, &mut gpui::App) + Clone + 'static,
 ) -> impl IntoElement {
@@ -459,6 +461,7 @@ pub fn render(
         .py_3()
         .gap_4();
     let mut example_ix = 0usize;
+    let mut sections = Vec::new();
     for section in GUIDE[page].sections {
         let mut sec = div().flex().flex_col().gap_2().child(
             div().text_xs().text_color(rgb(theme::ACCENT)).child(section.title.to_uppercase()),
@@ -533,8 +536,21 @@ pub fn render(
             };
             sec = sec.child(el);
         }
-        col = col.child(sec);
+        let tall = section.blocks.iter().map(|b| match b {
+            Block::Para(t) => 1 + t.len() / 70,
+            Block::Bullets(items) => items.iter().map(|t| 1 + t.len() / 70).sum(),
+            Block::Examples(items) => items.len() * 2,
+            Block::Keys(rows) => rows.len(),
+        }).sum::<usize>() + 3;
+        sections.push((tall, sec));
     }
+    col = match wide {
+        Some(count) => col.child(crate::full_screen::columns(
+            count,
+            sections.into_iter().map(|(tall, s)| (tall, crate::full_screen::panel().child(s).into_any_element())),
+        )),
+        None => col.children(sections.into_iter().map(|(_, s)| s)),
+    };
     div().flex().flex_col().flex_1().min_h(px(0.)).child(tabs).child(col)
 }
 

@@ -194,12 +194,7 @@ impl Shell {
     /// History → Changes: every change, newest first (blame), with Undo.
     pub(crate) fn render_changes(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let needle = self.chat.change_log.filter.read(cx).text().trim().to_lowercase();
-        let rows: Vec<ChangeRecord> = self
-            .chats
-            .recent_changes(LIST_LIMIT)
-            .into_iter()
-            .filter(|r| needle.is_empty() || describe(&self.files_cfg, &r.change).to_lowercase().contains(&needle))
-            .collect();
+        let rows = self.listed_changes(cx);
         let empty = rows.is_empty().then(|| {
             let text = if needle.is_empty() { "The agent hasn't changed any files yet." } else { "No changes match." };
             div().p_3().text_sm().text_color(rgb(theme::MUTED)).child(text)
@@ -222,6 +217,64 @@ impl Shell {
                     .children(empty)
                     .children(rows.into_iter().map(|r| self.change_row(r, today, cx))),
             )
+    }
+
+    /// Popped out: the changes in a list, and the chosen one beside it.
+    pub(crate) fn render_changes_full(&self, cx: &mut Context<Self>) -> AnyElement {
+        use crate::full_screen::{fact, line, note, panel, panes, title};
+        let rows = self.listed_changes(cx);
+        let chosen = rows.iter().find(|r| Some(r.id) == self.picked.change).or(rows.first()).cloned();
+        let today = chrono::Local::now().date_naive();
+        let key = chosen.as_ref().map_or(0, |r| r.id);
+        let empty = rows.is_empty().then(|| note("No changes to show.").p_2());
+        let list = div()
+            .flex()
+            .flex_col()
+            .flex_1()
+            .min_h(px(0.))
+            .child(div().p_3().border_b_1().border_color(rgb(theme::RULE)).child(self.chat.change_log.filter.clone()))
+            .child(
+                div().id("changes-full").flex().flex_col().flex_1().min_h(px(0.)).p_2().overflow_y_scroll().children(empty).children(
+                    rows.into_iter().map(|r| {
+                        let id = r.id;
+                        line(("change-line", id as usize), id == key)
+                            .p_0()
+                            .on_click(cx.listener(move |this, _, _, cx| {
+                                this.picked.change = Some(id);
+                                cx.notify();
+                            }))
+                            .child(div().flex_1().min_w(px(0.)).child(self.change_row(r, today, cx)))
+                    }),
+                ),
+            );
+        let detail = match chosen {
+            None => note("The agent hasn't changed any files yet."),
+            Some(r) => {
+                let state = match (r.undoes, r.undone_by) {
+                    (Some(_), _) => "This was an undo",
+                    (_, Some(_)) => "Undone",
+                    _ if r.undoable => "In place. Undo is in the list.",
+                    _ => "In place. It can't be undone.",
+                };
+                div().flex().flex_col().gap_3().child(title(describe(&self.files_cfg, &r.change))).child(
+                    panel()
+                        .child(fact("When", r.at.format("%A, %B %-d at %-I:%M %p").to_string()))
+                        .child(fact("Chat", r.chat_title.clone().unwrap_or_else(|| "A deleted chat".into())))
+                        .child(fact("State", state)),
+                )
+            }
+        };
+        panes("changes", key, list, detail).into_any_element()
+    }
+
+    /// Every change that matches the filter, newest first.
+    fn listed_changes(&self, cx: &gpui::App) -> Vec<ChangeRecord> {
+        let needle = self.chat.change_log.filter.read(cx).text().trim().to_lowercase();
+        self.chats
+            .recent_changes(LIST_LIMIT)
+            .into_iter()
+            .filter(|r| needle.is_empty() || describe(&self.files_cfg, &r.change).to_lowercase().contains(&needle))
+            .collect()
     }
 
     fn change_row(&self, r: ChangeRecord, today: chrono::NaiveDate, cx: &mut Context<Self>) -> AnyElement {

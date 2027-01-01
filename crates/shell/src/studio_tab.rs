@@ -8,6 +8,30 @@ pub(super) struct Library {
     scroll: ScrollHandle,
     clips: Vec<Clip>,
     error: Option<String>,
+    /// The recording opened out, when popped out. `None`: the newest.
+    chosen: Option<PathBuf>,
+    /// A picture from the recording it names, once there is one.
+    frame: Option<(PathBuf, Option<Arc<gpui::Image>>)>,
+}
+
+impl Library {
+    fn shown(&self) -> Option<&Clip> {
+        self.clips.iter().find(|c| Some(&c.path) == self.chosen.as_ref()).or(self.clips.first())
+    }
+}
+
+/// A picture from a recording. Kept in memory only: recordings can show
+/// private pages, and a saved copy would outlive a deleted one.
+fn frame(path: &Path) -> Option<Arc<gpui::Image>> {
+    let out = garble::command("ffmpeg")
+        .args(["-v", "error", "-i"])
+        .arg(path)
+        .args(["-vf", "thumbnail=20,scale=1280:-2", "-frames:v", "1", "-f", "image2pipe", "-c:v", "png", "-"])
+        .stdin(std::process::Stdio::null())
+        .output()
+        .ok()
+        .filter(|o| o.status.success() && !o.stdout.is_empty())?;
+    Some(Arc::new(gpui::Image::from_bytes(gpui::ImageFormat::Png, out.stdout)))
 }
 
 struct Clip {
@@ -71,7 +95,80 @@ impl Shell {
         .detach();
     }
 
-    pub(super) fn render_studio(&self, cx: &mut Context<Self>) -> impl IntoElement {
+    /// Gets a picture of the recording opened out, if it isn't there yet.
+    pub(super) fn load_video_frame(&mut self, cx: &mut Context<Self>) {
+        let Some(path) = self.videos.shown().map(|c| c.path.clone()) else { return };
+        if self.videos.frame.as_ref().is_some_and(|(p, _)| *p == path) {
+            return;
+        }
+        self.videos.frame = Some((path.clone(), None));
+        cx.spawn(async move |this, cx| {
+            let from = path.clone();
+            let image = cx.background_executor().spawn(async move { frame(&from) }).await;
+            let _ = this.update(cx, |s, cx| {
+                if let Some((p, slot)) = &mut s.videos.frame && *p == path {
+                    *slot = image;
+                    cx.notify();
+                }
+            });
+        })
+        .detach();
+    }
+
+    /// The recording opened out, large.
+    fn video_preview(&self, can_narrate: bool, cx: &mut Context<Self>) -> gpui::Div {
+        let Some(clip) = self.videos.shown() else {
+            return full_screen::panel()
+                .h(px(260.))
+                .justify_center()
+                .items_center()
+                .child(full_screen::note("Your recordings will appear here."));
+        };
+        let image = self.videos.frame.as_ref().filter(|(p, _)| *p == clip.path).and_then(|(_, i)| i.clone());
+        let (play, play_image) = (clip.path.clone(), clip.path.clone());
+        let file = clip.path.file_name().unwrap_or_default().to_string_lossy().into_owned();
+        full_screen::panel()
+            .gap_3()
+            .child(
+                div()
+                    .id("studio-preview")
+                    .debug_selector(|| "studio-preview".into())
+                    .flex()
+                    .justify_center()
+                    .items_center()
+                    .h(px((self.sidebar.span * 0.28).min(560.)))
+                    .rounded_md()
+                    .overflow_hidden()
+                    .bg(rgb(theme::PANE))
+                    .cursor_pointer()
+                    .on_click(cx.listener(move |this, _, _, cx| {
+                        this.chat.browser.update(cx, |pane, cx| pane.play_video(&play_image, cx));
+                    }))
+                    .map(|d| match image {
+                        Some(image) => d.child(gpui::img(image).size_full().object_fit(gpui::ObjectFit::Contain)),
+                        None => d.child(div().text_size(px(40.)).text_color(rgb(theme::ACCENT)).child("▶")),
+                    }),
+            )
+            .child(full_screen::title(clip.title.clone()))
+            .child(full_screen::note(clip.detail.clone()))
+            .child(
+                div()
+                    .flex()
+                    .gap_2()
+                    .child(Self::small_button("studio-play".into(), "▶  Play in a new tab", true).on_click(cx.listener(
+                        move |this, _, _, cx| this.chat.browser.update(cx, |pane, cx| pane.play_video(&play, cx)),
+                    )))
+                    .when(can_narrate, |d| {
+                        d.child(Self::small_button("studio-narrate".into(), "Narrate", false).on_click(cx.listener(move |this, _, _, cx| {
+                            this.voice.choose_recording(file.clone());
+                            cx.notify();
+                        })))
+                    }),
+            )
+    }
+
+    pub(super) fn render_studio(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
+        let full = self.full_screen();
         let (recording, saving) = self.chat.browser.read(cx).studio_status();
         let active = recording.is_some();
         let taking = self.chat.browser.read(cx).taking_clip();
@@ -114,6 +211,7 @@ impl Shell {
         for (i, clip) in self.videos.clips.iter().enumerate() {
             let path = clip.path.clone();
             let file = path.file_name().unwrap().to_string_lossy().into_owned();
+            let chosen = full && self.videos.shown().is_some_and(|c| c.path == path);
             clips = clips.child(
                 div()
                     .id(("studio-video", i))
@@ -123,7 +221,7 @@ impl Shell {
                     .gap_3()
                     .p_2()
                     .rounded_md()
-                    .bg(rgb(theme::RAISED))
+                    .bg(rgb(if full && !chosen { theme::BG } else { theme::RAISED }))
                     .cursor_pointer()
                     .hover(|s| s.bg(rgb(theme::HOVER)))
                     .child(
@@ -143,7 +241,7 @@ impl Shell {
                             .child(div().child(theme::one_line(clip.title.clone())))
                             .child(div().text_color(rgb(theme::MUTED)).child(clip.detail.clone())),
                     )
-                    .when(!active && !saving && !self.voice.busy, |row| row.child(
+                    .when(!full && !active && !saving && !self.voice.busy, |row| row.child(
                         div().id(("narrate", i)).debug_selector(move || format!("narrate-{i}"))
                             .flex_none().cursor_pointer().px_2().py_1().rounded_md()
                             .text_color(rgb(theme::FG)).hover(|s|s.bg(rgb(theme::HOVER))).child("Narrate")
@@ -154,25 +252,20 @@ impl Shell {
                                 cx.notify();
                             }))
                     ))
-                    .on_click(cx.listener(move |this, _, _, cx| {
-                        this.chat.browser.update(cx, |pane, cx| pane.play_video(&path, cx));
+                    .on_click(cx.listener(move |this, event: &gpui::ClickEvent, _, cx| {
+                        if full && event.click_count() < 2 {
+                            this.videos.chosen = Some(path.clone());
+                            cx.notify();
+                        } else {
+                            this.chat.browser.update(cx, |pane, cx| pane.play_video(&path, cx));
+                        }
                     })),
             );
         }
-        div()
-            .id("studio-body")
-            .track_scroll(&self.videos.scroll)
-            .flex_1()
-            .min_h(px(0.))
-            .overflow_y_scroll()
-            .p_3()
-            .text_xs()
-            .text_color(rgb(theme::FG))
-            .child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_3()
+        let controls = div()
+            .flex()
+            .flex_col()
+            .gap_3()
                     .child(div().text_lg().child("Unibrow Studio"))
                     .child(
                         div()
@@ -241,9 +334,8 @@ impl Shell {
                                 }
                             })),
                     ))
-                    .when(!active && !saving, |d| d.child(self.voice_panel(cx)))
-                    .child(
-                        div()
+                    .when(!active && !saving, |d| d.child(self.voice_panel(cx)));
+        let heading = div()
                             .flex()
                             .justify_between()
                             .items_center()
@@ -257,10 +349,35 @@ impl Shell {
                                     .hover(|s| s.text_color(rgb(theme::FG)))
                                     .child("Refresh")
                                     .on_click(cx.listener(|this, _, _, cx| this.refresh_videos(cx))),
-                            ),
-                    )
-                    .child(clips),
-            )
+                            );
+        if full {
+            let list = div()
+                .id("studio-recordings")
+                .flex()
+                .flex_col()
+                .flex_1()
+                .min_h(px(0.))
+                .overflow_y_scroll()
+                .gap_3()
+                .p_4()
+                .text_xs()
+                .text_color(rgb(theme::FG))
+                .child(self.video_preview(!active && !saving && !self.voice.busy, cx))
+                .child(heading.flex_none())
+                .child(clips.flex_none());
+            return full_screen::panes("studio", "controls", list, controls.text_xs().text_color(rgb(theme::FG))).into_any_element();
+        }
+        div()
+            .id("studio-body")
+            .track_scroll(&self.videos.scroll)
+            .flex_1()
+            .min_h(px(0.))
+            .overflow_y_scroll()
+            .p_3()
+            .text_xs()
+            .text_color(rgb(theme::FG))
+            .child(controls.child(heading).child(clips))
+            .into_any_element()
     }
 }
 
