@@ -89,7 +89,7 @@ pub(super) struct Finding {
     pub recipients: Vec<String>,
 }
 
-// Scope results to one tool future. A playbook or tab comparison can scan
+// Scope results to one tool future. A tab comparison can scan
 // several documents. Concurrent calls and cancelled waits must never share
 // detections, even when they run on the same worker.
 tokio::task_local! {

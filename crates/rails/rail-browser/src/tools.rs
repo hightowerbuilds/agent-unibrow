@@ -324,11 +324,9 @@ mod gate;
 mod history;
 mod jev_sites;
 pub mod orders;
-#[cfg(debug_assertions)]
-pub mod repeat_trial;
 mod injection;
-mod playbooks;
 mod pointer;
+mod recorded;
 mod scope;
 mod screenshot;
 mod scrolling;
@@ -350,10 +348,8 @@ pub use jev_sites::{
     site_words as jev_site_words,
 };
 
-pub use playbooks::{Decider, Decision, WordMatch};
-
 /// The browser tools. Page-changing ones on focus sites are recorded in
-/// `store` for site maps and playbooks (Phase 8).
+/// `store` for their site maps (Phase 8).
 /// `codes` is where verification codes can be read (the user's Gmail).
 pub fn tools(
     bridge: BrowserBridge,
@@ -381,7 +377,7 @@ pub fn tools_for_chat(
             .map(std::sync::Mutex::new)
     });
     let b = Arc::new(browser);
-    let rec = |t: Arc<dyn Tool>| playbooks::Recorded::wrap(t, b.clone(), store.clone());
+    let rec = |t: Arc<dyn Tool>| recorded::Recorded::wrap(t, b.clone(), store.clone());
     let mut all: Vec<Arc<dyn Tool>> = extract::tools(b.clone());
     all.extend::<Vec<Arc<dyn Tool>>>(vec![
         rec(Arc::new(Open(b.clone()))),
@@ -397,8 +393,6 @@ pub fn tools_for_chat(
         rec(Arc::new(Select(b.clone()))),
         Arc::new(Hover(b.clone())),
         rec(Arc::new(forms::FillForm(b.clone()))),
-        Arc::new(playbooks::PlaybookSave(b.clone(), store.clone())),
-        Arc::new(playbooks::PlaybookRun(b.clone(), store.clone())),
         Arc::new(pointer::Drag(b.clone())),
         Arc::new(clipboard::Clipboard(b.clone())),
         Arc::new(Dialog(b.clone())),

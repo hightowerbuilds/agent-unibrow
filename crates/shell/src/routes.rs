@@ -54,9 +54,7 @@ impl Routes {
     pub(super) fn tool(&mut self, name: &str) {
         if let Some(t) = &mut self.active {
             t.calls += 1;
-            if name == "playbook_run" {
-                t.kind = "Agent + saved route"
-            } else if t.kind == "Agent" && name.starts_with("browser_") {
+            if t.kind == "Agent" && name.starts_with("browser_") {
                 t.kind = "Agent + browser"
             } else if t.kind == "Agent" && name.starts_with("shop_") {
                 t.kind = "Agent + shop service"
@@ -129,14 +127,14 @@ impl Shell {
 fn costs_distinguish_missing_data_and_failed_calls() {
     let mut r = Routes::default();
     r.start("parts.test".into(), "Agent");
-    r.tool("playbook_run");
+    r.tool("browser_read");
     r.failed();
     r.tool("browser_open");
     r.approval();
     r.finish("finished", &json!({"input_tokens":28,"equivalent_cost_usd":0.016}));
     let line = r.lines("parts.test").next().unwrap();
     for field in [
-        "saved route",
+        "Agent + browser",
         "2 tool calls",
         "1 failed",
         "1 approvals",

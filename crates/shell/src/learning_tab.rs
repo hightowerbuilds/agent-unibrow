@@ -3,55 +3,6 @@
 use super::*;
 
 impl Shell {
-    /// One earlier (or removed) version of a playbook, with Restore.
-    pub(super) fn playbook_version_row(
-        &self,
-        v: browsing::playbook_versions::PlaybookVersion,
-        cx: &mut Context<Self>,
-    ) -> impl IntoElement {
-        use browsing::playbook_versions::VersionKind;
-        let how = match v.kind {
-            VersionKind::Saved => "saved".to_string(),
-            VersionKind::Restored => format!("restored from v{}", v.from_version.unwrap_or(0)),
-            VersionKind::Removed => format!("“{}”, removed", v.name),
-        };
-        let label = format!(
-            "v{} · {how} · {} · {} steps",
-            v.version,
-            v.at.format("%b %-d, %-I:%M %p"),
-            v.steps.len()
-        );
-        let (site, name, version) = (v.site.clone(), v.name.clone(), v.version);
-        div()
-            .flex()
-            .items_center()
-            .gap_2()
-            .pl_2()
-            .text_xs()
-            .text_color(rgb(theme::MUTED))
-            .child(div().flex_1().min_w(px(0.)).child(theme::one_line(label)))
-            .child(
-                Self::small_button(
-                    SharedString::from(format!("playbook-restore-{site}-{name}-{version}")),
-                    "Restore",
-                    false,
-                )
-                .on_click(cx.listener(move |this, _, _, cx| {
-                    if this.chat.busy {
-                        this.notice("Wait for the current request to finish.".into());
-                        return;
-                    }
-                    let line = match this.store.restore_playbook(&site, &name, version) {
-                        Ok(pb) => format!("Restored playbook “{}” on {site} from v{version} (now v{})", pb.name, pb.version),
-                        Err(e) => format!("Couldn't restore “{name}”: {e}"),
-                    };
-                    this.chat.trace.push(Kind::Info, line.clone(), None);
-                    this.notice(line);
-                    cx.notify();
-                })),
-            )
-    }
-
     pub(super) fn render_learning(&self, cx: &mut Context<Self>) -> gpui::AnyElement {
         if let Some(site) = self.site_view.clone() {
             return self.render_site_view(&site, cx).into_any_element();
@@ -236,8 +187,8 @@ impl Shell {
             .into_any_element()
     }
 
-    /// Everything about one focus site in one place (8.6): its playbooks,
-    /// the site map's pages, the agent's recent actions, and history.
+    /// Everything about one focus site in one place (8.6): the
+    /// site map's pages, the agent's recent actions, and history.
     pub(super) fn render_site_view(&self, site: &str, cx: &mut Context<Self>) -> impl IntoElement {
         let page = self.lists.site(&self.store, site);
         let (map, actions, visits) = (&page.map, &page.actions, &page.visits);
@@ -337,97 +288,6 @@ impl Shell {
                         )))
                     }),
             );
-        }
-
-        col = col.child(heading("PLAYBOOKS"));
-        if map.playbooks.is_empty() {
-            col = col.child(muted(
-                "None yet. After the agent does something here you'll want again, ask it to save that as a playbook.".into(),
-            ));
-        }
-        for p in &map.playbooks {
-            let id = p.id;
-            let versions_open = self.playbook_versions_open == Some(id);
-            let versions: Vec<gpui::AnyElement> = if versions_open {
-                self.store
-                    .playbook_versions(&p.site, &p.name)
-                    .into_iter()
-                    .filter(|v| v.version != p.version)
-                    .map(|v| self.playbook_version_row(v, cx).into_any_element())
-                    .collect()
-            } else {
-                Vec::new()
-            };
-            let record = if p.runs == 0 {
-                "never run".to_string()
-            } else {
-                format!("ran {}×, {} finished", p.runs, p.successes)
-            };
-            let params = if p.params.is_empty() {
-                String::new()
-            } else {
-                format!(" · needs {}", p.params.join(", "))
-            };
-            let steps: Vec<_> = (0..p.steps.len()).map(|i| self.route_step(p, i, cx).into_any_element()).collect();
-            col = col.child(
-                div()
-                    .flex()
-                    .flex_col()
-                    .gap_1()
-                    .p_2()
-                    .rounded_md()
-                    .bg(rgb(theme::RAISED))
-                    .child(
-                        div()
-                            .flex()
-                            .items_center()
-                            .gap_2()
-                            .child(div().flex_1().text_sm().text_color(rgb(theme::FG)).child(format!("“{}”", p.name)))
-                            .child(div().text_xs().text_color(rgb(theme::MUTED)).child(format!("v{}", p.version)))
-                            .when(p.version > 1, |d| {
-                                d.child(
-                                    Self::small_button(
-                                        SharedString::from(format!("playbook-versions-{id}")),
-                                        "Versions",
-                                        versions_open,
-                                    )
-                                    .on_click(cx.listener(move |this, _, _, cx| {
-                                        this.playbook_versions_open =
-                                            if this.playbook_versions_open == Some(id) { None } else { Some(id) };
-                                        cx.notify();
-                                    })),
-                                )
-                            })
-                            .child(
-                                Self::small_button(SharedString::from(format!("playbook-remove-{id}")), "Remove", false).on_click(
-                                    cx.listener(move |this, _, _, cx| {
-                                        if this.chat.busy {
-                                            this.notice("Wait for the current request to finish.".into());
-                                            return;
-                                        }
-                                        this.store.remove_playbook(id);
-                                        this.chat.trace.push(Kind::Info, format!("Removed playbook #{id}"), None);
-                                        cx.notify();
-                                    }),
-                                ),
-                            ),
-                    )
-                    .child(muted(format!("{}{params} · {record}", p.description)))
-                    .children(
-                        p.last_error
-                            .clone()
-                            .map(|e| div().text_xs().text_color(rgb(theme::WARN)).child(format!("Last run stopped: {e}"))),
-                    )
-                    .children(steps)
-                    .children(versions),
-            );
-        }
-        let removed = &page.removed;
-        if !removed.is_empty() {
-            col = col.child(muted("Removed (they can come back):".into()));
-            for v in removed.iter().cloned() {
-                col = col.child(self.playbook_version_row(v, cx));
-            }
         }
 
         col = col.child(heading("PAGES"));

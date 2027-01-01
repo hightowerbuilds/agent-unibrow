@@ -261,7 +261,6 @@ impl Tool for Destination {
             match name {
                 "browser_click" | "shop_checkout_pay" => {
                     ctx.approver.checkout("https://store.test/?checkout=C1".into(), "https://store.test/orders".into());
-                    ctx.approver.replay("playbook 3 v2 step 4".into());
                     let ok = ctx
                         .approver
                         .approve_request(ApprovalRequest {
@@ -366,7 +365,6 @@ async fn control_matrix() {
             let op = &ops[0];
             assert_eq!(op.item, Some(message));
             if name == "browser_click" {
-                assert_eq!(op.replay, "playbook 3 v2 step 4");
                 if count == 1 {
                     assert_eq!(op.stage(), "unknown");
                     let duplicate = host.execute(host.revision(), "again".into(), name, json!({})).await;

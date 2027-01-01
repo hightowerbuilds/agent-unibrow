@@ -111,7 +111,7 @@ function draw(s) {
 
   section('focus', 'Focus sites', 'No focus sites yet. Use ◎ Focus in the toolbar on a site you use a lot.', s.focus.map((f) =>
     row(link(f.url, icon(f.site), el('span', { class: 'main' }, f.label || f.site),
-      el('span', { class: 'meta' }, [f.site, f.jev || 'Not learned by Jev', f.playbooks ? plural(f.playbooks, 'playbook') : null].filter(Boolean).join(' · '))),
+      el('span', { class: 'meta' }, [f.site, f.jev || 'Not learned by Jev'].filter(Boolean).join(' · '))),
       jevButton(f),
       button('View', { cmd: 'show', tab: 'site', site: f.site }))));
 
@@ -121,11 +121,6 @@ function draw(s) {
       button(w.paused ? 'Resume' : w.error ? 'Retry' : 'Check now', { cmd: 'check_watch', id: w.id }),
       w.paused ? null : button('Pause', { cmd: 'pause_watch', id: w.id }),
       button('Remove', { cmd: 'remove_watch', id: w.id }))));
-
-  section('playbooks', 'Playbooks', 'Do something on a focus site and ask the agent to save it as a playbook.', s.playbooks.map((p) =>
-    row(el('span', { class: 'rowmain' }, icon(p.site), el('span', { class: 'main' }, p.site), el('span', { class: 'meta' }, plural(p.count, 'playbook'))),
-      button('Inspect & repair', { cmd: 'show', tab: 'site', site: p.site }),
-      button('Run…', { cmd: 'fill_chat', text: `Run my playbook on ${p.site} for ` }))));
 
   section('chats', 'Recent chats', 'Your chats with the agent show up here.', s.chats.map((c) => {
     const open = () => cmd({ cmd: 'open_chat', id: c.id });
@@ -162,7 +157,7 @@ function drawPins(pins) {
 }
 
 const NAMES = {
-  pins: 'Pinned', recent: 'Recent', focus: 'Focus sites', bookmarks: 'Bookmarks', watches: 'Alerts', playbooks: 'Playbooks',
+  pins: 'Pinned', recent: 'Recent', focus: 'Focus sites', bookmarks: 'Bookmarks', watches: 'Alerts',
   chats: 'Recent chats', ask: 'Ask the agent', tinker: 'Make it yours', guide: 'How to use it', activity: 'Recent activity',
   keys: 'Shortcuts', status: 'Agent and keys',
 };

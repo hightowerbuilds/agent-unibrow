@@ -1,4 +1,4 @@
-//! Site keys. Focus sites, saved logins, site scope, playbooks and Jev's
+//! Site keys. Focus sites, saved logins, site scope and Jev's
 //! records all name a site the same way: its host in lowercase, without a
 //! leading `www.` and without a port. One place builds that key, so a site
 //! saved by one part of the app is found by the others.

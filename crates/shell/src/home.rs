@@ -3,7 +3,7 @@
 //! `unibrow://` plumbing and its rules are in `rail_browser::app_pages`.
 //!
 //! The page reads `/api/state` (H2): recent sites, bookmarks, focus sites
-//! and their Jev status, watches, playbooks, recent chats, and the agent's
+//! and their Jev status, watches, recent chats, and the agent's
 //! status. History and the rest come straight from the stores; what only
 //! the shell knows (the agent, keys, Jev progress) is published here by
 //! the shell with [`publish`]. Nothing secret is ever in it: keys are
@@ -165,7 +165,7 @@ pub fn parse_cmd(v: &Value) -> Result<Cmd, String> {
 
 /// The page's sections, in their default order.
 pub const SECTIONS: &[&str] = &[
-    "ask", "recent", "focus", "pins", "bookmarks", "watches", "playbooks", "chats", "tinker", "guide", "activity", "keys",
+    "ask", "recent", "focus", "pins", "bookmarks", "watches", "chats", "tinker", "guide", "activity", "keys",
     "status",
 ];
 
@@ -530,15 +530,13 @@ pub fn state(store: &Browsing, chats: Option<&chats::Chats>, status: &Status) ->
         .map(|b| json!({"site": b.site, "title": b.title, "url": b.url}))
         .collect();
     let jev: HashMap<String, JevSite> = store.jev_sites().into_iter().map(|j| (j.site.clone(), j)).collect();
-    let playbooks = store.playbook_counts();
     let focus: Vec<Value> = store
         .focus_sites()
         .into_iter()
         .map(|f| {
             let key = router::site::bare_host(&f.site);
             let line = jev_line(status.jev_progress.get(&key).map(String::as_str), jev.get(&key));
-            let pb = playbooks.get(&f.site).or_else(|| playbooks.get(&key)).copied().unwrap_or(0);
-            json!({"site": f.site, "label": f.label, "url": format!("https://{}/", f.site), "jev": line, "playbooks": pb})
+            json!({"site": f.site, "label": f.label, "url": format!("https://{}/", f.site), "jev": line})
         })
         .collect();
     let watches: Vec<Value> = store
@@ -552,7 +550,6 @@ pub fn state(store: &Browsing, chats: Option<&chats::Chats>, status: &Status) ->
             })
         })
         .collect();
-    let playbook_list: Vec<Value> = playbooks.iter().map(|(site, n)| json!({"site": site, "count": n})).collect();
     let recent_chats: Vec<Value> = chats
         .map(|c| c.all())
         .unwrap_or_default()
@@ -598,7 +595,6 @@ pub fn state(store: &Browsing, chats: Option<&chats::Chats>, status: &Status) ->
         "bookmarks": bookmarks,
         "focus": focus,
         "watches": watches,
-        "playbooks": playbook_list,
         "chats": recent_chats,
         "watch_ids": watch_ids,
         "status": {
@@ -826,7 +822,7 @@ impl router::Tool for Customize {
         "Change the app's home page (unibrow://home/) when the user asks: hide or show sections, put sections \
          first, compact or roomy spacing, the accent color, a dark, light or automatic theme, a background \
          picture from the home folder, or the user's own CSS (replaces their user.css; \
-         an empty string removes it). Sections: ask, recent, focus, pins, bookmarks, watches, playbooks, chats, \
+         an empty string removes it). Sections: ask, recent, focus, pins, bookmarks, watches, chats, \
          tinker, guide, activity, keys, status. The user approves each change."
     }
     fn input_schema(&self) -> Value {

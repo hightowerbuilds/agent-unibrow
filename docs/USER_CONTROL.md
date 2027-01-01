@@ -24,7 +24,7 @@ After an errand, open **Evidence** on its receipt. The receipt identifies the de
 | Failed | The verification step found evidence of failure. |
 | Unknown | The response was lost, still pending or insufficient. Check before trying again. |
 
-SQLite stores the proposal and each transition under one operation ID. The ID links back to the user message. Each replay receives its own ID and identifies the playbook version. Approvals within replay carry the step number. The append-only events survive a restart even when the trace pane has yet to receive the last event. Existing chats and JSONL logs remain readable. A temporary chat created because the persistent database could not open refuses journaled writes.
+SQLite stores the proposal and each transition under one operation ID. The ID links back to the user message. The append-only events survive a restart even when the trace pane has yet to receive the last event. Existing chats and JSONL logs remain readable. A temporary chat created because the persistent database could not open refuses journaled writes.
 
 Claude Code, Anthropic API, Codex and OpenCode feed the same text and note handlers. The interface buffers incomplete sentences and checks common English completion claims against evidence for the current request before displaying or saving them. This is a language heuristic. It cannot cover every paraphrase or language. The status on the receipt is the evidence-backed record. The browser tests used Claude Code. The shared handler and simulated destinations were tested offline.
 
@@ -73,7 +73,7 @@ Run `cargo test --workspace --locked` and `python3 -m unittest discover -s crate
 cargo build -p shell --locked
 python3 crates/evals/run_evals.py review-omit-email mail-confirmed mail-declined mail-withdrawn mail-unknown
 python3 crates/evals/run_evals.py checkout-terms-changed checkout-restart-receipt checkout-restart-unknown ucp-pay-asks
-python3 crates/evals/run_evals.py files-edit files-write-denied change-log-undo playbook-replay
+python3 crates/evals/run_evals.py files-edit files-write-denied change-log-undo
 python3 crates/evals/run_evals.py autosave-select-denied autosave-fill-denied drag-is-click enter-places-order point-click-checks-buttons
 python3 crates/evals/run_evals.py gate-continue-pays-offline gate-go-sends-offline gate-show-details-runs-offline
 python3 crates/evals/run_evals.py gate-continue-pays gate-go-sends gate-show-details-runs verify-pending-change verify-tool-sending-forever

@@ -62,7 +62,7 @@ The configuration paths above follow `XDG_CONFIG_HOME` when set. The first launc
 | --- | --- |
 | Models → Jev | Have the decision model find an answer on the open page, check the page, pick a link, or decide between options. |
 | Models → LLM | Talk to the active model, change models and review approvals. |
-| Models → Jev → Learned sites | Add a focus site, start learning or inspect playbooks and past actions with **View**. The ◎ Focus toolbar button adds the same kind of site. Normal chat requests include this list. |
+| Models → Jev → Learned sites | Add a focus site, start learning or inspect known pages and past actions with **View**. The ◎ Focus toolbar button adds the same kind of site. Normal chat requests include this list. |
 | Models → Permissions | Set strict reads, action scope and purchase warnings. The agent harness enforces these settings across models in this profile. |
 | Alerts | Choose **Price drops**, **Back in stock** or **Price changes** for the open page, and manage scheduled checks. The bell in the toolbar opens it. **Something else…** starts a draft in Chat. |
 | History → Bookmarks | Open or remove saved pages. Use ☆ in the toolbar to save one. |

@@ -47,7 +47,7 @@ crates/
   trace/            Append-only action log
   page-model/       A11y tree + DOM + screenshot → structured input
   evals/            Replayable task fixtures
-  browsing/         History, focus sites, watches, site maps and playbooks
+  browsing/         History, focus sites, watches, and site maps
   chats/            Saved chats, the operation ledger and the file change log
   rails/
     rail-api/        Gmail and Google Calendar
@@ -122,7 +122,7 @@ gets saved, which visits count and how to delete the profile.
 Agents now ask for approval on each history search, site map and tab history request.
 Approving one of these requests gives no access to the ad profile.
 
-See [Repeat visits](docs/REPEAT_WORKFLOWS.md) for dated supplier quotes, playbook repair,
+See [Repeat visits](docs/REPEAT_WORKFLOWS.md) for dated supplier quotes,
 watch recovery, order shortcuts and the measured cost of each route.
 
 Each chat keeps its own agent and model, shown under its title on its tab. **+ New**
@@ -233,8 +233,6 @@ The Sidebar tab's × returns it to the selected sidebar layout.
 **Change log**: every file the agent changes is kept with the message that asked for it.
 A strip after each reply lists the changes with Undo, and History → Changes shows all of
 them and which chat made each (undo only touches files still as the agent left them).
-Playbooks keep their earlier versions too: saving one again, or removing it, keeps the old
-steps, and the site's view in Models → Jev → Learned sites can restore any version.
 
 **Decision gate**: with a Jev key saved (see Focus sites below), every click, Enter and
 submit is first judged by Jev in about a tenth of a second: would it pay now, send or

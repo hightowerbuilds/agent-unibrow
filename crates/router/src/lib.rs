@@ -119,11 +119,6 @@ pub trait Approver: Send + Sync {
     fn permitted_local(&self, _tool: &str, _description: &str) -> bool {
         true
     }
-    /// Bind an approval to one immutable replay step.
-    fn begin_replay(&self, _version: String) -> bool {
-        true
-    }
-    fn replay(&self, _version: String) {}
     fn finish_step(&self, _result: &ToolResult) {}
     /// Browser approval is provisional until the target is checked again.
     fn dispatch(&self) -> bool {

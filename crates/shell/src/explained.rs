@@ -62,7 +62,7 @@ const BASICS: &[Section] = &[
         blocks: &[Block::Bullets(&[
             "In Settings → Preferences, enter a website or about:blank and press Save to use it at startup and in new tabs. Reset restores Unibrow Home.",
             "Unibrow Home shows your pinned and recent sites, focus sites and their Jev status, watches, \
-             playbooks, recent chats, and which agent and keys are set up.",
+             recent chats, and which agent and keys are set up.",
             "Ask the agent from its box, pick the agent and model, learn a site with Jev, or check a watch, \
              right there. Settings and files, at the bottom, shows where everything is kept.",
             "Customize this page hides, shows and reorders sections and sets the spacing and accent color. Or \
@@ -225,18 +225,11 @@ const MODELS: &[Section] = &[
         ])],
     },
     Section {
-        title: "Playbooks: your focus sites, learned",
+        title: "Site maps: your focus sites, learned",
         blocks: &[Block::Bullets(&[
             "On focus sites the agent keeps a map: the kinds of pages, the buttons and fields it uses there, and how \
              pages lead to each other. It checks the map before starting work on the site.",
-            "After it does something you'll want again (\"find a part\", \"reorder my strings\"), ask it to save that \
-             as a playbook. Words that change, like what you searched for, become blanks it fills in next time.",
-            "Next time it replays the playbook step by step, checking each page. If the site has changed or something \
-             unexpected appears, it stops. Purchases still ask you first.",
-            "Models → Jev → Learned sites → View shows one site's playbooks, pages, the agent's recent actions there, and your history.",
-            "Choose Repair step to correct a control name or destination. Save a new version, then request a replay.",
-            "Saving a playbook again under the same name keeps the old one as an earlier version, and a removed \
-             playbook is kept too. In the site's view, Versions lists them; Restore puts one back.",
+            "Models → Jev → Learned sites → View shows one site's pages, the agent's recent actions there, and your history.",
         ])],
     },
 ];

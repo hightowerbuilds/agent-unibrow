@@ -22,30 +22,13 @@ pub(crate) struct SiteMapTool(Arc<Browsing>);
 /// The site map as text for the model.
 pub(crate) fn describe_site_map(map: &crate::sitemap::SiteMap) -> String {
     let visits: usize = map.pages.iter().map(|p| p.visits).sum();
-    if map.pages.is_empty() && map.playbooks.is_empty() {
+    if map.pages.is_empty() {
         return format!(
             "Nothing known about {} yet. Its map builds up from visits and from your actions while it's a focus site.",
             map.site
         );
     }
     let mut out = format!("Site map for {} (from {visits} visits and {} recorded actions).\n", map.site, map.actions);
-    if !map.playbooks.is_empty() {
-        out.push_str("\nPlaybooks (replay with playbook_run; they check every page and stop if anything differs):\n");
-        for p in &map.playbooks {
-            let params = if p.params.is_empty() { "no parameters".to_string() } else { format!("parameters: {}", p.params.join(", ")) };
-            let record = if p.runs == 0 { "never run".to_string() } else { format!("ran {} times, {} finished", p.runs, p.successes) };
-            out.push_str(&format!(
-                "- \"{}\" (version {}; {params}; {} steps; {record}): {}\n",
-                p.name,
-                p.version,
-                p.steps.len(),
-                p.description
-            ));
-            if let Some(e) = &p.last_error {
-                out.push_str(&format!("  Last run stopped: {e}\n"));
-            }
-        }
-    }
     out.push_str("\nPages (URL pattern, kind, title):\n");
     for p in map.pages.iter().take(25) {
         let title = if p.title.is_empty() { String::new() } else { format!(" — “{}”", p.title.chars().take(70).collect::<String>()) };
@@ -71,9 +54,8 @@ impl Tool for SiteMapTool {
     }
     fn description(&self) -> &'static str {
         "What the app knows about a focus site: its kinds of pages (as URL patterns: search, product, cart, \
-         checkout, sign-in…), the buttons and fields used on each, the paths between pages, and saved playbooks \
-         (routes you can replay with playbook_run). Check it before working on a focus site: a playbook that fits \
-         is faster and more reliable than working it out again."
+         checkout, sign-in…), the buttons and fields used on each, and the paths between \
+         pages. Check it before working on a focus site."
     }
     fn input_schema(&self) -> Value {
         json!({
@@ -87,7 +69,7 @@ impl Tool for SiteMapTool {
         Effect::Read
     }
     fn describe_call(&self, input: &Value) -> String {
-        format!("{} and subdomains · up to 1,000 recent visits, all dates. Share page patterns, titles, counts, actions and playbooks.", input["site"].as_str().unwrap_or("a site"))
+        format!("{} and subdomains · up to 1,000 recent visits, all dates. Share page patterns, titles, counts and actions.", input["site"].as_str().unwrap_or("a site"))
     }
     fn call(&self, input: Value) -> BoxFuture<'static, ToolResult> {
         let store = self.0.clone();
@@ -98,7 +80,7 @@ impl Tool for SiteMapTool {
                 return Err("Invalid input: expected a nonempty site".into());
             }
             let map = store.site_map(&site);
-            let summary = format!("{}: {} pages, {} playbooks", map.site, map.pages.len(), map.playbooks.len());
+            let summary = format!("{}: {} pages", map.site, map.pages.len());
             Ok(ToolOutput::text(describe_site_map(&map), summary))
         })
     }

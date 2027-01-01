@@ -11,7 +11,7 @@
 //!   back as short "Check:" lines, and only when something needs attention
 //!   (plus one line saying a submit showed no errors).
 //! - **Retries.** A ref that went stale because the page re-rendered is
-//!   found again by role and name, the way playbooks find recorded steps. A
+//!   found again by role and name, the way site maps record them. A
 //!   click that something covers waits a moment for it to go, and otherwise
 //!   isn't made: the tool says what covers it ("a cookie banner"). A click
 //!   while the page is loading waits for it first; one that lands while the
@@ -371,11 +371,11 @@ impl Browser {
         }
         let gone = || format!("[{r}] is no longer on the page. Call browser_read for fresh refs.");
         let before = self.last_seen.lock().ok().and_then(|s| s.as_ref().map(|s| s.lines.clone())).unwrap_or_default();
-        if super::playbooks::refind(&before, &before, r).is_none() {
+        if super::recorded::refind(&before, &before, r).is_none() {
             return Err(gone());
         }
         let model = self.page_model().await.map_err(|_| gone())?;
-        let Some(new_r) = super::playbooks::refind(&before, &model.lines, r) else {
+        let Some(new_r) = super::recorded::refind(&before, &model.lines, r) else {
             return Err(format!(
                 "[{r}] is no longer on the page, and the page has no single element with the same role and name now. \
                  Call browser_read for fresh refs."
@@ -396,7 +396,7 @@ impl Browser {
             .last_seen
             .lock()
             .ok()
-            .and_then(|s| s.as_ref().map(|s| (s.url.clone(), super::playbooks::seen_as(&s.lines, r))))
+            .and_then(|s| s.as_ref().map(|s| (s.url.clone(), super::recorded::seen_as(&s.lines, r))))
         else {
             return true;
         };

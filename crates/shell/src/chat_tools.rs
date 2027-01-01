@@ -556,7 +556,7 @@ impl Shell {
                 let with: Vec<&String> = sites.iter().filter(|s| self.site_icons.has_icon(&self.store, s)).collect();
                 format!("icons: {} of {} visited sites have one {with:?}", with.len(), sites.len())
             }
-            _ => self.change_log_test_step(name, arg, cx).unwrap_or_else(|| format!("unknown step {step:?}")),
+            _ => self.change_log_test_step(name, cx).unwrap_or_else(|| format!("unknown step {step:?}")),
         };
         self.chat_test_line(line, cx);
     }

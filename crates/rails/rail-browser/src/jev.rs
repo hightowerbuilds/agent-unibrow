@@ -1,18 +1,14 @@
-//! Jev, TypeSafe's decision model (roadmap 8.3), as the playbook
-//! [`Decider`]: closed questions during replays ("which search result
-//! matches?") get a typed answer with a probability in a fraction of a
-//! second, instead of a word match.
+//! Jev, TypeSafe's decision model (roadmap 8.3): closed questions ("which
+//! search result matches?") get a typed answer with a probability in a
+//! fraction of a second.
 //!
 //! Jev reads a few tens of thousands of tokens. A longer request (a whole
 //! long page) isn't sent: [`AskError::TooLong`] says so, and the caller
 //! hands the work to the agent.
 //!
 //! The key comes from `JEV_API_KEY` or the keyring (service
-//! `agent-unibrow-models`, account `jev`). Without one, or if Jev can't be
-//! reached, decisions fall back to [`WordMatch`].
+//! `agent-unibrow-models`, account `jev`).
 
-use crate::tools::{Decider, Decision, WordMatch};
-use futures::future::BoxFuture;
 use serde_json::{Map, Value, json};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicU64, Ordering};
@@ -81,15 +77,6 @@ pub fn api_key() -> Option<String> {
         .ok()?;
     let k = String::from_utf8(out.stdout).ok()?.trim().to_string();
     (!k.is_empty()).then_some(k)
-}
-
-/// Jev when a key is set and this isn't an isolated test
-/// instance, otherwise the word match.
-pub(crate) fn decider() -> Box<dyn Decider> {
-    match Jev::from_saved_key() {
-        Some(jev) => Box::new(jev),
-        None => Box::new(WordMatch),
-    }
 }
 
 /// A connection to Jev. Clones share the usage counts.
@@ -276,7 +263,7 @@ impl Jev {
             .await?;
         let resp = json!({"answers": answers});
         let floor = if none { MIN_CONFIDENCE } else { 0.0 };
-        Ok(answer_above(&resp, options.len().min(MAX_OPTIONS), floor)?.map(|d| (d.index, d.confidence)))
+        Ok(answer_above(&resp, options.len().min(MAX_OPTIONS), floor)?)
     }
 
     /// The probability Jev gives that `instructions` (a yes/no question) is
@@ -287,44 +274,13 @@ impl Jev {
     }
 }
 
-/// The request for "which of `options` is `wanted`?".
-fn request(question: &str, wanted: &str, options: &[String]) -> Value {
-    let mut criteria = Map::new();
-    for (i, o) in options.iter().take(MAX_OPTIONS).enumerate() {
-        criteria.insert(i.to_string(), Value::String(o.clone()));
-    }
-    criteria.insert(NONE.into(), Value::String("None of these is a good match".into()));
-    json!({
-        "state": format!("On a web page, looking for: {wanted}"),
-        "questions": {
-            "pick": {
-                "type": "choice",
-                "instructions": format!("{question} The one that is (or best matches) “{wanted}”."),
-                "criteria": criteria,
-            }
-        }
-    })
-}
-
-/// Jev's answer as a decision: `Ok(None)` when it says none match or isn't
-/// sure enough.
-fn answer(resp: &Value, options: usize) -> Result<Option<Decision>, String> {
-    answer_above(resp, options, MIN_CONFIDENCE)
-}
-
 fn confidence(pick: &Value, choice: &str) -> f32 {
     pick["probabilities"][choice].as_f64().or(pick["confidence"].as_f64()).unwrap_or(0.0) as f32
 }
 
-fn replay_answer(resp: &Value, options: usize, fallback: Option<&Decision>) -> Result<Option<Decision>, String> {
-    let pick = &resp["answers"]["pick"];
-    if pick["choice"] == NONE && confidence(pick, NONE) >= MIN_CONFIDENCE {
-        return Ok(None);
-    }
-    Ok(answer(resp, options)?.or_else(|| fallback.cloned()))
-}
-
-fn answer_above(resp: &Value, options: usize, floor: f32) -> Result<Option<Decision>, String> {
+/// Jev's pick and how sure it is: `Ok(None)` when it says none match or
+/// isn't sure enough.
+fn answer_above(resp: &Value, options: usize, floor: f32) -> Result<Option<(usize, f32)>, String> {
     let a = &resp["answers"]["pick"];
     let choice = a["choice"].as_str().ok_or_else(|| format!("unexpected answer: {resp}"))?;
     // The pick's probability; Jev's own `confidence` runs low whenever
@@ -337,31 +293,7 @@ fn answer_above(resp: &Value, options: usize, floor: f32) -> Result<Option<Decis
     if index >= options {
         return Err(format!("option {index} out of range"));
     }
-    let model = resp["model"].as_str().unwrap_or(MODEL);
-    Ok(Some(Decision { index, confidence, by: format!("{NAME} ({model})") }))
-}
-
-impl Decider for Jev {
-    fn choose(&self, question: &str, wanted: &str, options: &[String]) -> BoxFuture<'static, Option<Decision>> {
-        let fallback = WordMatch.choose(question, wanted, options);
-        if options.is_empty() || wanted.trim().is_empty() {
-            return fallback;
-        }
-        let body = request(question, wanted, options);
-        let (jev, n) = (self.clone(), options.len().min(MAX_OPTIONS));
-        Box::pin(async move {
-            let fallback = fallback.await;
-            let asked = async {
-                let answers = jev.ask(body["state"].clone(), body["questions"].clone()).await?;
-                replay_answer(&json!({"answers": answers, "model": MODEL}), n, fallback.as_ref())
-            };
-            match asked.await {
-                Ok(d) => d,
-                // Unreachable: the word match decides instead.
-                Err(e) => fallback.map(|d| Decision { by: format!("{} (decision model unavailable: {e})", d.by), ..d }),
-            }
-        })
-    }
+    Ok(Some((index, confidence)))
 }
 
 #[cfg(test)]
@@ -369,28 +301,13 @@ mod tests {
     use super::*;
 
     #[test]
-    fn asks_a_closed_question_with_a_way_out() {
-        let r = request("Which search result matches?", "bone jazz nut", &["TUSQ nut".into(), "Bone nut".into()]);
-        let c = &r["questions"]["pick"]["criteria"];
-        assert_eq!(c["0"], "TUSQ nut");
-        assert_eq!(c["1"], "Bone nut");
-        assert!(c[NONE].is_string());
-        assert_eq!(r["questions"]["pick"]["type"], "choice");
-    }
-
-    #[test]
     fn reads_answers() {
-        let v = json!({"model": "jev-1.13.0", "answers": {"pick": {"type": "choice", "choice": "1", "confidence": 0.97}}});
-        let d = answer(&v, 2).unwrap().unwrap();
-        assert_eq!((d.index, d.by.as_str()), (1, "Jev (jev-1.13.0)"));
-        let none = json!({"answers": {"pick": {"choice": "none", "confidence": 0.99}}});
-        assert!(answer(&none, 2).unwrap().is_none());
-        let unsure = json!({"answers": {"pick": {"choice": "0", "confidence": 0.3}}});
-        assert!(answer(&unsure, 2).unwrap().is_none());
-        let word_match = Decision { index: 1, confidence: 1.0, by: "word match".into() };
-        assert_eq!(replay_answer(&unsure, 2, Some(&word_match)).unwrap().unwrap().index, 1);
-        assert!(replay_answer(&none, 2, Some(&word_match)).unwrap().is_none());
-        assert!(answer(&json!({"answers": {"pick": {"choice": "7", "confidence": 1.0}}}), 2).is_err());
+        let pick = |choice: &str, confidence: f32| json!({"answers": {"pick": {"choice": choice, "confidence": confidence}}});
+        let read = |v: Value| answer_above(&v, 2, MIN_CONFIDENCE);
+        assert_eq!(read(pick("1", 0.97)).unwrap().unwrap().0, 1);
+        assert_eq!(read(pick("none", 0.99)), Ok(None));
+        assert_eq!(read(pick("0", 0.3)), Ok(None), "not sure enough");
+        assert!(read(pick("7", 1.0)).is_err());
     }
 
     #[test]
@@ -411,9 +328,7 @@ mod tests {
         let key = api_key().expect("a Jev key in the keyring");
         let rt = tokio::runtime::Builder::new_current_thread().enable_all().build().unwrap();
         let options = vec!["Fender Jazz Bass nut, bone".to_string(), "TUSQ XL jazz bass nut".into(), "Guitar strap".into()];
-        let d = rt.block_on(Jev::new(key).choose("Which search result matches?", "tusq jazz bass nut", &options));
-        let d = d.expect("a pick");
-        assert_eq!(d.index, 1);
-        assert!(d.by.starts_with("Jev"), "{}", d.by);
+        let d = rt.block_on(Jev::new(key).choose_one("On a web page, looking for: tusq jazz bass nut", "Which search result matches?", &options));
+        assert_eq!(d.unwrap().expect("a pick").0, 1);
     }
 }

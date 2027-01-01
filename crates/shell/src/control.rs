@@ -347,7 +347,6 @@ impl Shell {
                 "file_edit" => "Edit",
                 "file_write" => "File",
                 "browser_click" => "Browser action",
-                "playbook_run" => "Replay",
                 _ => "Change",
             };
             let mut card = div()

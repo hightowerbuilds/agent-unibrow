@@ -9,7 +9,6 @@
 //! older than the store.
 
 use browsing::jev_sites::JevSite;
-use browsing::playbook_versions::PlaybookVersion;
 use browsing::sitemap::{RecordedAction, SiteMap};
 use browsing::{Bookmark, Browsing, FocusSite, HistoryQuery, Visit, Watch};
 use chats::{Chat, Chats};
@@ -53,7 +52,6 @@ pub(crate) struct SitePage {
     pub map: SiteMap,
     pub actions: Vec<RecordedAction>,
     pub visits: Vec<Visit>,
-    pub removed: Vec<PlaybookVersion>,
 }
 
 type WatchedSites = std::collections::BTreeMap<Option<String>, Vec<Watch>>;
@@ -114,13 +112,10 @@ impl Lists {
 
     pub(crate) fn site(&self, store: &Browsing, site: &str) -> Rc<SitePage> {
         self.site.get(store.revision(), site, || {
-            let map = store.site_map(site);
-            let removed = store.removed_playbooks(&map.site);
             SitePage {
                 actions: store.site_actions(site, 25),
                 visits: store.history(&HistoryQuery { site: Some(site.to_string()), limit: 40, ..Default::default() }),
-                removed,
-                map,
+                map: store.site_map(site),
             }
         })
     }

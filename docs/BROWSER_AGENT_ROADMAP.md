@@ -479,7 +479,12 @@ set path instead of starting from scratch each time.
 - `site_map` tool; the focus line sent with each message shows playbook
   counts. Code: `crates/browsing/src/sitemap.rs`.
 
-### 8.2 Playbooks — ✅ **COMPLETED**
+### 8.2 Playbooks — removed
+
+> Removed on 31 December 2026: nobody used them. Site maps (8.1) stay, and
+> recording now lives in `tools/recorded.rs`. The notes below, and 12.3, are
+> kept as history.
+
 - `playbook_save`: the latest run of actions on a site becomes a named
   route; literal values become parameters (`{query}`), including inside
   URLs. A search-result click that matched the query is saved as "the

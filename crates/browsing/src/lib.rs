@@ -16,11 +16,9 @@
 pub mod favicons;
 pub mod home_pins;
 pub mod jev_sites;
-pub mod playbook_versions;
 pub mod sitemap;
 mod tools;
 mod watches;
-mod repair;
 mod quote;
 
 pub use favicons::Favicon;
@@ -283,7 +281,6 @@ impl Browsing {
         .map_err(|e| format!("can't set up the history database: {e}"))?;
         watches::migrate(&conn).map_err(|e| format!("Cannot migrate watches: {e}"))?;
         sitemap::init(&conn).map_err(|e| format!("can't set up site maps: {e}"))?;
-        playbook_versions::init(&conn).map_err(|e| format!("can't set up playbook versions: {e}"))?;
         jev_sites::init(&conn).map_err(|e| format!("can't set up Jev sites: {e}"))?;
         favicons::init(&conn).map_err(|e| format!("can't set up site icons: {e}"))?;
         home_pins::init(&conn).map_err(|e| format!("can't set up home pins: {e}"))?;
@@ -600,17 +597,7 @@ impl Browsing {
     /// One line naming the focus sites, for the context sent with each message.
     pub fn focus_summary(&self) -> Option<String> {
         let sites = self.focus_sites();
-        let counts = self.playbook_counts();
-        (!sites.is_empty()).then(|| {
-            sites
-                .iter()
-                .map(|f| match counts.get(&f.site) {
-                    Some(n) => format!("{} ({n} playbook{})", f.site, if *n == 1 { "" } else { "s" }),
-                    None => f.site.clone(),
-                })
-                .collect::<Vec<_>>()
-                .join(", ")
-        })
+        (!sites.is_empty()).then(|| sites.into_iter().map(|f| f.site).collect::<Vec<_>>().join(", "))
     }
 }
 

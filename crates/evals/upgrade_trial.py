@@ -59,10 +59,6 @@ def seed(folder, name, origin):
         db.executemany("INSERT INTO operation_events(operation,stage,evidence,at) VALUES(?,?,'',unixepoch())",
                        [(name+"-pending",stage) for stage in STAGES])
     with closing(sqlite3.connect(folder/"browsing.sqlite3")) as db, db:
-        route = json.dumps([{"action":"open","value":origin+"/"+name,"to":"/"+name}])
-        db.execute("INSERT INTO playbooks(site,name,params,steps,created) VALUES('localhost',?,'[]',?,unixepoch())", (name,route))
-        db.execute("""INSERT INTO playbook_versions(site,name,version,kind,description,params,steps,at)
-                      VALUES('localhost',?,1,'saved','','[]',?,unixepoch())""",(name,route))
         db.execute("""INSERT INTO watches(url,label,kind,notify_when,every_min,last_value,last_checked,created)
                       VALUES(?,?,'price','drops',1440,'$24.99',unixepoch(),unixepoch())""",(origin+"/"+name,name))
 
@@ -80,8 +76,6 @@ def verify(folder, name, origin, upgraded):
         assert [e[0] for e in db.execute("SELECT stage FROM operation_events ORDER BY seq")]==STAGES
     with closing(sqlite3.connect((folder/"browsing.sqlite3").as_uri()+"?mode=ro",uri=True)) as db:
         assert db.execute("PRAGMA integrity_check").fetchone()==("ok",)
-        assert db.execute("SELECT name,version,runs FROM playbooks").fetchall()==[(name,1,0)]
-        assert db.execute("SELECT name,version FROM playbook_versions").fetchall()==[(name,1)]
         assert db.execute("SELECT label,last_value FROM watches").fetchall()==[(name,"$24.99")]
         cols = {r[1] for r in db.execute("PRAGMA table_info(watches)")}
         additions = {"paused","last_success","revision"}

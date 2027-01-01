@@ -57,7 +57,6 @@ mod tooltip;
 #[cfg(test)]
 mod ui_tests;
 mod watcher;
-mod repair;
 mod routes;
 mod orders;
 
@@ -319,9 +318,6 @@ struct Shell {
     recap_preview: Option<share::Request>,
     share_scroll: ScrollHandle,
     read_exception: bool,
-    /// The playbook (id) whose versions are listed in the site view.
-    playbook_versions_open: Option<i64>,
-    repair: Option<repair::Repair>,
     order_task: Option<Task<()>>,
     order_operation: Option<String>,
     /// A chat whose Delete was clicked once and awaits the confirm click.
@@ -458,8 +454,6 @@ impl Shell {
             share_scroll: ScrollHandle::new(),
             read_exception: test_hooks::var("UNIBROW_TEST_STRICT").as_deref() == Some("once"),
             confirm_delete: None,
-            playbook_versions_open: None,
-            repair: None,
             order_task: None,
             order_operation: None,
             chat_tools,
@@ -526,10 +520,6 @@ impl Shell {
         #[cfg(debug_assertions)]
         if !router::instance::beam_desktop() { dev::listen(window, cx); }
         shell.spawn_chat_test(window, cx);
-        #[cfg(debug_assertions)]
-        if let Some(port) = test_hooks::var("UNIBROW_TEST_REPEAT").and_then(|p| p.parse().ok()) {
-            rail_browser::tools::repeat_trial::spawn(shell.chat.bridge.clone(), port);
-        }
         if let Some(p) = shell.chat.trace.path().cloned() {
             shell.chat.trace.push(Kind::Info, "Trace file opened", Some(p.display().to_string()));
         }

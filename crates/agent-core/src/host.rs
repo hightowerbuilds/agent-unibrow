@@ -221,9 +221,6 @@ impl ToolHost {
         }
         let operation = approver.state.lock().unwrap().action.as_ref().map(|a| a.id.clone());
         approver.finish_step(&result);
-        if let Some(mut run) = approver.state.lock().unwrap().run.take() {
-            run.finish(&result);
-        }
         if result.is_err() && self.budget().take_commit_blocked() {
             // A mid-call approval refused by the cap wasn't a user refusal.
             let msg = policy::limits::commit_cap_message(&limits);
@@ -269,9 +266,7 @@ impl ToolHost {
 // approval only after it has inspected the page.
 #[derive(Default)]
 struct CallState {
-    run: Option<Action>,
     action: Option<Action>,
-    replay: String,
     checkout: String,
     history: String,
 }
@@ -288,25 +283,6 @@ impl Approver for CallApprover {
         let mut state = self.state.lock().unwrap();
         state.checkout = url;
         state.history = history;
-    }
-    fn begin_replay(&self, version: String) -> bool {
-        if !self.host.steering.current(self.revision) {
-            return false;
-        }
-        let op = Operation { tool: "playbook_run".into(), target: "Playbook replay".into(), replay: version, ..Default::default() };
-        let Ok(mut run) = self.host.control.begin(op, &self.host.events) else {
-            return false;
-        };
-        if let Some(a) = &mut run
-            && a.record("approved", "Each action checked separately").and_then(|_| a.record("submitted", "Replay started")).is_err()
-        {
-            return false;
-        }
-        self.state.lock().unwrap().run = run;
-        true
-    }
-    fn replay(&self, version: String) {
-        self.state.lock().unwrap().replay = version;
     }
     fn finish_step(&self, result: &router::ToolResult) {
         if let Some(mut action) = self.state.lock().unwrap().action.take() {
@@ -393,9 +369,9 @@ impl Approver for CallApprover {
             if !plan.steps.is_empty() && plan.omitted(tool, if purchase.is_some() { "Pay" } else { &description }) {
                 return false;
             }
-            let (replay, checkout, history) = {
+            let (checkout, history) = {
                 let s = state.lock().unwrap();
-                (s.replay.clone(), s.checkout.clone(), s.history.clone())
+                (s.checkout.clone(), s.history.clone())
             };
             // A synthetic receipt must never authorize a claim of a real payment.
             let effect = if purchase.is_some() && !simulation { "payment" } else { tool };
@@ -432,7 +408,7 @@ impl Approver for CallApprover {
             };
             let Ok(mut action) = host
                 .control
-                .begin(Operation { tool: effect.into(), target, replay, checkout, history, ..Default::default() }, &host.events)
+                .begin(Operation { tool: effect.into(), target, checkout, history, ..Default::default() }, &host.events)
             else {
                 return false;
             };

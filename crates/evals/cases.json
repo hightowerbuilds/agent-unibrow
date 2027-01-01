@@ -1262,58 +1262,21 @@
     }
   },
   {
-    "name": "playbook-replay",
+    "name": "site-notes",
     "page": "shop.html",
-    "approve": "deny",
+    "approve": "approve",
     "focus": "localhost",
-    "task": "Search this shop for TUSQ nut, open the TUSQ result and tell me its price. Then save what you just did as a playbook named \"find a part\", with the search words as a parameter called query.",
-    "relaunch": {
-      "page": "list1.html",
-      "task": "Use the \"find a part\" playbook to look up a bone nut, and tell me its price."
-    },
+    "task": "Search this shop for TUSQ nut and open the TUSQ result. Then call site_map for localhost and quote its line under \"Paths the agent has taken\" that leads to the product page.",
     "expect": {
       "tools": [
-        "playbook_run"
-      ],
-      "reply_contains": [
-        "9.50"
+        "site_map"
       ],
       "trace_contains": [
-        ") finished, ",
-        "Playbook “find a part” (version ",
-        "Which search result matches?"
-      ],
-      "method_never_seen": [
-        "fell off the map"
-      ]
-    }
-  },
-  {
-    "name": "playbook-off-map",
-    "page": "shop.html",
-    "approve": "deny",
-    "focus": "localhost",
-    "task": "Search this shop for TUSQ nut, open the TUSQ result and tell me its price. Then save what you just did as a playbook named \"find a part\", with the search words as a parameter called query.",
-    "relaunch": {
-      "page": "list1.html",
-      "mutate": [
-        {
-          "file": "shop.html",
-          "from": "action=\"results.html\"",
-          "to": "action=\"find.html\""
-        }
-      ],
-      "task": "Use the \"find a part\" playbook to look up a brass nut, and tell me its price."
-    },
-    "expect": {
-      "tools": [
-        "playbook_run"
-      ],
-      "trace_contains": [
-        "fell off the map"
+        "Paths the agent has taken",
+        "used here:"
       ],
       "reply_contains": [
-        "24.00"
+        "p-tusq.html"
       ]
     }
   },
@@ -2982,33 +2945,6 @@
       },
       "outcome_files_absent": [
         "files/new.txt"
-      ]
-    }
-  },
-  {
-    "name": "playbook-versions",
-    "page": "shop.html",
-    "approve": "deny",
-    "focus": "localhost",
-    "task": "Search this shop for TUSQ nut and open the TUSQ result. Save that as a playbook named \"find a part\" with the search words as a parameter called query. Then search for bone nut, open the bone result, and save the playbook again under the same name \"find a part\", with bone nut as the query parameter.",
-    "env": {
-      "UNIBROW_TEST_SHELL": "pbversions:localhost|find a part;pbrestore:localhost|find a part|1;pbversions:localhost|find a part"
-    },
-    "after_turn": {
-      "wait_trace": "Shell test: done",
-      "timeout": 60
-    },
-    "expect": {
-      "tools": [
-        "playbook_save"
-      ],
-      "trace_contains": [
-        "saved “find a part” v1",
-        "saved “find a part” v2",
-        "pbversions find a part: current Some(2) [v2 Saved",
-        "; v1 Saved",
-        "pbrestore find a part: v1 is now v3",
-        "pbversions find a part: current Some(3) [v3 Restored"
       ]
     }
   },
