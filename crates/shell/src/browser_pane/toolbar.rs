@@ -531,7 +531,7 @@ impl BrowserPane {
             .child(if marked { "★" } else { "☆" })
     }
 
-    /// Opens the Alerts tab, where the user picks what to hear about.
+    /// Opens the Long Cron tab, where the user picks what to hear about.
     pub(super) fn alert_button(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let can = site_of(&self.chrome.url).is_some();
         self.icons.button("alert-me", "Alert me about this page", cx)

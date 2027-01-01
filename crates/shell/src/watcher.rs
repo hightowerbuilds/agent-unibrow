@@ -21,7 +21,7 @@ fn fast() -> bool {
 /// Let the browser start before the first check.
 const FIRST_CHECK_AFTER: Duration = Duration::from_secs(20);
 
-/// Starts the checker. Each check sends `None` (so Alerts can show
+/// Starts the checker. Each check sends `None` (so Long Cron can show
 /// the new value), or `Some` when a watch fired.
 pub fn spawn(store: Arc<Browsing>, bridge: Arc<std::sync::Mutex<BrowserBridge>>) -> async_channel::Receiver<Option<WatchFired>> {
     let (tx, rx) = async_channel::unbounded();

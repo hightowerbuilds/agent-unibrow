@@ -1,4 +1,4 @@
-//! Alerts: pages the app re-checks by itself and tells the user about. No
+//! The Long Cron tab: pages the app re-checks by itself and tells the user about. No
 //! model is involved once one is set. Also History › Bookmarks.
 
 use super::*;

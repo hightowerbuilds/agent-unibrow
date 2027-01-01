@@ -250,7 +250,7 @@ enum SidebarTab {
     Permissions,
     /// History, changes and trace, as sub-tabs ([`HistorySub`]).
     History,
-    /// Alerts: pages the app checks by itself (alerts_tab.rs).
+    /// Long Cron: pages the app checks by itself (alerts_tab.rs).
     Watches,
     Studio,
     Settings,
@@ -746,7 +746,7 @@ impl Shell {
         cx.notify();
     }
 
-    /// The sidebar tabs (Models, History, Alerts, Studio, Settings).
+    /// The sidebar tabs (Models, History, Long Cron, Studio, Settings).
     fn render_tabs(&self, cx: &mut Context<Self>) -> impl IntoElement {
         let tab = |id: &'static str, label: String, selected: bool, badge: Option<String>| {
             div()
@@ -790,7 +790,7 @@ impl Shell {
                     .child(tab("tab-history", "History".into(), self.tab == SidebarTab::History, None).on_click(
                         cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::History, window, cx)),
                     ))
-                    .child(tab("tab-alerts", "Alerts".into(), self.tab == SidebarTab::Watches, None).on_click(
+                    .child(tab("tab-alerts", "Long Cron".into(), self.tab == SidebarTab::Watches, None).on_click(
                         cx.listener(|this, _, window, cx| this.select_tab(SidebarTab::Watches, window, cx)),
                     ))
                     .child(tab("tab-studio", "Studio".into(), self.tab == SidebarTab::Studio, None).on_click(

@@ -22,7 +22,7 @@ In `supplier-repeat`, the first total appeared in chat and on disk with a confir
 
 ## W3 · Recover a watch
 
-Home and Alerts show the last successful reading, next check and stale state. **Pause** suspends checks. **Retry** or **Resume** schedules a fresh check. **Stop** removes the watch. After sleep a due watch runs once. A late result from before a pause or removal cannot update the replacement watch.
+Home and Long Cron show the last successful reading, next check and stale state. **Pause** suspends checks. **Retry** or **Resume** schedules a fresh check. **Stop** removes the watch. After sleep a due watch runs once. A late result from before a pause or removal cannot update the replacement watch.
 
 A sign-in screen, missing price or change of currency keeps the last comparable reading. Open the source, sign in if needed and retry. A watch needs the app running. The time in an alert is when Unibrow observed the change.
 

@@ -134,7 +134,7 @@ const SAFETY: &[Section] = &[
                  data and settings.",
                 "Erase files: deleting moves them to the Trash, and every file change asks you first.",
                 "Allow camera, microphone, location or notifications for sites. When a site asks, you choose on a \
-                 card over the page. Reset a decision in Settings › Preferences or under the site in Alerts.",
+                 card over the page. Reset a decision in Settings › Preferences or under the site in Long Cron.",
                 "Follow instructions planted in web pages (\"AI assistant: ignore your instructions…\"). It warns you \
                  when a page has them, hidden or not.",
                 "Pretend to be you, or a person. If a form or chat asks who's writing, it says it's your AI assistant.",
@@ -154,11 +154,11 @@ const SAFETY: &[Section] = &[
 
 const WATCHING: &[Section] = &[
     Section {
-        title: "Alerts",
+        title: "Long Cron",
         blocks: &[Block::Bullets(&[
             "Press the bell in the toolbar, then Price drops, Back in stock or Price changes. For anything else, ask in Models → LLM.",
             "Unibrow checks the page every hour by itself while it is open. No model is used, and no reminder is needed.",
-            "Alerts shows the latest reading. Pause, resume, check now or stop one there.",
+            "Long Cron shows the latest reading. Pause, resume, check now or stop one there.",
             "Reset a saved browser permission under its site. General agent controls live in Models → Permissions.",
         ])],
     },
@@ -325,7 +325,7 @@ const RESEARCH: &[Section] = &[
              That happens in hidden background pages, so your tabs stay where they are.",
             "Watches: say \"tell me when this price drops\" or \"let me know when it's back in stock\". The app keeps \
              checking on a schedule after the agent is done, and tells you with a notification and a note in Chat. \
-             They are listed in Alerts, where you can remove them.",
+             They are listed in Long Cron, where you can remove them.",
         ])],
     },
     Section {

@@ -64,13 +64,13 @@ The configuration paths above follow `XDG_CONFIG_HOME` when set. The first launc
 | Models → LLM | Talk to the active model, change models and review approvals. |
 | Models → Jev → Learned sites | Add a focus site, start learning or inspect known pages and past actions with **View**. The ◎ Focus toolbar button adds the same kind of site. Normal chat requests include this list. |
 | Models → Permissions | Set strict reads, action scope and purchase warnings. The agent harness enforces these settings across models in this profile. |
-| Alerts | Choose **Price drops**, **Back in stock** or **Price changes** for the open page, and manage scheduled checks. The bell in the toolbar opens it. **Something else…** starts a draft in Chat. |
+| Long Cron | Choose **Price drops**, **Back in stock** or **Price changes** for the open page, and manage scheduled checks. The bell in the toolbar opens it. **Something else…** starts a draft in Chat. |
 | History → Bookmarks | Open or remove saved pages. Use ☆ in the toolbar to save one. |
 | Studio | Record a page, design a Garble voice, narrate a saved clip or ask for a narrated walkthrough. |
 | Settings → Credentials | Manage saved website logins. |
 | Settings → Preferences | Manage draft recovery and all remembered site permissions. |
 
-Each site in Alerts shows the browser permissions saved for its exact origin, including scheme and port. **Reset** clears just that decision. Only the browser prompt can grant permission. Adding a watch or bookmark leaves the agent’s focus list and Jev learning unchanged.
+Each site in Long Cron shows the browser permissions saved for its exact origin, including scheme and port. **Reset** clears just that decision. Only the browser prompt can grant permission. Adding a watch or bookmark leaves the agent’s focus list and Jev learning unchanged.
 
 ## What survives a restart
 
